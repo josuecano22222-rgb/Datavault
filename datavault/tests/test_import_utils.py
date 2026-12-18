@@ -45,6 +45,21 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertEqual(analysis.errors, [])
 		self.assertEqual(analysis.values["unknown"], "miscellaneous")
 
+	def test_url_domain_email_password_ip_row_is_inferred_exactly(self):
+		analysis = analyze_import_row(
+			{
+				"Url Name": "https://example.test/login",
+				"Domain Name": "example.test",
+				"Email Address": "user@example.test",
+				"Password": "safe-test-value",
+				"Ipv4 OR Ipv6": "192.0.2.10",
+				"Unknown": "optional",
+			}
+		)
+		self.assertEqual(analysis.combination_type, "URL_DOMAIN_EMAIL_PASSWORD_IP")
+		self.assertEqual(analysis.errors, [])
+		self.assertIn("Inferred Datavault type: URL_DOMAIN_EMAIL_PASSWORD_IP", analysis.notes)
+
 	def test_supplied_incomplete_row_reports_missing_password(self):
 		analysis = analyze_import_row(
 			{

@@ -61,6 +61,9 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
 	"DOMAIN_EMAIL_PASSWORD_IP": ("domain_name", "email_address", "password", "ipv4_or_ipv6"),
 	"DOMAIN_USERNAME_PASSWORD_IP": ("domain_name", "username", "password", "ipv4_or_ipv6"),
 	"DOMAIN_PHONE_PASSWORD_IP": ("domain_name", "phone", "password", "ipv4_or_ipv6"),
+	"URL_DOMAIN_EMAIL_PASSWORD_IP": ("url_name", "domain_name", "email_address", "password", "ipv4_or_ipv6"),
+	"URL_DOMAIN_USERNAME_PASSWORD_IP": ("url_name", "domain_name", "username", "password", "ipv4_or_ipv6"),
+	"URL_DOMAIN_PHONE_PASSWORD_IP": ("url_name", "domain_name", "phone", "password", "ipv4_or_ipv6"),
 }
 
 TYPE_OPTIONS = tuple(TYPE_FIELDS)
