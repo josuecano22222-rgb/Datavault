@@ -1,0 +1,14 @@
+{
+ "doctype": "Page",
+ "name": "datavault-search",
+ "page_name": "datavault-search",
+ "title": "Datavault Search",
+ "module": "Datavault",
+ "standard": "Yes",
+ "icon": "fa fa-search",
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ]
+}

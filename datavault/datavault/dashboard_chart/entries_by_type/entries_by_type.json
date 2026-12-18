@@ -1,0 +1,25 @@
+{
+ "chart_name": "Entries by Type",
+ "chart_type": "Group By",
+ "custom_options": "{\"truncateLegends\":1,\"maxSlices\":10}",
+ "doctype": "Dashboard Chart",
+ "document_type": "Datavault Entry",
+ "empty_state_message": "No Datavault entries are available for this view.",
+ "filters_json": "[]",
+ "group_by_based_on": "type",
+ "group_by_type": "Count",
+ "is_standard": 1,
+ "is_public": 1,
+ "module": "Datavault",
+ "name": "Entries by Type",
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ],
+ "show_values_over_chart": 1,
+ "timeseries": 0,
+ "type": "Donut",
+ "use_report_chart": 0,
+ "y_axis": []
+}

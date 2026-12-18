@@ -1,9 +1,8 @@
 # Copyright (c) 2026, Datavault and contributors
 # For license information, please see license.txt
 
-# import frappe
-from frappe.model.document import Document
+from datavault.value_document import DatavaultValueDocument
 
 
-class UnknownDatavault(Document):
-	pass
+class UnknownDatavault(DatavaultValueDocument):
+	value_field = "unknown"

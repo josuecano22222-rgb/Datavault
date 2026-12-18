@@ -10,16 +10,18 @@ app_license = "mit"
 
 # required_apps = []
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "datavault",
-# 		"logo": "/assets/datavault/logo.png",
-# 		"title": "Datavault",
-# 		"route": "/datavault",
-# 		"has_permission": "datavault.api.permission.has_app_permission",
-# 	}
-# ]
+# Current Frappe v16 navigation: Apps screen -> Datavault Dock -> module Sidebar.
+# The legacy Desktop Icon grid is intentionally not used for new installations.
+add_to_apps_screen = [
+	{
+		"name": "datavault",
+		"logo": "/assets/datavault/images/datavault.svg",
+		"title": "Datavault",
+		"route": "/desk/datavault-home",
+		"has_permission": "datavault.api.permission.has_app_permission",
+		"sequence_id": 50,
+	}
+]
 
 # The dock, the rail down the left of the desk, is a document rather than a hook. Author it in
 # Manage Dock on a developer-mode site and press Export to App, and it is written to
@@ -34,8 +36,26 @@ app_license = "mit"
 # ------------------
 
 # include js, css files in header of desk.html
-# app_include_css = "/assets/datavault/css/datavault.css"
+app_include_css = "/assets/datavault/css/datavault_search.css"
 # app_include_js = "/assets/datavault/js/datavault.js"
+
+# Datavault uses raw spreadsheet values and infers combination types per row.
+# Frappe 16 otherwise validates these columns as ordinary Entry Link fields.
+data_import_providers = {
+	"Datavault Entry": "datavault.import_provider.DatavaultEntryImportProvider",
+}
+
+# Frappe's list Export action and Data Import template download both use this
+# endpoint.  Resolve Datavault's Links to their authoritative values while
+# retaining the native exporter and delegating every other DocType unchanged.
+override_whitelisted_methods = {
+	"frappe.core.doctype.data_import.data_import.download_template": "datavault.native_export.download_template",
+	"frappe.desk.reportview.export_query": "datavault.native_report_export.export_query",
+}
+
+# Use the app-owned Entry template deterministically.  The hook declines every
+# other Print Format, leaving Frappe's native template selection unchanged.
+get_print_format_template = ["datavault.printing.get_print_format_template"]
 
 # include js, css files in header of web template
 # web_include_css = "/assets/datavault/css/datavault.css"

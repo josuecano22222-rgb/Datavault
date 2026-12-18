@@ -1,0 +1,276 @@
+"""Lookup and creation services for the existing specialized Datavault DocTypes."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import frappe
+
+from datavault.api.security import require_authentication, require_permission
+from datavault.datavault_config import (
+	FIELD_ALIASES,
+	VALUE_FIELDS,
+	DatavaultValidationError,
+	get_field_label,
+	normalize_value,
+)
+
+
+def _resolve_field(doctype: str) -> str:
+	if doctype in VALUE_FIELDS:
+		return doctype
+	if doctype in FIELD_ALIASES:
+		return FIELD_ALIASES[doctype]
+	for fieldname, config in VALUE_FIELDS.items():
+		if config[0] == doctype:
+			return fieldname
+	frappe.throw("Unknown specialized Datavault DocType", frappe.ValidationError)
+
+
+def _escape_like(value: str) -> str:
+	return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _normalize(fieldname: str, value: Any) -> str:
+	try:
+		return normalize_value(fieldname, value)
+	except DatavaultValidationError as exc:
+		frappe.throw(str(exc), frappe.ValidationError)
+
+
+def _find_by_value(fieldname: str, value: str, *, include_value: bool = True):
+	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	require_permission(doctype, "read")
+	value = _normalize(fieldname, value)
+	if not value:
+		frappe.throw(f"{get_field_label(fieldname)} is required", frappe.ValidationError)
+	operator = "like" if fieldname in {"domain_name", "email_address"} else "="
+	filters = [[value_field, operator, _escape_like(value) if operator == "like" else value]]
+	rows = frappe.get_list(
+		doctype,
+		fields=["name"] + ([value_field] if include_value else []),
+		filters=filters,
+		order_by="name asc",
+		limit_page_length=2,
+	)
+	if len(rows) > 1:
+		frappe.throw("Multiple matching specialized records exist; contact an administrator", frappe.ValidationError)
+	return rows[0] if rows else None
+
+
+def _find_by_name(fieldname: str, name: str, *, include_value: bool = True):
+	if not isinstance(name, str) or not name.strip():
+		frappe.throw("A specialized record name is required", frappe.ValidationError)
+	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	require_permission(doctype, "read")
+	rows = frappe.get_list(
+		doctype,
+		fields=["name"] + ([value_field] if include_value else []),
+		filters={"name": name},
+		limit_page_length=1,
+	)
+	return rows[0] if rows else None
+
+
+def _serialize(fieldname: str, row: Any, *, return_value: bool = True) -> dict:
+	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	result = {
+		"name": row.get("name"),
+		"doctype": doctype,
+		"fieldname": fieldname,
+	}
+	if return_value:
+		result["value"] = row.get(value_field)
+	return result
+
+
+def _create_value(
+	fieldname: str,
+	value: str,
+	*,
+	return_value: bool = True,
+	include_value: bool = True,
+) -> dict:
+	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	value = _normalize(fieldname, value)
+	if not value:
+		frappe.throw(f"{get_field_label(fieldname)} is required", frappe.ValidationError)
+	require_permission(doctype, "read")
+	require_permission(doctype, "create")
+
+	# A savepoint contains a failed concurrent insert without rolling back the
+	# caller's entry transaction. Both exception classes represent uniqueness
+	# violations: DuplicateEntryError can be the primary-name collision, while
+	# UniqueValidationError can be the unique value-field collision.
+	savepoint = f"datavault_value_{frappe.generate_hash(length=8)}"
+	frappe.db.savepoint(savepoint)
+	try:
+		doc = frappe.get_doc({"doctype": doctype, value_field: value})
+		doc.insert()
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
+		frappe.db.rollback(save_point=savepoint)
+		# Re-read after rollback and reuse only the matching value record. Other
+		# exceptions are deliberately not hidden by this recovery path.
+		existing = _find_by_value(
+			fieldname,
+			value,
+			include_value=include_value or return_value,
+		)
+		if existing:
+			return _serialize(fieldname, existing, return_value=return_value)
+		raise
+	except Exception:
+		frappe.db.rollback(save_point=savepoint)
+		raise
+	else:
+		frappe.db.release_savepoint(savepoint)
+
+	row = {"name": doc.name}
+	if include_value or return_value:
+		row[value_field] = doc.get(value_field)
+	return _serialize(fieldname, row, return_value=return_value)
+
+
+@frappe.whitelist()
+def lookup_value(doctype: str, value: str, include_password: bool = False, return_value: bool = True):
+	"""Look up a raw authoritative value, returning its plaintext value by default.
+
+	``include_password`` is retained for compatibility with older callers; it no
+	longer enables or disables access because passwords are plain text for now.
+	Document names are not raw values; use an explicit Link lookup for those.
+	"""
+
+	require_authentication()
+	fieldname = _resolve_field(doctype)
+	value = _normalize(fieldname, value)
+	row = _find_by_value(fieldname, value, include_value=return_value)
+	if not row:
+		return None
+	return _serialize(fieldname, row, return_value=return_value)
+
+
+def _find_or_create_value(
+	doctype: str,
+	value: str,
+	link_name: str | None = None,
+	return_value: bool = False,
+	include_value: bool = True,
+	allow_create: bool = True,
+	allow_link_name: bool = False,
+):
+	"""Return an existing specialized record or create it with permission checks.
+
+	Raw values are matched only against the authoritative value field. Existing
+	document names require an explicit ``link_name`` except for the spreadsheet
+	provider's narrow non-password compatibility option. Public raw APIs never
+	enable that option.
+	"""
+
+	require_authentication()
+	fieldname = _resolve_field(doctype)
+	include_value = include_value or return_value
+	if link_name:
+		row = _find_by_name(fieldname, link_name, include_value=include_value)
+		if not row:
+			frappe.throw("The selected specialized record does not exist", frappe.ValidationError)
+		return _serialize(fieldname, row, return_value=return_value)
+
+	value = _normalize(fieldname, value)
+	row = _find_by_value(fieldname, value, include_value=include_value)
+	if row:
+		return _serialize(fieldname, row, return_value=return_value)
+	# A document name is not normally a raw value. The optional branch is only
+	# enabled by the spreadsheet provider for non-password fields; Entry model
+	# saves, public raw APIs, and password imports leave it disabled.
+	if allow_link_name:
+		row = _find_by_name(fieldname, value, include_value=include_value)
+		if row:
+			return _serialize(fieldname, row, return_value=return_value)
+	if not allow_create:
+		frappe.throw("No matching specialized record exists", frappe.ValidationError)
+	return _create_value(
+		fieldname,
+		value,
+		return_value=return_value,
+		include_value=include_value,
+	)
+
+
+@frappe.whitelist()
+def find_or_create_value(
+	doctype: str,
+	value: str,
+	link_name: str | None = None,
+	include_password: bool = False,
+	return_value: bool = True,
+):
+	"""Return a specialized record and its stored plaintext value by default."""
+
+	return _find_or_create_value(
+		doctype,
+		value,
+		link_name=link_name,
+		return_value=return_value,
+		include_value=True,
+	)
+
+
+def resolve_value_for_entry(
+	doctype: str,
+	value: str,
+	link_name: str | None = None,
+	include_password: bool = False,
+	allow_create: bool = True,
+	allow_link_name: bool = False,
+):
+	"""Internal entry-save resolver; returns only a Link name, never a value payload.
+
+	Raw input is value-only by default. ``link_name`` is the explicit way to
+	select an existing specialized record. ``allow_link_name`` is reserved for
+	the spreadsheet provider's non-password compatibility path.
+	"""
+
+	return _find_or_create_value(
+		doctype,
+		value,
+		link_name=link_name,
+		return_value=False,
+		include_value=False,
+		allow_create=allow_create,
+		allow_link_name=allow_link_name,
+	)
+
+
+def lookup_value_for_entry(doctype: str, value: str):
+	"""Internal raw-value-only lookup for dry-run entry validation."""
+
+	require_authentication()
+	fieldname = _resolve_field(doctype)
+	return _find_by_value(fieldname, value, include_value=False)
+
+
+@frappe.whitelist()
+def get_value_metadata(doctype: str | None = None):
+	"""Return non-sensitive metadata for the value services and form controls."""
+
+	require_authentication()
+	if doctype:
+		fieldname = _resolve_field(doctype)
+		fields = [fieldname]
+	else:
+		fields = list(VALUE_FIELDS)
+	result = []
+	for fieldname in fields:
+		doctype_name, value_field, alias, label = VALUE_FIELDS[fieldname]
+		result.append(
+			{
+				"fieldname": fieldname,
+				"doctype": doctype_name,
+				"value_field": value_field,
+				"alias": alias,
+				"label": label,
+				"can_read": bool(frappe.has_permission(doctype_name, ptype="read")),
+				"can_create": bool(frappe.has_permission(doctype_name, ptype="create")),
+			}
+		)
+	return result
