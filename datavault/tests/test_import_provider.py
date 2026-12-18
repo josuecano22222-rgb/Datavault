@@ -43,6 +43,27 @@ class TestDatavaultImportProvider(IntegrationTestCase):
 		type_field = next(field for field in schema["fields"] if field["fieldname"] == "type")
 		self.assertEqual(type_field["fieldtype"], "Data")
 
+	def test_padded_ip_header_maps_automatically_and_imports(self):
+		from frappe.core.doctype.data_import.importer import get_df_for_column_header
+
+		df = get_df_for_column_header("Datavault Entry", " Ipv4 OR Ipv6")
+		self.assertIsNotNone(df)
+		self.assertEqual(df.fieldname, " Ipv4 OR Ipv6")
+
+		importer = frappe._dict(import_type="Insert New Records")
+		entry, _ = self.provider.import_row(
+			importer,
+			{
+				"Url Name": f"https://{self.suffix}.example.test/login",
+				"Domain Name": f"{self.suffix}.example.test",
+				"Email Address": f"user-{self.suffix}@example.test",
+				"Password": f"secret-{self.suffix}",
+				" Ipv4 OR Ipv6": "192.0.2.42",
+			},
+		)
+		self.assertEqual(entry.type, "URL_DOMAIN_EMAIL_PASSWORD_IP")
+		self.assertEqual(entry.ipv4_or_ipv6, "192.0.2.42")
+
 	def test_import_row_infers_type_and_reuses_specialized_records(self):
 		values = {
 			"url_name": f"https://{self.suffix}.example.test/login",

@@ -16,6 +16,7 @@ class ImportAnalysisTests(unittest.TestCase):
 			"Phone": "phone",
 			"Password": "password",
 			"Ipv4 OR Ipv6": "ipv4_or_ipv6",
+			" Ipv4 OR Ipv6": "ipv4_or_ipv6",
 			"Unknown": "unknown",
 		}
 		self.assertEqual({header: canonical_header(header) for header in expected}, expected)
