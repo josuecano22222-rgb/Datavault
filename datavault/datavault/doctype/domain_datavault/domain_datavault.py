@@ -1,9 +1,9 @@
 # Copyright (c) 2026, Datavault and contributors
 # For license information, please see license.txt
 
-# import frappe
-from frappe.model.document import Document
+from datavault.value_document import DatavaultValueDocument
 
 
-class DomainDatavault(Document):
-	pass
+class DomainDatavault(DatavaultValueDocument):
+	value_field = "domain_name"
+	case_insensitive = True

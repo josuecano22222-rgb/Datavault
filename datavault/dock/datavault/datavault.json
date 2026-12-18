@@ -1,0 +1,17 @@
+{
+ "app": "datavault",
+ "doctype": "Dock",
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "vault",
+   "link_to": "Datavault",
+   "link_type": "Sidebar",
+   "title": "Datavault"
+  }
+ ],
+ "name": "datavault",
+ "standard": 1,
+ "user": ""
+}

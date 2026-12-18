@@ -1,9 +1,8 @@
 # Copyright (c) 2026, Datavault and contributors
 # For license information, please see license.txt
 
-# import frappe
-from frappe.model.document import Document
+from datavault.value_document import DatavaultValueDocument
 
 
-class IPDatavault(Document):
-	pass
+class IPDatavault(DatavaultValueDocument):
+	value_field = "ipv4_or_ipv6"

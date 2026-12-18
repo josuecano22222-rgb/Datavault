@@ -1,0 +1,14 @@
+{
+ "doctype": "Page",
+ "name": "datavault-console",
+ "page_name": "datavault-console",
+ "title": "Datavault Console",
+ "module": "Datavault",
+ "standard": "Yes",
+ "icon": "fa fa-th-large",
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ]
+}
