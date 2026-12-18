@@ -1,6 +1,6 @@
 # Datavault v16.65.0 audit evidence
 
-Date: 2026-12-17  
+Date: 2026-12-18
 Scope: Data Import, native/list/report/legacy exports, custom search exports, permission boundaries, and the Propan `BadZipFile` investigation.
 
 ## Evidence labels
@@ -9,24 +9,28 @@ Scope: Data Import, native/list/report/legacy exports, custom search exports, pe
 - **verified by test**: passed in the local isolated/standalone test environment; this is not a real Frappe/Bench integration result.
 - **needs Bench evidence**: requires the Propan/deployed site, its File records, and/or a real Desk upload.
 
-## Local implementation and test result
+## Framework source and local test result
 
-**verified by test** — From `/home/user/Datavault`:
+**verified by source** — Exact Frappe source was cloned from tag `v16.65.0`, commit `314dec450f578db4f4cd1987b152563648b32010`, into `/tmp/frappe-v16.65.0` for this audit. The clone is an inspection copy only; it is not part of the Datavault repository or a Bench site.
+
+**verified by test** — From `/home/user/Datavault`, using an isolated Python 3.11 virtual environment with pytest, Ruff, and openpyxl installed (the app declares Python `>=3.14`; Frappe/site integration was unavailable):
 
 ```text
-python -m pytest datavault/tests -q
-114 passed, 23 skipped, 68 subtests passed
+.venv/bin/python -m pytest datavault/tests -q
+113 passed, 24 skipped, 68 subtests passed
 
-python -m unittest discover -s datavault/tests -t .
+.venv/bin/python -m unittest discover -s datavault/tests -t .
 Ran 137 tests
-OK (skipped=23)
+OK (skipped=24)
 
-ruff check datavault
-python -m compileall -q datavault
-git diff --check
+.venv/bin/ruff check datavault
+All checks passed!
+
+.venv/bin/python -m compileall -q datavault
+exit 0
 ```
 
-All three checks completed successfully. The skipped tests are the tests that require a configured Frappe site; they are not evidence of deployed behavior.
+The skipped tests require a configured Frappe site; they are not evidence of deployed behavior. `git diff --check` is also required after the final edits.
 
 **verified by test** — Confirmed fixes and regressions in this pass:
 
@@ -34,11 +38,24 @@ All three checks completed successfully. The skipped tests are the tests that re
 - `datavault/import_utils.py`: CSV whitespace is preserved, numeric spreadsheet cells do not acquire a spurious `.0`, and generic `ID/name` is distinguished from explicit `Entry ID`.
 - `datavault/native_report_export.py`: serialized `ignore_permissions`, `ignore_user_permissions`, `user`, and `join` parameters are removed at the query boundary; unrecognized specialized link/target projections are dropped instead of reaching the native query.
 - `datavault/api/values.py`: public raw-value lookup remains fail-closed for field read permission even with `return_value=False`; the separate internal Entry-save name-only lookup remains available without returning plaintext.
-- `datavault/export_utils.py`: CSV uses the same formula-trigger escaping and nonnumeric quoting as Frappe's `UnicodeWriter`; XLSX string cells are forced to literal strings and illegal XML controls are removed.
+- `datavault/export_utils.py`: CSV uses the same formula-trigger escaping and nonnumeric quoting as Frappe's `UnicodeWriter`; XLSX string cells are forced to literal strings and illegal XML controls are removed. XLSX sheet XML stores carriage returns as numeric character references so the parser round-trip does not normalize a leading `\r` formula trigger to `\n`.
 
 **verified by source** — Frappe v16.65.0 automatically maps its generic `ID`/`name` header to `name` even when a custom import provider supplies a schema. Datavault therefore requires an explicit `Entry ID` for updates/upserts. Matching `ID` and `Entry ID` values remain valid for native template round trips; generic-only or conflicting IDs produce a row error.
 
 **verified by source** — Frappe's native `make_xlsx` uses `write_string` for formula-trigger strings. No additional native XLSX writer patch was made.
+
+## v16.65.0 import/export path audit
+
+**verified by source** — In the exact source checkout:
+
+- `File.get_content()` returns in-memory content for new File docs or reads the file URL path as bytes. `handler.upload_file()` writes request stream bytes into a temporary file, reassembles chunks using supplied offsets/size, then passes the bytes into a `File` doc. `File.save_file()` hashes those bytes and may reuse an existing `File.file_url` only when the stored content hash and private/public scope match and the target file exists. A hash matching the DB therefore confirms internal consistency of persisted bytes, not whether the original file or upload/reuse path first supplied them.
+- `ImportFile.get_data_from_template_file()` gets extension from the attached File name and reads `File.get_content()`. `read_content()` selects CSV, XLSX, or XLS parsing by extension; Google Sheets is downloaded as CSV. XLSX parsing passes those bytes to openpyxl, so `BadZipFile` is consistent with malformed bytes but does not identify their provenance. Datavault provider validation runs after the parser.
+- Frappe's generic ID field has fieldname `name` and label `ID`; the custom provider separately exposes Entry ID. Datavault rejects a generic-only ID as an update target and requires explicit Entry ID for update/upsert, avoiding ambiguity.
+- Datavault's import adapter routes XLS/XLSX through Frappe's native readers, Google Sheets through its native CSV fetch, and CSV through a reader that preserves whitespace and reverses Frappe's apostrophe formula marker. The console-file override reads local files in binary mode. Integral spreadsheet floats are normalized before row stringification.
+- Template exports use the overridden native Import Exporter; list CSV uses Frappe's `UnicodeWriter`; report exports use the reportview override; the legacy Data Export endpoint uses the legacy exporter; custom search JSON/CSV/XLSX serialization uses the app's export utilities. The native/list/legacy and custom paths preserve opaque Entry ID separately from resolved value columns and resolve values only after read permissions. Report projections and raw SQL search use both Entry Link field permission and specialized value field permission; inaccessible values fail closed/are omitted.
+- Frappe's CLI `data_import.export_csv()` imports the legacy export function directly instead of dispatching through the whitelisted-method override. It is not the browser Data Import template or list/report export endpoint. No monkeypatch was added; only a real-Frappe CLI fixture/import round trip can confirm whether that separate command is relevant to the user's workflow.
+
+**verified by test** — Two existing XLSX round-trip regressions initially failed because XML parsers normalize a literal carriage return to line feed; the serializer now emits `&#13;` in worksheet XML. Both tests pass with the remaining suite.
 
 **verified by source — remaining integration boundary** — Frappe's internal `data_import.export_csv` imports `frappe.core.doctype.data_export.exporter.export_data` directly. The HTTP whitelist override does not intercept that direct internal call. No speculative global monkeypatch was added; this path needs real-Frappe integration review.
 
