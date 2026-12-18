@@ -1,7 +1,9 @@
+import io
 import unittest
 
 from datavault.datavault_config import TYPE_FIELDS, VALUE_FIELDS
-from datavault.import_utils import analyze_import_row, canonical_header
+from datavault.export_utils import csv_content, xlsx_bytes
+from datavault.import_utils import analyze_import_row, canonical_header, read_csv_rows
 
 
 class ImportAnalysisTests(unittest.TestCase):
@@ -110,10 +112,87 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertEqual(analysis.entry_name, "DER-0001")
 		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
 
+	def test_generic_id_is_not_an_explicit_entry_id(self):
+		analysis = analyze_import_row(
+			{"ID": "DER-0001", "Username": "alice", "Password": "secret"}
+		)
+		self.assertIsNone(analysis.entry_name)
+		self.assertIn("Generic ID is not supported; use Entry ID", analysis.errors)
+
+	def test_matching_generic_id_and_entry_id_are_allowed(self):
+		analysis = analyze_import_row(
+			{
+				"ID": "DER-0001",
+				"Entry ID": "DER-0001",
+				"Username": "alice",
+				"Password": "secret",
+			}
+		)
+		self.assertEqual(analysis.entry_name, "DER-0001")
+		self.assertEqual(analysis.errors, [])
+
+	def test_conflicting_generic_id_and_entry_id_are_rejected(self):
+		analysis = analyze_import_row(
+			{
+				"ID": "DER-0002",
+				"Entry ID": "DER-0001",
+				"Username": "alice",
+				"Password": "secret",
+			}
+		)
+		self.assertIn("Generic ID and Entry ID must match", analysis.errors)
+
 	def test_all_value_fields_have_an_import_header(self):
 		self.assertEqual(set(VALUE_FIELDS), {canonical_header(label) for label in (
 			"Url Name", "Domain Name", "Email Address", "Username", "Phone", "Password", "Ipv4 OR Ipv6", "Unknown"
 		)})
+
+	def test_csv_reader_preserves_whitespace_and_unescapes_formula_markers(self):
+		content = 'Username,Password\r\nalice,"  secret  "\r\nbob,\'=1+1\r\n'
+		rows = read_csv_rows(content)
+		self.assertEqual(rows[1][1], "  secret  ")
+		self.assertEqual(rows[2][1], "=1+1")
+
+	def test_csv_sniffer_uses_frapples_default_delimiter_candidates(self):
+		# Frappe defaults to comma, semicolon, tab, and pipe.  An unrelated
+		# delimiter must fall back to the normal Excel dialect, not be auto-detected.
+		rows = read_csv_rows("Username^Password\r\nalice^secret\r\n", use_sniffer=True)
+		self.assertEqual(rows, [["Username^Password"], ["alice^secret"]])
+
+	def test_csv_export_import_round_trip_preserves_password_values(self):
+		values = ["  secret  ", "=1+1", "+1+1", "-1+1", "@SUM(1,1)", "\t=1+1", "\r=1+1"]
+		content = csv_content(
+			[{"Username": "alice", "Password": value} for value in values],
+			["Username", "Password"],
+			{"Username": "Username", "Password": "Password"},
+		)
+		rows = read_csv_rows(content)
+		self.assertEqual([row[1] for row in rows[1:]], values)
+		for row in rows[1:]:
+			analysis = analyze_import_row({"Username": row[0], "Password": row[1]})
+			self.assertEqual(analysis.values["password"], row[1])
+			self.assertFalse(analysis.errors)
+
+	def test_xlsx_export_import_round_trip_preserves_literal_password_cells(self):
+		try:
+			from openpyxl import load_workbook
+		except ImportError:
+			self.skipTest("openpyxl is not installed")
+
+		values = ["  secret  ", "=1+1", "'=1+1", "\t=1+1", "\r=1+1"]
+		content = xlsx_bytes(
+			[{"Username": "alice", "Password": value} for value in values],
+			["Username", "Password"],
+			{"Username": "Username", "Password": "Password"},
+		)
+		workbook = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+		rows = list(workbook.active.iter_rows(values_only=True))
+		workbook.close()
+		self.assertEqual([row[1] for row in rows[1:]], values)
+		for row in rows[1:]:
+			analysis = analyze_import_row({"Username": row[0], "Password": row[1]})
+			self.assertEqual(analysis.values["password"], row[1])
+			self.assertFalse(analysis.errors)
 
 
 if __name__ == "__main__":

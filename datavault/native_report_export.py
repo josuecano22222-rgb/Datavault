@@ -68,6 +68,47 @@ def _field_for_validation(field: Any) -> Any:
 	return fieldname if fieldname is not None else field
 
 
+def _references_specialized_value(field: Any) -> bool:
+	"""Identify projections that can bypass the two-sided value permission check.
+
+	Frappe accepts more than the canonical ``entry_field.value_field`` form. A
+	link-qualified ``name``/``owner`` field, a wildcard, an aggregate dictionary,
+	or a direct specialized-table reference can otherwise reach the native query
+	without record-level target authorization. Keep unrelated report fields
+	untouched, but fail closed for every recognizable Datavault value reference.
+	"""
+
+	if isinstance(field, Mapping):
+		return any(
+			_references_specialized_value(key) or _references_specialized_value(value)
+			for key, value in field.items()
+		)
+	if not isinstance(field, str):
+		return False
+
+	# Remove quoting so both Frappe's dotted notation and SQL-qualified fields
+	# can be inspected without executing or parsing the expression ourselves.
+	text = _field_key(field) or ""
+	text = text.replace("`", "").replace('"', "")
+	if not text:
+		return False
+	if text in VALUE_FIELDS:
+		return True
+	lower = text.casefold()
+
+	for fieldname, (doctype, value_field, _, _) in VALUE_FIELDS.items():
+		if doctype.casefold() in lower:
+			return True
+		# A dotted reference makes the fieldname a Link/target projection;
+		# aggregate functions make a bare Entry Link field a query expression.
+		if re.search(rf"(?<![A-Za-z0-9_]){re.escape(fieldname)}(?![A-Za-z0-9_])", text):
+			if "." in text or re.search(r"\b(?:count|sum|avg)\s*\(", text, re.IGNORECASE):
+				return True
+		if PRIMARY_DOCTYPE.casefold() in lower and value_field.casefold() in lower:
+			return True
+	return False
+
+
 def _field_list(fields: Any) -> list:
 	if isinstance(fields, str):
 		fields = frappe.parse_json(fields) or [fields]
@@ -92,8 +133,9 @@ def prepare_report_fields(fields: Any) -> tuple[list, list]:
 	for field in fields:
 		fieldname = value_field_name(field)
 		if fieldname is None:
-			query_fields.append(field)
-			label_fields.append(field)
+			if not _references_specialized_value(field):
+				query_fields.append(field)
+				label_fields.append(field)
 			continue
 		if not can_read_entry_value(fieldname):
 			continue
@@ -173,6 +215,10 @@ def _resolve_report_values(rows: Any, columns: list[tuple[int, str]]) -> Any:
 			row[index] = value
 
 	for index, fieldname in columns:
+		if not can_read_entry_value(fieldname):
+			for row in rows:
+				set_value(row, index, fieldname, None)
+			continue
 		names = [get_value(row, index, fieldname) for row in rows]
 		values = resolve_link_values(fieldname, (name for name in names if name))
 		for row in rows:
@@ -189,6 +235,7 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 		_reorder_by_visible_names,
 		_restrict_to_names,
 		append_totals_row,
+		clean_params,
 		get_field_info,
 		handle_duration_fieldtype_values,
 	)
@@ -200,6 +247,11 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 	# native exporter uses attribute access for report_name/filters, so restore
 	# Frappe's dict type at this boundary as well as during the immediate call.
 	form_params = frappe._dict(form_params)
+	# Background jobs deserialize plain dictionaries.  Reapply Frappe's HTTP
+	# parameter boundary here as well as during the initial request, and never
+	# accept either query permission bypass flag from serialized input.
+	clean_params(form_params)
+	form_params.pop("ignore_user_permissions", None)
 	# Recompute the projection at the execution boundary.  This makes immediate
 	# and background exports identical and prevents a serialized private label
 	# list from becoming a second, potentially misaligned source of truth.

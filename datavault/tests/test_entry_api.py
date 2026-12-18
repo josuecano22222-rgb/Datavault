@@ -25,6 +25,7 @@ class EntryApiTests(unittest.TestCase):
 			"datavault.api.values",
 			"datavault.api.security",
 			"datavault.api.resolution",
+			"datavault.native_values",
 		)
 		self.old_modules = {name: sys.modules.get(name) for name in self.module_names}
 		self.resolved = []
@@ -63,6 +64,13 @@ class EntryApiTests(unittest.TestCase):
 		resolution = types.ModuleType("datavault.api.resolution")
 		resolution.mark_api_resolved = lambda doc: None
 		sys.modules["datavault.api.resolution"] = resolution
+
+		native_values = types.ModuleType("datavault.native_values")
+		native_values.can_read_entry_value = lambda fieldname: True
+		native_values.permitted_entry_fields = lambda fieldnames: tuple(fieldnames)
+		native_values.resolve_link_values = lambda fieldname, names: {}
+		sys.modules["datavault.native_values"] = native_values
+		self.native_values = native_values
 		sys.modules.pop(_ENTRIES, None)
 		self.entries = importlib.import_module(_ENTRIES)
 
@@ -113,6 +121,44 @@ class EntryApiTests(unittest.TestCase):
 		self.entries._resolve_payload(payload)
 		self.assertTrue(self.resolved)
 		self.assertTrue(all(not kwargs["allow_link_name"] for _, _, kwargs in self.resolved))
+
+	def test_get_entry_checks_field_permission_before_loading_target_values(self):
+		class Doc(dict):
+			name = "DER-0001"
+
+		doc = Doc(
+			type="USERNAME_PASSWORD",
+			naming_series="DER-.####",
+			username="USER-1",
+			password="PASS-1",
+		)
+		loaded = []
+
+		def get_doc(doctype, name):
+			loaded.append((doctype, name))
+			self.assertEqual(doctype, "Datavault Entry")
+			return doc
+
+		self.entries.frappe.get_doc = get_doc
+		self.native_values.can_read_entry_value = lambda fieldname: fieldname != "password"
+		self.native_values.permitted_entry_fields = lambda fieldnames: tuple(
+			fieldname for fieldname in fieldnames if fieldname != "naming_series"
+		)
+
+		def resolve_link_values(fieldname, names):
+			self.assertEqual(fieldname, "username")
+			self.assertEqual(list(names), ["USER-1"])
+			return {"USER-1": "raw-user"}
+
+		self.native_values.resolve_link_values = resolve_link_values
+		result = self.entries.get_entry("DER-0001")
+		self.assertEqual(result["username"], "raw-user")
+		self.assertEqual(result["username_name"], "USER-1")
+		self.assertIsNone(result["password"])
+		self.assertTrue(result["password_unauthorized"])
+		self.assertIsNone(result["naming_series"])
+		self.assertTrue(result["naming_series_unauthorized"])
+		self.assertEqual(loaded, [("Datavault Entry", "DER-0001")])
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ from datavault.datavault_config import (
 	get_field_label,
 	normalize_value,
 )
+from datavault.native_values import can_read_value
 
 
 def _resolve_field(doctype: str) -> str:
@@ -38,9 +39,21 @@ def _normalize(fieldname: str, value: Any) -> str:
 		frappe.throw(str(exc), frappe.ValidationError)
 
 
-def _find_by_value(fieldname: str, value: str, *, include_value: bool = True):
+def _find_by_value(
+	fieldname: str,
+	value: str,
+	*,
+	include_value: bool = True,
+	check_value_permission: bool | None = None,
+):
 	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
 	require_permission(doctype, "read")
+	if check_value_permission is None:
+		# Internal Entry-save lookups deliberately request only the Link name.
+		# Public callers opt into the check explicitly below.
+		check_value_permission = include_value
+	if check_value_permission and not can_read_value(fieldname):
+		frappe.throw("You do not have permission to read this value field", frappe.PermissionError)
 	value = _normalize(fieldname, value)
 	if not value:
 		frappe.throw(f"{get_field_label(fieldname)} is required", frappe.ValidationError)
@@ -63,6 +76,8 @@ def _find_by_name(fieldname: str, name: str, *, include_value: bool = True):
 		frappe.throw("A specialized record name is required", frappe.ValidationError)
 	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
 	require_permission(doctype, "read")
+	if include_value and not can_read_value(fieldname):
+		frappe.throw("You do not have permission to read this value field", frappe.PermissionError)
 	rows = frappe.get_list(
 		doctype,
 		fields=["name"] + ([value_field] if include_value else []),
@@ -80,7 +95,8 @@ def _serialize(fieldname: str, row: Any, *, return_value: bool = True) -> dict:
 		"fieldname": fieldname,
 	}
 	if return_value:
-		result["value"] = row.get(value_field)
+		# Keep the response shape without ever serializing an unreadable value.
+		result["value"] = row.get(value_field) if can_read_value(fieldname) else None
 	return result
 
 
@@ -143,7 +159,7 @@ def lookup_value(doctype: str, value: str, include_password: bool = False, retur
 	require_authentication()
 	fieldname = _resolve_field(doctype)
 	value = _normalize(fieldname, value)
-	row = _find_by_value(fieldname, value, include_value=return_value)
+	row = _find_by_value(fieldname, value, include_value=return_value, check_value_permission=True)
 	if not row:
 		return None
 	return _serialize(fieldname, row, return_value=return_value)
@@ -246,7 +262,9 @@ def lookup_value_for_entry(doctype: str, value: str):
 
 	require_authentication()
 	fieldname = _resolve_field(doctype)
-	return _find_by_value(fieldname, value, include_value=False)
+	return _find_by_value(
+		fieldname, value, include_value=False, check_value_permission=False
+	)
 
 
 @frappe.whitelist()
@@ -269,7 +287,7 @@ def get_value_metadata(doctype: str | None = None):
 				"value_field": value_field,
 				"alias": alias,
 				"label": label,
-				"can_read": bool(frappe.has_permission(doctype_name, ptype="read")),
+				"can_read": can_read_value(fieldname),
 				"can_create": bool(frappe.has_permission(doctype_name, ptype="create")),
 			}
 		)

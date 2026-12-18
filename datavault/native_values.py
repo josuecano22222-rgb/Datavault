@@ -33,6 +33,12 @@ def _permitted_fields(doctype: str) -> set[str]:
 		return set()
 
 
+def permitted_fields(doctype: str) -> set[str]:
+	"""Public metadata boundary for callers building permission-aware queries."""
+
+	return _permitted_fields(doctype)
+
+
 def can_read_value(fieldname: str) -> bool:
 	"""Return whether the current user may read a specialized value field."""
 
@@ -44,14 +50,33 @@ def can_read_value(fieldname: str) -> bool:
 	return value_field in _permitted_fields(doctype)
 
 
-def can_read_entry_value(fieldname: str) -> bool:
-	"""Check both the Entry Link field and its specialized target value."""
+def can_read_entry_field(fieldname: str) -> bool:
+	"""Check DocType and field-level read access to an Entry Link field."""
 
 	if fieldname not in VALUE_FIELDS:
 		return False
 	if not frappe.has_permission(PRIMARY_DOCTYPE, ptype="read"):
 		return False
-	return fieldname in _permitted_fields(PRIMARY_DOCTYPE) and can_read_value(fieldname)
+	return fieldname in _permitted_fields(PRIMARY_DOCTYPE)
+
+
+def can_read_entry_value(fieldname: str) -> bool:
+	"""Check both the Entry Link field and its specialized target value."""
+
+	return can_read_entry_field(fieldname) and can_read_value(fieldname)
+
+
+def readable_entry_value_fields() -> tuple[str, ...]:
+	"""Return value fields whose Entry and target columns are both readable."""
+
+	return tuple(fieldname for fieldname in VALUE_FIELDS if can_read_entry_value(fieldname))
+
+
+def permitted_entry_fields(fieldnames: Iterable[str]) -> tuple[str, ...]:
+	"""Return only requested Entry fields readable at field level."""
+
+	permitted = _permitted_fields(PRIMARY_DOCTYPE)
+	return tuple(fieldname for fieldname in fieldnames if fieldname in permitted)
 
 
 def permitted_export_fields(export_fields: Any) -> Any:
@@ -109,14 +134,15 @@ def _names(names: Iterable[Any]) -> list[str]:
 
 
 def resolve_link_values(fieldname: str, names: Iterable[Any]) -> dict[str, Any]:
-	"""Return ``{link_name: raw_value}`` for records the user can read.
+	"""Return ``{link_name: raw_value}`` for an authorized Entry value.
 
-	A missing entry in the returned mapping means that the record is absent,
-	inaccessible, or its value field is not readable.  Callers should render those
-	cases as an empty value rather than falling back to the opaque Link name.
+	Both the Entry Link field and the specialized target field/record must be
+	readable.  A missing entry in the returned mapping means that the record is
+	absent, inaccessible, or either field is not readable.  Callers should render
+	those cases as an empty value rather than falling back to the opaque Link name.
 	"""
 
-	if fieldname not in VALUE_FIELDS or not can_read_value(fieldname):
+	if fieldname not in VALUE_FIELDS or not can_read_entry_value(fieldname):
 		return {}
 	names = _names(names)
 	if not names:
@@ -162,8 +188,12 @@ def resolve_entry_rows(rows: Iterable[Any], fieldnames: Iterable[str] | None = N
 	for fieldname in selected:
 		if fieldname not in VALUE_FIELDS:
 			continue
-		names = [row.get(fieldname) for row in result if row.get(fieldname)]
-		values = resolve_link_values(fieldname, names)
+		# Checking only the target DocType is insufficient here: the Entry Link
+		# column itself may be hidden by field-level permissions.  Never query or
+		# return its stored identifier when either side of the Link is unreadable.
+		readable = can_read_entry_value(fieldname)
+		names = [row.get(fieldname) for row in result if row.get(fieldname)] if readable else []
+		values = resolve_link_values(fieldname, names) if readable else {}
 		for row in result:
 			link = row.get(fieldname)
 			row.pop(f"{fieldname}_unauthorized", None)
@@ -171,10 +201,11 @@ def resolve_entry_rows(rows: Iterable[Any], fieldnames: Iterable[str] | None = N
 				row[fieldname] = None
 				row.pop(f"{fieldname}_name", None)
 				continue
-			if str(link) in values:
+			if readable and str(link) in values:
 				row[fieldname] = values[str(link)]
 				row[f"{fieldname}_name"] = link
 			else:
 				row[fieldname] = None
+				row.pop(f"{fieldname}_name", None)
 				row[f"{fieldname}_unauthorized"] = True
 	return result

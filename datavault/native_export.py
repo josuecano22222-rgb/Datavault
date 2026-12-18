@@ -19,12 +19,7 @@ from frappe.core.doctype.data_import.exporter import Exporter, get_export_filter
 from frappe.model.utils.user_settings import get_user_settings
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
-from datavault.native_values import (
-	can_read_entry_value,
-	can_read_value,
-	permitted_export_fields,
-	resolve_entry_rows,
-)
+from datavault.native_values import permitted_export_fields, resolve_entry_rows
 
 
 def linked_value_projection(fieldname: str, *, alias: bool = True) -> str:

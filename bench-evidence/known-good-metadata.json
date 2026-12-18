@@ -1,0 +1,99 @@
+{
+  "path": "/home/user/Datavault/bench-evidence/Datavault Entry known-good 20261217-96a51890.xlsx",
+  "size": 5027,
+  "sha256": "9fa6ec2a739b142d864a0efaa8644abe37ff0631b9fdf7def4f2855a5e2f9ac9",
+  "md5": "c385a74dac55164deb44a1b7d5044bc6",
+  "prefix_hex": "504b0304140000000800367e925d46c7",
+  "pk_signature": true,
+  "unzip_test_exit_code": 0,
+  "unzip_test_output": [
+    "Archive:  /home/user/Datavault/bench-evidence/Datavault Entry known-good 20261217-96a51890.xlsx",
+    "    testing: docProps/app.xml         OK",
+    "    testing: docProps/core.xml        OK",
+    "    testing: xl/theme/theme1.xml      OK",
+    "    testing: xl/worksheets/sheet1.xml   OK",
+    "    testing: xl/styles.xml            OK",
+    "    testing: _rels/.rels              OK",
+    "    testing: xl/workbook.xml          OK",
+    "    testing: xl/_rels/workbook.xml.rels   OK",
+    "    testing: [Content_Types].xml      OK",
+    "No errors detected in compressed data of /home/user/Datavault/bench-evidence/Datavault Entry known-good 20261217-96a51890.xlsx."
+  ],
+  "rows_read_by_openpyxl": [
+    [
+      "ID",
+      "Entry ID",
+      "Username",
+      "Phone",
+      "Password"
+    ],
+    [
+      null,
+      null,
+      "alice",
+      null,
+      "  synthetic-secret  "
+    ],
+    [
+      null,
+      null,
+      null,
+      123,
+      "123.0"
+    ],
+    [
+      null,
+      null,
+      "bob",
+      null,
+      "=1+1"
+    ]
+  ],
+  "standalone_row_analysis": [
+    {
+      "type": "USERNAME_PASSWORD",
+      "entry_name": null,
+      "errors": [],
+      "values": {
+        "url_name": "",
+        "domain_name": "",
+        "email_address": "",
+        "username": "alice",
+        "phone": "",
+        "password": "  synthetic-secret  ",
+        "ipv4_or_ipv6": "",
+        "unknown": ""
+      }
+    },
+    {
+      "type": "PHONE_PASSWORD",
+      "entry_name": null,
+      "errors": [],
+      "values": {
+        "url_name": "",
+        "domain_name": "",
+        "email_address": "",
+        "username": "",
+        "phone": "123",
+        "password": "123.0",
+        "ipv4_or_ipv6": "",
+        "unknown": ""
+      }
+    },
+    {
+      "type": "USERNAME_PASSWORD",
+      "entry_name": null,
+      "errors": [],
+      "values": {
+        "url_name": "",
+        "domain_name": "",
+        "email_address": "",
+        "username": "bob",
+        "phone": "",
+        "password": "=1+1",
+        "ipv4_or_ipv6": "",
+        "unknown": ""
+      }
+    }
+  ]
+}

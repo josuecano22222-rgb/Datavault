@@ -113,6 +113,18 @@ class TestDatavaultImportProvider(IntegrationTestCase):
 				{"username": f"user-{self.suffix}", "password": f"secret-{self.suffix}"},
 			)
 
+	def test_update_rejects_generic_id_without_entry_id(self):
+		importer = frappe._dict(import_type="Update Existing Records")
+		with self.assertRaises(frappe.ValidationError):
+			self.provider.import_row(
+				importer,
+				{
+					"name": "DER-9999",
+					"username": f"user-{self.suffix}",
+					"password": f"secret-{self.suffix}",
+				},
+			)
+
 	def test_insert_rejects_an_explicit_entry_id(self):
 		importer = frappe._dict(import_type="Insert New Records")
 		with self.assertRaises(frappe.ValidationError):

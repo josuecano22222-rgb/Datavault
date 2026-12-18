@@ -251,6 +251,7 @@ class NativeAdapterTests(unittest.TestCase):
 			def execute(self, **kwargs):
 				self.fields = list(kwargs["fields"])
 				seen["query_fields"] = self.fields
+				seen["query_kwargs"] = kwargs
 				row = []
 				for field in self.fields:
 					if field == "name":
@@ -312,6 +313,23 @@ class NativeAdapterTests(unittest.TestCase):
 			["name", "Owner"],
 		)
 
+	def test_report_drops_unrecognized_specialized_projections(self):
+		unsafe_fields = [
+			"url_name.name",
+			"url_name.*",
+			"password.name",
+			"count(password)",
+			{"SUM": "`tabDatavault Entry`.`password`", "as": "total"},
+			{"`tabDatavault Entry`.`password`": "name"},
+			{"SUM": "password"},
+			"tabPassword Datavault.name",
+		]
+		for field in unsafe_fields:
+			with self.subTest(field=field):
+				query, labels = self.native_report.prepare_report_fields(["name", field])
+				self.assertEqual(query, ["name"])
+				self.assertEqual(labels, ["name"])
+
 	def test_report_csv_uses_values_labels_owner_and_safe_duration_fields(self):
 		form = _Dict(
 			doctype=PRIMARY_DOCTYPE,
@@ -337,6 +355,28 @@ class NativeAdapterTests(unittest.TestCase):
 			self.seen["duration_fields"],
 			["name", "url_name", "password", "`tabDatavault Entry`.`owner`"],
 		)
+
+	def test_report_execution_strips_serialized_permission_bypass_flags(self):
+		form = _Dict(
+			doctype=PRIMARY_DOCTYPE,
+			fields=["name"],
+			file_format_type="CSV",
+			title="Entries",
+			report_name="Entry report",
+			filters=[],
+			or_filters=[],
+			as_list=True,
+			ignore_permissions=True,
+			ignore_user_permissions=True,
+			user="other@example.test",
+			join="inner join",
+		)
+		self.native_report._export_query(form, {}, populate_response=False)
+		kwargs = self.seen["query_kwargs"]
+		self.assertNotIn("ignore_permissions", kwargs)
+		self.assertNotIn("ignore_user_permissions", kwargs)
+		self.assertNotIn("user", kwargs)
+		self.assertNotIn("join", kwargs)
 
 	def test_background_job_accepts_plain_dict_and_delegates_other_doctypes(self):
 		form = {
@@ -398,6 +438,17 @@ class NativeAdapterTests(unittest.TestCase):
 		self.assertEqual(rows[0]["password"], "PASS-1")
 		self.assertEqual(rows[1]["password"], "PRIVATE-1")
 		self.assertEqual(len(calls), 1)
+
+	def test_entry_field_permission_blocks_resolution_and_link_fallback(self):
+		native_values = importlib.import_module("datavault.native_values")
+		native_values.can_read_entry_value = lambda fieldname: fieldname != "password"
+		self.native_export.frappe.get_list = lambda *args, **kwargs: self.fail("unauthorized lookup")
+		rows = [{"name": "DER-0001", "password": "PASS-1"}]
+		resolved = self.native_export.resolve_entry_rows(rows, ["password"])
+		self.assertIsNone(resolved[0]["password"])
+		self.assertTrue(resolved[0]["password_unauthorized"])
+		self.assertNotIn("password_name", resolved[0])
+		self.assertEqual(rows[0]["password"], "PASS-1")
 
 	def test_empty_field_selection_does_not_fetch_any_values(self):
 		self.native_export.frappe.get_list = lambda *args, **kwargs: self.fail("unexpected lookup")

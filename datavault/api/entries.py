@@ -23,7 +23,6 @@ from datavault.datavault_config import (
 	get_doctype_for_field,
 	get_required_fields,
 	get_type_mapping,
-	get_value_field,
 	get_visible_fields,
 	normalize_value,
 	public_value_metadata,
@@ -285,26 +284,43 @@ def get_entry(name: str, include_password: bool = False):
 	doc = frappe.get_doc(PRIMARY_DOCTYPE, name)
 	if not frappe.has_permission(PRIMARY_DOCTYPE, ptype="read", doc=doc):
 		frappe.throw("You do not have access to this entry", frappe.PermissionError)
-	result = {
-		"name": doc.name,
-		"type": doc.get("type"),
-		"naming_series": doc.get("naming_series"),
-		"creation": doc.get("creation"),
-		"modified": doc.get("modified"),
-	}
+	# Import lazily so the source-only API tests can isolate this module without
+	# loading the native query adapter.  Both sides of each Link need read access:
+	# the Entry field and the specialized value field/record.
+	from datavault.native_values import (
+		can_read_entry_value,
+		permitted_entry_fields,
+		resolve_link_values,
+	)
+
+	primary_fields = ("type", "naming_series", "creation", "modified")
+	permitted_primary = set(permitted_entry_fields(primary_fields))
+	result = {"name": doc.name}
+	for fieldname in primary_fields:
+		if fieldname in permitted_primary:
+			result[fieldname] = doc.get(fieldname)
+		else:
+			result[fieldname] = None
+			if doc.get(fieldname) not in (None, ""):
+				result[f"{fieldname}_unauthorized"] = True
+
 	for fieldname in VALUE_FIELDS:
 		link = doc.get(fieldname)
 		if not link:
 			result[fieldname] = None
 			continue
-		doctype = get_doctype_for_field(fieldname)
-		if not frappe.has_permission(doctype, ptype="read", doc=link):
+		if not can_read_entry_value(fieldname):
 			result[fieldname] = None
 			result[f"{fieldname}_unauthorized"] = True
 			continue
-		value_doc = frappe.get_doc(doctype, link)
-		result[fieldname] = value_doc.get(get_value_field(fieldname))
-		result[f"{fieldname}_name"] = value_doc.name
+		link_key = str(link)
+		values = resolve_link_values(fieldname, [link_key])
+		if link_key not in values:
+			result[fieldname] = None
+			result[f"{fieldname}_unauthorized"] = True
+			continue
+		result[fieldname] = values[link_key]
+		result[f"{fieldname}_name"] = link_key
 	return result
 
 

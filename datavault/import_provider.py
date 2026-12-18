@@ -216,7 +216,7 @@ def import_datavault_file(file_path: str, import_type: str = "insert"):
 	The Data Import permission check is deliberately performed before parsing.
 	"""
 
-	from frappe.core.doctype.data_import.importer import Importer
+	from datavault.import_runtime import DatavaultImporter
 
 	import_types = {
 		"insert": "Insert New Records",
@@ -238,7 +238,7 @@ def import_datavault_file(file_path: str, import_type: str = "insert"):
 		}
 	)
 	data_import.validate_doctype()
-	importer = Importer(
+	importer = DatavaultImporter(
 		PRIMARY_DOCTYPE,
 		data_import=data_import,
 		file_path=file_path,

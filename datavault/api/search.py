@@ -18,6 +18,11 @@ from datavault.datavault_config import (
 	get_type_mapping,
 	public_value_metadata,
 )
+from datavault.native_values import (
+	can_read_entry_value,
+	permitted_entry_fields,
+	readable_entry_value_fields,
+)
 from datavault.search.engine import SearchEngine, execute_search
 from datavault.search.filters import (
 	MAX_FILTER_CONDITIONS,
@@ -311,7 +316,7 @@ def get_search_metadata():
 		pass
 	fields = public_value_metadata()
 	for field in fields:
-		field["can_read"] = bool(frappe.has_permission(field["doctype"], ptype="read"))
+		field["can_read"] = can_read_entry_value(field["fieldname"])
 	permissions = {field["fieldname"]: field["can_read"] for field in fields}
 	filter_fields = filter_field_definitions()
 	for field in filter_fields:
@@ -351,7 +356,10 @@ def get_associated_values(entry_names: Any, include_password: bool = False):
 	if not isinstance(entry_names, (list, tuple)) or not entry_names or len(entry_names) > 200:
 		frappe.throw("Select between 1 and 200 entries", frappe.ValidationError)
 	names = [str(name) for name in entry_names]
-	fields = ["name", "type", "naming_series", *VALUE_FIELDS]
+	fields = [
+		*permitted_entry_fields(("name", "type", "naming_series")),
+		*readable_entry_value_fields(),
+	]
 	rows = frappe.get_list(
 		PRIMARY_DOCTYPE,
 		fields=fields,

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import json
 from typing import Any
 
@@ -13,6 +11,8 @@ import frappe
 from datavault.api.search import _filters, _sort
 from datavault.api.security import require_authentication, require_permission
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
+from datavault.export_utils import csv_content, xlsx_bytes
+from datavault.native_values import permitted_entry_fields, readable_entry_value_fields
 from datavault.search.engine import SearchEngine, execute_search
 
 _EXPORT_COLUMNS = [
@@ -85,7 +85,12 @@ def _selected_names(value: Any) -> list[str] | None:
 
 
 def _selected_rows(names: list[str]) -> list[dict]:
-	fields = ["name", "type", "naming_series", "creation", "modified", *VALUE_FIELDS]
+	# Do not request Entry Link columns that the current user cannot read.  The
+	# attachment step will return those values as omitted/unauthorized instead.
+	fields = [
+		*permitted_entry_fields(("name", "type", "naming_series", "creation", "modified")),
+		*readable_entry_value_fields(),
+	]
 	rows = []
 	for start in range(0, len(names), 200):
 		chunk = names[start : start + 200]
@@ -147,13 +152,7 @@ def _filtered_rows(
 
 
 def _csv_content(rows: list[dict], columns: list[str]) -> str:
-	output = io.StringIO()
-	writer = csv.writer(output)
-	writer.writerow([_EXPORT_LABELS[fieldname] for fieldname in columns])
-	for row in rows:
-		# Keep the original values, including plaintext passwords, unchanged.
-		writer.writerow([row.get(fieldname) for fieldname in columns])
-	return output.getvalue()
+	return csv_content(rows, columns, _EXPORT_LABELS)
 
 
 def _json_content(rows: list[dict], columns: list[str]) -> str:
@@ -166,26 +165,10 @@ def _json_content(rows: list[dict], columns: list[str]) -> str:
 
 def _xlsx_content(rows: list[dict], columns: list[str]) -> str:
 	try:
-		from openpyxl import Workbook
+		content = xlsx_bytes(rows, columns, _EXPORT_LABELS)
 	except ImportError:
 		frappe.throw("XLSX export requires openpyxl", frappe.ValidationError)
-
-	workbook = Workbook()
-	sheet = workbook.active
-	sheet.title = "Datavault"
-	sheet.append([_EXPORT_LABELS[fieldname] for fieldname in columns])
-	for row in rows:
-		sheet.append([row.get(fieldname) for fieldname in columns])
-	for row in sheet.iter_rows():
-		for cell in row:
-			# openpyxl treats strings beginning with '=' as formulas by default.
-			# Force text cells to remain literal so exported passwords and values
-			# are data, never executable spreadsheet formulas.
-			if isinstance(cell.value, str):
-				cell.data_type = "s"
-	output = io.BytesIO()
-	workbook.save(output)
-	return base64.b64encode(output.getvalue()).decode("ascii")
+	return base64.b64encode(content).decode("ascii")
 
 
 @frappe.whitelist()

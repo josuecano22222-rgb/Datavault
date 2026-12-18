@@ -7,6 +7,8 @@ types from the populated columns.
 
 from __future__ import annotations
 
+import csv
+import io
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -50,6 +52,7 @@ _HEADER_ALIASES.update(
 		_header_key("Datavault Entry ID"): "entry_name",
 		_header_key("Entry Name"): "entry_name",
 		_header_key("Name"): "name",
+		_header_key("ID"): "name",
 	}
 )
 
@@ -72,6 +75,77 @@ _TYPE_ALIASES: dict[str, str] = {}
 for _combination_type in TYPE_FIELDS:
 	_TYPE_ALIASES[_header_key(_combination_type)] = _combination_type
 	_TYPE_ALIASES[_header_key(_combination_type.replace("_", " "))] = _combination_type
+
+
+_CSV_ENCODING_OPTIONS = ("utf-8-sig", "utf-8", "windows-1250", "windows-1252")
+_FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _unescape_csv_formula_marker(value: str) -> str:
+	"""Reverse Frappe's CSV display marker without stripping cell whitespace."""
+
+	if len(value) > 1 and value[0] == "'" and value[1:].startswith(_FORMULA_TRIGGER_CHARS):
+		return value[1:]
+	return value
+
+
+def read_csv_rows(
+	content: str | bytes,
+	*,
+	use_sniffer: bool = False,
+	delimiter: str | None = None,
+	delimiter_options: str | None = None,
+) -> list[list[Any]]:
+	"""Read CSV cells while preserving leading/trailing whitespace.
+
+	Frappe's generic CSV reader calls ``strip()`` before returning cells.  That
+	is unsuitable for Datavault passwords, whose whitespace is data.  This
+	reader keeps the same encoding, delimiter, empty-cell, and formula-marker
+	conventions but does not strip non-empty cells.  XLS/XLSX readers do not
+	need this adapter because openpyxl/xlrd already return their cell values.
+	"""
+
+	if isinstance(content, bytes):
+		for encoding in _CSV_ENCODING_OPTIONS:
+			try:
+				text = content.decode(encoding)
+				break
+			except UnicodeDecodeError:
+				continue
+		else:
+			raise ValueError("Unknown CSV file encoding")
+	elif isinstance(content, str):
+		text = content
+	else:
+		raise TypeError("CSV content must be text or bytes")
+
+	if delimiter is not None and len(delimiter) != 1:
+		raise ValueError("CSV delimiter must be one character")
+	dialect = csv.get_dialect("excel")
+	if delimiter:
+		dialect = csv.excel()
+		dialect.delimiter = delimiter
+	elif use_sniffer:
+		try:
+			sample = "\n".join(text.splitlines(True)[:20])
+			# DataImport.set_delimiters_flag uses this same default when sniffing
+			# is enabled without an explicit candidate list.  Passing None here
+			# would let the standard-library Sniffer choose arbitrary characters.
+			sniffer_delimiters = delimiter_options or ",;\t|"
+			dialect = csv.Sniffer().sniff(sample=sample, delimiters=sniffer_delimiters)
+		except csv.Error:
+			# Match Frappe's fallback to the normal Excel dialect when sniffing
+			# cannot determine a delimiter.
+			dialect = csv.get_dialect("excel")
+
+	rows: list[list[Any]] = []
+	for row in csv.reader(io.StringIO(text, newline=""), dialect=dialect):
+		values: list[Any] = []
+		for value in row:
+			value = _unescape_csv_formula_marker(value)
+			values.append(None if value == "" else value)
+		rows.append(values)
+	return rows
 
 
 @dataclass
@@ -105,9 +179,25 @@ def canonical_combination_type(value: Any) -> str | None:
 	return _TYPE_ALIASES.get(_header_key(value))
 
 
+def normalize_spreadsheet_cell(value: Any) -> Any:
+	"""Keep numeric spreadsheet cells from acquiring a spurious ``.0`` suffix.
+
+	XLS readers commonly return every numeric cell as a float.  Frappe's Row
+	parser subsequently calls ``cstr``, so ``123.0`` would otherwise become the
+	text ``"123.0"`` before Datavault's provider receives it.  Convert only
+	integral floats here; literal strings (including passwords and a literal
+	``"123.0"`` cell) are deliberately left unchanged.
+	"""
+
+	if isinstance(value, float) and value.is_integer():
+		return int(value)
+	return value
+
+
 def coerce_excel_value(value: Any) -> Any:
 	"""Convert Excel scalar values without stripping password whitespace."""
 
+	value = normalize_spreadsheet_cell(value)
 	if value is None:
 		return ""
 	if isinstance(value, bool):
@@ -225,11 +315,15 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 			analysis.errors.append("Select a valid Datavault combination type")
 
 	analysis.entry_name = str(coerce_excel_value(canonical.get("entry_name")) or "").strip() or None
-	# ``name`` is accepted by the standalone analyzer for callers that already
-	# have an Entry ID. The Frappe provider exposes Entry ID explicitly because
-	# its generic ID column is reserved by the standard importer.
-	if not analysis.entry_name and canonical.get("name") not in (None, ""):
-		analysis.entry_name = str(coerce_excel_value(canonical["name"])).strip() or None
+	# Frappe v16 auto-maps its generic ID header to ``name`` even for a custom
+	# provider. Do not confuse that column with Datavault's explicit Entry ID.
+	# Native templates contain both columns; matching values are harmless, while
+	# a generic-only or conflicting ID must not select an update target.
+	generic_id = str(coerce_excel_value(canonical.get("name")) or "").strip() or None
+	if generic_id and not analysis.entry_name:
+		analysis.errors.append("Generic ID is not supported; use Entry ID")
+	elif generic_id and analysis.entry_name and generic_id != analysis.entry_name:
+		analysis.errors.append("Generic ID and Entry ID must match")
 	analysis.naming_series = str(coerce_excel_value(canonical.get("naming_series")) or "").strip() or None
 
 	if not analysis.type_provided:
