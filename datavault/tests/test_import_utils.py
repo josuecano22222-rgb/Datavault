@@ -16,6 +16,7 @@ class ImportAnalysisTests(unittest.TestCase):
 			"Phone": "phone",
 			"Password": "password",
 			"Ipv4 OR Ipv6": "ipv4_or_ipv6",
+			" Ipv4 OR Ipv6": "ipv4_or_ipv6",
 			"Unknown": "unknown",
 		}
 		self.assertEqual({header: canonical_header(header) for header in expected}, expected)
@@ -44,6 +45,21 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
 		self.assertEqual(analysis.errors, [])
 		self.assertEqual(analysis.values["unknown"], "miscellaneous")
+
+	def test_url_domain_email_password_ip_row_is_inferred_exactly(self):
+		analysis = analyze_import_row(
+			{
+				"Url Name": "https://example.test/login",
+				"Domain Name": "example.test",
+				"Email Address": "user@example.test",
+				"Password": "safe-test-value",
+				"Ipv4 OR Ipv6": "192.0.2.10",
+				"Unknown": "optional",
+			}
+		)
+		self.assertEqual(analysis.combination_type, "URL_DOMAIN_EMAIL_PASSWORD_IP")
+		self.assertEqual(analysis.errors, [])
+		self.assertIn("Inferred Datavault type: URL_DOMAIN_EMAIL_PASSWORD_IP", analysis.notes)
 
 	def test_supplied_incomplete_row_reports_missing_password(self):
 		analysis = analyze_import_row(
@@ -99,6 +115,14 @@ class ImportAnalysisTests(unittest.TestCase):
 	def test_duplicate_canonical_columns_are_reported(self):
 		analysis = analyze_import_row({"Url Name": "one", "url_name": "two"})
 		self.assertIn("Duplicate column for URL", analysis.errors)
+
+	def test_frappe_unsaved_marker_is_ignored_during_row_analysis(self):
+		analysis = analyze_import_row(
+			{"__unsaved": 1, "Username": "alice", "Password": "secret"}
+		)
+		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
+		self.assertEqual(analysis.errors, [])
+		self.assertEqual(analysis.unsupported_columns, [])
 
 	def test_empty_row_has_a_safe_error(self):
 		analysis = analyze_import_row({})

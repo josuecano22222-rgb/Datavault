@@ -36,7 +36,11 @@ _IMPORT_LABELS = {
 	"ipv4_or_ipv6": "Ipv4 OR Ipv6",
 	"unknown": "Unknown",
 }
-_IMPORT_FIELDNAMES = {*VALUE_FIELDS, "type", "naming_series", "entry_name", "name"}
+# Frappe matches a column header against labels and fieldnames exactly. The
+# supplied workbook's padded IP header therefore needs a provider-schema
+# alias whose fieldname the row analyzer can canonicalize back to the IP field.
+_IMPORT_HEADER_ALIASES = {" Ipv4 OR Ipv6": "ipv4_or_ipv6"}
+_IMPORT_FIELDNAMES = {*VALUE_FIELDS, "type", "naming_series", "entry_name", "name", *_IMPORT_HEADER_ALIASES}
 
 
 def _field(fieldname: str, label: str) -> dict[str, Any]:
@@ -50,6 +54,10 @@ def _field(fieldname: str, label: str) -> dict[str, Any]:
 
 def _provider_schema() -> dict[str, Any]:
 	fields = [_field(fieldname, _IMPORT_LABELS[fieldname]) for fieldname in VALUE_FIELDS]
+	fields.extend(
+		_field(header, f"{_IMPORT_LABELS[fieldname]} (padded header alias)")
+		for header, fieldname in _IMPORT_HEADER_ALIASES.items()
+	)
 	fields.extend(
 		[
 			_field("type", "Type"),

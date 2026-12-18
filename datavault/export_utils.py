@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import zipfile
 from typing import Any
 
 FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
@@ -65,4 +66,17 @@ def xlsx_bytes(rows: list[dict], columns: list[str], labels: dict[str, str]) -> 
 
 	output = io.BytesIO()
 	workbook.save(output)
-	return output.getvalue()
+
+	# XML parsers normalize literal carriage returns to line feeds, which would
+	# alter a value such as ``"\\r=1+1"`` on an XLSX round trip. A numeric XML
+	# character reference preserves the original character while remaining a
+	# literal string cell (not a spreadsheet formula).
+	literal_xlsx = io.BytesIO()
+	with zipfile.ZipFile(io.BytesIO(output.getvalue()), "r") as source:
+		with zipfile.ZipFile(literal_xlsx, "w", compression=zipfile.ZIP_DEFLATED) as target:
+			for member in source.infolist():
+				content = source.read(member.filename)
+				if member.filename.startswith("xl/worksheets/") and member.filename.endswith(".xml"):
+					content = content.replace(b"\r", b"&#13;")
+				target.writestr(member, content)
+	return literal_xlsx.getvalue()
