@@ -68,6 +68,7 @@ _IGNORED_HEADERS = {
 	"parentfield",
 	"parenttype",
 	"__islocal",
+	"__unsaved",
 }
 _IGNORED_HEADER_KEYS = {_header_key(header) for header in _IGNORED_HEADERS}
 

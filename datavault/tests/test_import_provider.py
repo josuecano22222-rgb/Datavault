@@ -58,6 +58,18 @@ class TestDatavaultImportProvider(IntegrationTestCase):
 		for fieldname in values:
 			self.assertEqual(first.get(fieldname), second.get(fieldname))
 
+	def test_import_row_ignores_frappe_unsaved_marker(self):
+		importer = frappe._dict(import_type="Insert New Records")
+		entry, _ = self.provider.import_row(
+			importer,
+			{
+				"__unsaved": 1,
+				"username": f"user-{self.suffix}",
+				"password": f"secret-{self.suffix}",
+			},
+		)
+		self.assertEqual(entry.type, "USERNAME_PASSWORD")
+
 	def test_import_accepts_renamed_non_password_record_name(self):
 		from datavault.api.entries import get_entry
 		from datavault.api.values import find_or_create_value

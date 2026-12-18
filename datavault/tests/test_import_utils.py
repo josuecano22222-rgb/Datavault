@@ -100,6 +100,14 @@ class ImportAnalysisTests(unittest.TestCase):
 		analysis = analyze_import_row({"Url Name": "one", "url_name": "two"})
 		self.assertIn("Duplicate column for URL", analysis.errors)
 
+	def test_frappe_unsaved_marker_is_ignored_during_row_analysis(self):
+		analysis = analyze_import_row(
+			{"__unsaved": 1, "Username": "alice", "Password": "secret"}
+		)
+		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
+		self.assertEqual(analysis.errors, [])
+		self.assertEqual(analysis.unsupported_columns, [])
+
 	def test_empty_row_has_a_safe_error(self):
 		analysis = analyze_import_row({})
 		self.assertIsNone(analysis.combination_type)

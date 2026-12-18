@@ -17,11 +17,11 @@ Scope: Data Import, native/list/report/legacy exports, custom search exports, pe
 
 ```text
 .venv/bin/python -m pytest datavault/tests -q
-113 passed, 24 skipped, 68 subtests passed
+114 passed, 25 skipped, 68 subtests passed
 
 .venv/bin/python -m unittest discover -s datavault/tests -t .
-Ran 137 tests
-OK (skipped=24)
+Ran 139 tests
+OK (skipped=25)
 
 .venv/bin/ruff check datavault
 All checks passed!
@@ -35,7 +35,7 @@ The skipped tests require a configured Frappe site; they are not evidence of dep
 **verified by test** — Confirmed fixes and regressions in this pass:
 
 - `datavault/import_runtime.py`: local console files are read as bytes; XLS/XLSX integral numeric cells are normalized before Frappe stringification; CSV delimiter handling follows Frappe's candidates; the internal CLI `import_file` is no longer exposed as a new HTTP endpoint.
-- `datavault/import_utils.py`: CSV whitespace is preserved, numeric spreadsheet cells do not acquire a spurious `.0`, and generic `ID/name` is distinguished from explicit `Entry ID`.
+- `datavault/import_utils.py`: CSV whitespace is preserved, numeric spreadsheet cells do not acquire a spurious `.0`, generic `ID/name` is distinguished from explicit `Entry ID`, and Frappe's internal `__unsaved` marker is ignored rather than rejected as an unsupported spreadsheet column.
 - `datavault/native_report_export.py`: serialized `ignore_permissions`, `ignore_user_permissions`, `user`, and `join` parameters are removed at the query boundary; unrecognized specialized link/target projections are dropped instead of reaching the native query.
 - `datavault/api/values.py`: public raw-value lookup remains fail-closed for field read permission even with `return_value=False`; the separate internal Entry-save name-only lookup remains available without returning plaintext.
 - `datavault/export_utils.py`: CSV uses the same formula-trigger escaping and nonnumeric quoting as Frappe's `UnicodeWriter`; XLSX string cells are forced to literal strings and illegal XML controls are removed. XLSX sheet XML stores carriage returns as numeric character references so the parser round-trip does not normalize a leading `\r` formula trigger to `\n`.
@@ -59,9 +59,25 @@ The skipped tests require a configured Frappe site; they are not evidence of dep
 
 **verified by source — remaining integration boundary** — Frappe's internal `data_import.export_csv` imports `frappe.core.doctype.data_export.exporter.export_data` directly. The HTTP whitelist override does not intercept that direct internal call. No speculative global monkeypatch was added; this path needs real-Frappe integration review.
 
+## Additional Bench findings: known-good Desk import and `__unsaved`
+
+**verified by test** — The exact known-good control workbook (`Datavault Entry known-good 20261217-96a51890.xlsx`) was copied to Bench Downloads and uploaded through Desk. File `b02fb983c3` was created at `/private/files/Datavault Entry known-good 20261217-96a51890.xlsx`, size 5,027 bytes, with the expected MD5 `c385a74dac55164deb44a1b7d5044bc6`. The Desk preview parsed its three data rows and displayed the inferred combination types. This confirms that the tested Desk upload and XLSX parser path accepts this valid workbook; it does not prove the provenance of the earlier invalid files.
+
+**verified by test** — Starting that sample import produced 3 failures, 0 inserts, with each row rejected for `Unsupported column: __unsaved`. The traceback shows Frappe's import pipeline passed this framework metadata key into the Datavault provider row mapping. The previous analyzer ignored `__islocal` but not `__unsaved`.
+
+**verified by test** — Fixed by adding `__unsaved` to the known non-importable framework metadata headers in `datavault/import_utils.py`. Added standalone row-analysis regression coverage and a Bench integration regression for `DatavaultEntryImportProvider.import_row`. The local standalone test passes; the real Bench integration regression still needs a rerun on the site.
+
+**needs Bench evidence** — Re-run `bench --site site1.local run-tests --app datavault` and retry the three-row control import only if you want to verify the new provider integration behavior on the deployed site. The user previously reported 0 inserted, 0 skipped, 3 failed before this fix; do not treat that run as evidence the fix has been deployed.
+
 ## Propan `BadZipFile`: current conclusion
 
-**needs Bench evidence — the root cause is not determined.** Prior local inspection found invalid ZIP/container bytes associated with File `b206ac4597` (`propan.xlsx`), but invalid bytes alone do not establish whether the original file, the upload route, or a reused blob introduced them. No Propan artifact or Bench executable is available in this workspace, so no deployed behavior is claimed.
+**verified by test** — On the user's Frappe 16.65.0 site, File `b206ac4597` (`propan.xlsx`) is 6,184 bytes; the on-disk SHA-256 is `7c17e47b9503876dda5d61aa35109bb4c9d4be973ce2a5e70fc84ea995fec4db`, and its on-disk MD5 matches the File record (`bdecd4b85cf55dbd42925963f7ed952d`). `File.get_content()` matches disk, the prefix begins `PK`, and `unzip -t` exits 9 with no end-of-central-directory record. The stored file is invalid XLSX data.
+
+**verified by test** — The separate invalid `Datavault Entry.xlsx` is 10,123 bytes; its disk bytes match `File.get_content()` and its current File hash, but `unzip -t` also exits 9. Four File records share that file URL and the records contain two different historical content hashes; the current bytes match the newer hash. A previously named known-good File record (`6a97cbe374`) pointed to a missing disk path.
+
+**verified by test** — The 5,027-byte control workbook uploaded through Desk with its expected content hash and successfully parsed in preview. This demonstrates that the tested Desk upload and parser path handled that valid control file.
+
+**needs Bench evidence** — The original `propan.xlsx` source bytes are not available for comparison. Therefore the specific cause of its invalid contents (invalid before upload versus changed during its historical upload/storage) remains undetermined. The successful control upload does not prove the historical upload route never failed; it shows the route worked for this fresh valid control.
 
 The following checks are read-only with respect to the site database and File records. The byte-inspection script writes only temporary local files for `unzip -t`; it does not call `save`, `insert`, `commit`, or upload anything.
 
@@ -193,17 +209,14 @@ unzip -t:   exit 0, no errors detected
 
 The workbook has blank generic `ID` and `Entry ID` cells for an insert, three valid rows, a numeric phone cell read as `123`, a literal string password `"123.0"`, preserved password whitespace, and a literal string password `=1+1`. Openpyxl reports the last password cell as `data_type="s"`; standalone Datavault row analysis reports no errors for all three rows.
 
-**needs Bench evidence — Desk upload/import has not been run.** On the deployed site:
+**verified by test** — The 5,027-byte control was uploaded through Desk as File `b02fb983c3` with the expected MD5, and the preview parsed three data rows. The subsequent import attempt failed all three rows because Frappe supplied `__unsaved`, which the provider originally classified as unsupported. The current branch now ignores that framework marker and has both standalone and Frappe integration regression tests.
 
-1. Copy/download the workbook above to the Bench host or upload it through **Datavault Entry → Import Excel / Data Import** as an authorized user.
-2. Choose **Insert New Records** and inspect the preview. Confirm blank generic ID and Entry ID are not treated as update targets, and all three rows are valid.
-3. Start the import and verify the resulting values: phone `123` (not `123.0`), literal password `"123.0"`, preserved whitespace, and literal `=1+1`.
-4. Record the new File ID, then run the File-record and byte/`PK`/`unzip -t` checks above for that new File. Compare its bytes with the original workbook hash.
-5. If it fails, preserve the new File ID and the original workbook hash so the original/upload/reused-blob comparison can be completed without guessing.
+**needs Bench evidence** — After pulling the fix to the site, rerun the app tests and retry the control import if you want to verify the integration fix in Bench. Check the resulting values (phone `123`, literal password `"123.0"`, preserved password whitespace, and literal `=1+1`). The sample workbook adds test entries if the Import button completes; only run it if those sample records are acceptable on that site.
 
 ## Remaining Bench checks
 
-- Run the Propan File SQL, raw-byte, hash, `PK`, and `unzip -t` checks for `b206ac4597` and the original file; compare shared `file_url`/hash records and upload/chunk logs.
-- Upload the fresh workbook through Desk and verify the preview, imported values, and new File record.
+- Pull the latest `arena/192e74e9-datavault` branch to the Bench app checkout, then rerun `bench --site site1.local run-tests --app datavault`. Confirm the new `__unsaved` provider integration test passes.
+- If appropriate for the site, retry the 3-row known-good import and confirm values and successful Insert count.
+- The original Propan workbook is unavailable on the Bench host. If it becomes available on the original client machine, compare its size/SHA/ZIP validity with the stored copy; otherwise provenance of those historical bytes remains unknown.
 - Run real-Frappe integration tests for XLSX/XLS/CSV/Google Sheets imports, native/list/report/legacy exports, and restricted DocType/permlevel/record permissions; local stubs do not prove deployed behavior.
 - Review the direct internal `data_import.export_csv` path separately; the HTTP override does not cover it.
