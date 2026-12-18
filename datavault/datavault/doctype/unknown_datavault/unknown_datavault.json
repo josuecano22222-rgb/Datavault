@@ -1,7 +1,6 @@
 {
  "actions": [],
  "allow_bulk_edit": 1,
- "allow_import": 1,
  "allow_rename": 1,
  "creation": "2026-12-17 19:57:20.643415",
  "doctype": "DocType",
@@ -28,7 +27,7 @@
  "index_web_pages_for_search": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-18 05:58:25.661979",
+ "modified": "2026-12-17 20:07:13.206800",
  "modified_by": "Administrator",
  "module": "Datavault",
  "name": "Unknown Datavault",
