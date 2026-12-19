@@ -53,7 +53,9 @@ def _payload(data: Any = None, values: Any = None, links: Any = None) -> dict:
 	payload["links"] = _object(payload.get("links"), "Links")
 	for mapping_name in ("values", "links"):
 		if set(payload[mapping_name]) - set(VALUE_FIELDS):
-			frappe.throw(_("The {0} mapping contains unsupported fields").format(mapping_name), frappe.ValidationError)
+			frappe.throw(
+				_("The {0} mapping contains unsupported fields").format(mapping_name), frappe.ValidationError
+			)
 	raw_fields = set(payload["values"]) | {field for field in VALUE_FIELDS if field in payload}
 	overlap = raw_fields & set(payload["links"])
 	if overlap:
@@ -81,7 +83,9 @@ def _resolve_payload(payload: dict, doc: Any = None, *, import_names: bool = Fal
 	link_values = payload["links"]
 	visible = set(get_visible_fields(combination_type))
 	explicitly_supplied = {
-		field for field in VALUE_FIELDS if field in payload or field in payload["values"] or field in link_values
+		field
+		for field in VALUE_FIELDS
+		if field in payload or field in payload["values"] or field in link_values
 	}
 	old_visible: set[str] = set()
 	if doc and doc.get("type") in TYPE_FIELDS:
@@ -348,16 +352,22 @@ def validate_entry(data: Any = None, values: Any = None, links: Any = None, incl
 	try:
 		for fieldname, value in raw.items():
 			if fieldname not in visible and value not in (None, ""):
-				frappe.throw(_("{0} is not valid for this type").format(fieldname.replace('_', ' ')), frappe.ValidationError)
+				frappe.throw(
+					_("{0} is not valid for this type").format(fieldname.replace("_", " ")),
+					frappe.ValidationError,
+				)
 			normalized[fieldname] = normalize_value(fieldname, value)
 	except DatavaultValidationError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 	for fieldname in required:
 		if not normalized.get(fieldname) and not link_values.get(fieldname):
-			frappe.throw(_("{0} is required").format(fieldname.replace('_', ' ')), frappe.ValidationError)
+			frappe.throw(_("{0} is required").format(fieldname.replace("_", " ")), frappe.ValidationError)
 	for fieldname, link in link_values.items():
 		if fieldname not in visible and link:
-			frappe.throw(_("{0} is not valid for this type").format(fieldname.replace('_', ' ')), frappe.ValidationError)
+			frappe.throw(
+				_("{0} is not valid for this type").format(fieldname.replace("_", " ")),
+				frappe.ValidationError,
+			)
 		if link:
 			# A Link-only resolution cannot create a record; it verifies that the
 			# selected document exists and is readable by the current user.

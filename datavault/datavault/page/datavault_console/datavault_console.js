@@ -16,12 +16,15 @@ async function loadDatavaultConsole(wrapper, page, force = false) {
 		$parent.empty();
 		await frappe.require("datavault_console.bundle.js");
 		frappe.ui.datavaultConsoleApp = frappe.ui.setupDatavaultConsole($parent, {
-			onReady: () => page.set_primary_action(__("New entry"), () => frappe.new_doc("Datavault Entry")),
+			onReady: () =>
+				page.set_primary_action(__("New entry"), () => frappe.new_doc("Datavault Entry")),
 		});
 		datavaultConsoleWrapper = wrapper;
 	})()
 		.catch(() => {
-			$parent.text(__("The Datavault console could not be loaded. Run bench build and try again."));
+			$parent.text(
+				__("The Datavault console could not be loaded. Run bench build and try again.")
+			);
 		})
 		.finally(() => {
 			datavaultConsoleLoad = null;

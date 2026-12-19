@@ -21,7 +21,11 @@ class StructuredFilterTests(unittest.TestCase):
 						"negate": True,
 						"conditions": [
 							{"field": "type", "operator": "in", "value": ["USERNAME_PASSWORD"]},
-							{"field": "created", "operator": "between", "value": ["2026-01-01", "2026-12-31"]},
+							{
+								"field": "created",
+								"operator": "between",
+								"value": ["2026-01-01", "2026-12-31"],
+							},
 						],
 					}
 				],
@@ -34,9 +38,7 @@ class StructuredFilterTests(unittest.TestCase):
 
 	def test_empty_groups_are_ignored(self):
 		self.assertIsNone(parse_filter_groups({"conditions": [], "groups": [{"conditions": []}]}))
-		root = parse_filter_groups(
-			{"conditions": [{"field": "username", "operator": "is_not_empty"}]}
-		)
+		root = parse_filter_groups({"conditions": [{"field": "username", "operator": "is_not_empty"}]})
 		self.assertEqual(root.conditions[0].operator, "is_not_empty")
 
 	def test_multi_value_and_status_filters(self):
@@ -79,11 +81,19 @@ class StructuredFilterTests(unittest.TestCase):
 			parse_filter_groups(deep)
 		with self.assertRaises(FilterValidationError):
 			parse_filter_groups(
-				{"conditions": [{"field": "username", "operator": "in", "value": [str(i) for i in range(201)]}]}
+				{
+					"conditions": [
+						{"field": "username", "operator": "in", "value": [str(i) for i in range(201)]}
+					]
+				}
 			)
 		with self.assertRaises(FilterValidationError):
 			parse_filter_groups(
-				{"conditions": [{"field": "username", "operator": "exact", "value": str(i)} for i in range(101)]}
+				{
+					"conditions": [
+						{"field": "username", "operator": "exact", "value": str(i)} for i in range(101)
+					]
+				}
 			)
 
 	def test_password_whitespace_and_malformed_containers(self):

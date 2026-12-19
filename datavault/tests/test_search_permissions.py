@@ -91,9 +91,7 @@ class SearchPermissionTests(unittest.TestCase):
 		self.assertFalse(any("password" in column for column in columns))
 		self.assertTrue(any("username" in column for column in columns))
 
-		attached = engine._attach_values(
-			[{"name": "DER-1", "username": "USER-1", "password": "PASS-1"}]
-		)
+		attached = engine._attach_values([{"name": "DER-1", "username": "USER-1", "password": "PASS-1"}])
 		self.assertEqual(attached[0]["username"], "raw-USER-1")
 		self.assertIsNone(attached[0]["password"])
 		self.assertTrue(attached[0]["password_unauthorized"])
@@ -107,9 +105,7 @@ class SearchPermissionTests(unittest.TestCase):
 			term_engine._where()
 
 		filter_engine = self.engine_module.SearchEngine(
-			filter_groups={
-				"conditions": [{"field": "password", "operator": "exact", "value": "secret"}]
-			}
+			filter_groups={"conditions": [{"field": "password", "operator": "exact", "value": "secret"}]}
 		)
 		with self.assertRaises(self.frappe.PermissionError):
 			filter_engine._where()

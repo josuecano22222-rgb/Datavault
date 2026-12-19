@@ -295,7 +295,9 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 	for column in analysis.unsupported_columns:
 		analysis.errors.append(_("Unsupported column: {0}").format(column))
 	for fieldname in sorted(duplicates):
-		label = get_field_label(fieldname) if fieldname in VALUE_FIELDS else fieldname.replace("_", " ").title()
+		label = (
+			get_field_label(fieldname) if fieldname in VALUE_FIELDS else fieldname.replace("_", " ").title()
+		)
 		analysis.errors.append(_("Duplicate column for {0}").format(label))
 
 	for fieldname in VALUE_FIELDS:
@@ -334,7 +336,9 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 			analysis.notes.append(_("Inferred Datavault type: {0}").format(analysis.combination_type))
 		elif candidates:
 			analysis.errors.append(
-				_("Could not determine a unique Datavault type; closest types: {0}").format(", ".join(candidates))
+				_("Could not determine a unique Datavault type; closest types: {0}").format(
+					", ".join(candidates)
+				)
 			)
 		elif not (analysis.present_fields - {"unknown"}):
 			analysis.errors.append(_("At least one value is required to determine the Datavault type"))

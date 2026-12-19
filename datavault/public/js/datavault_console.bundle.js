@@ -8,12 +8,15 @@ export function setupDatavaultConsole(wrapper, options = {}) {
 		throw new Error(
 			typeof window !== "undefined" && window.__
 				? window.__("Datavault console mount element is unavailable")
-				: "Datavault console mount element is unavailable",
+				: "Datavault console mount element is unavailable"
 		);
 	const app = createApp(DatavaultConsole, { onReady: options.onReady });
 	app.config.globalProperties.__ = (text, args = []) => {
 		const translate = typeof window !== "undefined" && window.__ ? window.__(text) : text;
-		return args.reduce((message, value, index) => message.replace(`{${index}}`, value), translate);
+		return args.reduce(
+			(message, value, index) => message.replace(`{${index}}`, value),
+			translate
+		);
 	};
 	app.mount(element);
 	return app;

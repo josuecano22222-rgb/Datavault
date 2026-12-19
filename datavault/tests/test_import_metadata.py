@@ -25,9 +25,7 @@ class ImportMetadataTests(unittest.TestCase):
 			hooks.override_whitelisted_methods,
 		)
 		self.assertEqual(
-			hooks.override_whitelisted_methods[
-				"frappe.core.doctype.data_export.exporter.export_data"
-			],
+			hooks.override_whitelisted_methods["frappe.core.doctype.data_export.exporter.export_data"],
 			"datavault.legacy_export.export_data",
 		)
 
@@ -35,9 +33,7 @@ class ImportMetadataTests(unittest.TestCase):
 		path = Path(__file__).resolve().parents[1] / "import_runtime.py"
 		tree = ast.parse(path.read_text())
 		function = next(
-			node
-			for node in tree.body
-			if isinstance(node, ast.FunctionDef) and node.name == "import_file"
+			node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "import_file"
 		)
 		for decorator in function.decorator_list:
 			target = decorator.func if isinstance(decorator, ast.Call) else decorator

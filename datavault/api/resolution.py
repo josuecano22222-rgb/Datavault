@@ -59,9 +59,9 @@ def issue_grant(fieldname: str, link_name: str, entry_name: str | None = None) -
 def get_document_grant(doc: Any, fieldname: str, value: Any) -> Mapping[str, Any] | None:
 	"""Return a valid grant for this exact document field/value, if supplied.
 
-	The token is client transport, not client authority.  Every field is checked
-	against the server-side cache record and the current user.  Invalid or
-expired grants fail closed instead of silently selecting a Link.
+		The token is client transport, not client authority.  Every field is checked
+		against the server-side cache record and the current user.  Invalid or
+	expired grants fail closed instead of silently selecting a Link.
 	"""
 
 	grants = doc.get(VALUE_GRANT_KEY)
@@ -78,10 +78,14 @@ expired grants fail closed instead of silently selecting a Link.
 	# The issued timestamp below enforces the TTL in either cache mode.
 	record = frappe.cache().get_value(_grant_cache_key(token))
 	if not isinstance(record, Mapping):
-		frappe.throw(_("The value resolution grant expired; please select the value again"), frappe.ValidationError)
+		frappe.throw(
+			_("The value resolution grant expired; please select the value again"), frappe.ValidationError
+		)
 	issued_at = record.get("issued_at")
 	if not isinstance(issued_at, (int, float)) or not 0 <= time.time() - issued_at <= VALUE_GRANT_TTL_SECONDS:
-		frappe.throw(_("The value resolution grant expired; please select the value again"), frappe.ValidationError)
+		frappe.throw(
+			_("The value resolution grant expired; please select the value again"), frappe.ValidationError
+		)
 	expected_entry = None if doc.is_new() else doc.name
 	expected = {
 		"user": _user(),

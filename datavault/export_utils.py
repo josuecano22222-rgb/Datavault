@@ -34,9 +34,7 @@ def csv_content(rows: list[dict], columns: list[str], labels: dict[str, str]) ->
 	writer = csv.writer(output, quoting=csv.QUOTE_NONNUMERIC)
 	writer.writerow([escape_formula_injection(labels[fieldname]) for fieldname in columns])
 	for row in rows:
-		writer.writerow(
-			[escape_formula_injection(row.get(fieldname)) for fieldname in columns]
-		)
+		writer.writerow([escape_formula_injection(row.get(fieldname)) for fieldname in columns])
 	return output.getvalue()
 
 

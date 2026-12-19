@@ -29,13 +29,15 @@ def has_permission(doctype: str, ptype: str = "read", doc: Any = None) -> bool:
 
 def require_permission(doctype: str, ptype: str = "read", doc: Any = None) -> None:
 	if not has_permission(doctype, ptype, doc):
-		frappe.throw(_("You do not have permission to {0} {1}").format(ptype, doctype), frappe.PermissionError)
+		frappe.throw(
+			_("You do not have permission to {0} {1}").format(ptype, doctype), frappe.PermissionError
+		)
 
 
 def quote_identifier(identifier: str) -> str:
 	"""Quote a whitelisted SQL identifier for the active Frappe database."""
 
-	if not identifier or any(char in identifier for char in "\x00`\""):
+	if not identifier or any(char in identifier for char in '\x00`"'):
 		raise ValueError("Invalid SQL identifier")
 	db_type = getattr(frappe.db, "db_type", None) or getattr(frappe.conf, "db_type", None) or "mariadb"
 	quote = '"' if db_type == "postgres" else "`"

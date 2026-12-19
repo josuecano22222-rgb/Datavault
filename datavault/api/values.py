@@ -68,7 +68,9 @@ def _find_by_value(
 		limit_page_length=2,
 	)
 	if len(rows) > 1:
-		frappe.throw(_("Multiple matching specialized records exist; contact an administrator"), frappe.ValidationError)
+		frappe.throw(
+			_("Multiple matching specialized records exist; contact an administrator"), frappe.ValidationError
+		)
 	return rows[0] if rows else None
 
 
@@ -263,9 +265,7 @@ def lookup_value_for_entry(doctype: str, value: str):
 
 	require_authentication()
 	fieldname = _resolve_field(doctype)
-	return _find_by_value(
-		fieldname, value, include_value=False, check_value_permission=False
-	)
+	return _find_by_value(fieldname, value, include_value=False, check_value_permission=False)
 
 
 @frappe.whitelist()

@@ -213,7 +213,9 @@ def combination_search(
 		normalized[fieldname] = "" if value is None else str(value)
 	required = get_required_fields(combination_type)
 	if set(normalized) != set(required):
-		frappe.throw(_("Provide exactly the values required by this combination type"), frappe.ValidationError)
+		frappe.throw(
+			_("Provide exactly the values required by this combination type"), frappe.ValidationError
+		)
 	if any(not normalized[field].strip() for field in required):
 		frappe.throw(_("Combination values cannot be empty"), frappe.ValidationError)
 	root = SearchNode(

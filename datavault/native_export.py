@@ -112,9 +112,7 @@ class DatavaultEntryExporter(Exporter):
 		else:
 			order_by = "creation DESC"
 
-		parent_fields = [
-			self._parent_field(df) for df in self.fields if df.parent == self.doctype
-		]
+		parent_fields = [self._parent_field(df) for df in self.fields if df.parent == self.doctype]
 		parent_data = frappe.db.get_list(
 			self.doctype,
 			filters=filters,
@@ -124,9 +122,7 @@ class DatavaultEntryExporter(Exporter):
 			as_list=0,
 		)
 		value_fields = [
-			df.fieldname
-			for df in self.fields
-			if df.parent == self.doctype and df.fieldname in VALUE_FIELDS
+			df.fieldname for df in self.fields if df.parent == self.doctype and df.fieldname in VALUE_FIELDS
 		]
 		parent_data = resolve_entry_rows(parent_data, value_fields)
 		parent_names = [parent["name"] for parent in parent_data]
@@ -142,13 +138,7 @@ class DatavaultEntryExporter(Exporter):
 				"idx",
 				"parent",
 				"parentfield",
-				*list(
-					{
-						_format_column_name(df)
-						for df in self.fields
-						if df.parent == child_table_doctype
-					}
-				),
+				*list({_format_column_name(df) for df in self.fields if df.parent == child_table_doctype}),
 			]
 			child_data[key] = frappe.get_list(
 				child_table_doctype,

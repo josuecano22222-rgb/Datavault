@@ -115,9 +115,7 @@ class ValueApiPermissionTests(unittest.TestCase):
 			return [{"name": "PASS-1"}]
 
 		self.frappe.get_list = get_list
-		row = self.values.resolve_value_for_entry(
-			"Password Datavault", "secret", allow_create=False
-		)
+		row = self.values.resolve_value_for_entry("Password Datavault", "secret", allow_create=False)
 		self.assertEqual(row["name"], "PASS-1")
 		self.assertNotIn("value", row)
 		self.assertEqual(calls, [["name"]])

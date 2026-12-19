@@ -38,7 +38,9 @@ def _normalize_entries(entries: list[dict]) -> list[dict]:
 				frappe.throw(_("Idempotency keys must be scalar values"), frappe.ValidationError)
 			key = str(key).strip()
 			if not key or len(key) > 200:
-				frappe.throw(_("Idempotency keys must contain between 1 and 200 characters"), frappe.ValidationError)
+				frappe.throw(
+					_("Idempotency keys must contain between 1 and 200 characters"), frappe.ValidationError
+				)
 			item["idempotency_key"] = _idempotency_token(key)
 		normalized.append(item)
 	return normalized

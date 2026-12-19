@@ -29,7 +29,9 @@ class DatavaultValueDocument(Document):
 			# Validation errors do not interpolate the supplied value.
 			frappe.throw(str(exc), frappe.ValidationError)
 		if not value:
-			frappe.throw(_("{0} is required").format(get_field_label(self.value_field)), frappe.ValidationError)
+			frappe.throw(
+				_("{0} is required").format(get_field_label(self.value_field)), frappe.ValidationError
+			)
 		self.set(self.value_field, value)
 
 	def autoname(self):

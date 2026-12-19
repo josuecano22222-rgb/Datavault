@@ -117,9 +117,7 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertIn("Duplicate column for URL", analysis.errors)
 
 	def test_frappe_unsaved_marker_is_ignored_during_row_analysis(self):
-		analysis = analyze_import_row(
-			{"__unsaved": 1, "Username": "alice", "Password": "secret"}
-		)
+		analysis = analyze_import_row({"__unsaved": 1, "Username": "alice", "Password": "secret"})
 		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
 		self.assertEqual(analysis.errors, [])
 		self.assertEqual(analysis.unsupported_columns, [])
@@ -130,16 +128,12 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertIn("At least one value is required to determine the Datavault type", analysis.errors)
 
 	def test_entry_id_is_available_for_update_imports(self):
-		analysis = analyze_import_row(
-			{"Entry ID": "DER-0001", "Username": "alice", "Password": "secret"}
-		)
+		analysis = analyze_import_row({"Entry ID": "DER-0001", "Username": "alice", "Password": "secret"})
 		self.assertEqual(analysis.entry_name, "DER-0001")
 		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
 
 	def test_generic_id_is_not_an_explicit_entry_id(self):
-		analysis = analyze_import_row(
-			{"ID": "DER-0001", "Username": "alice", "Password": "secret"}
-		)
+		analysis = analyze_import_row({"ID": "DER-0001", "Username": "alice", "Password": "secret"})
 		self.assertIsNone(analysis.entry_name)
 		self.assertIn("Generic ID is not supported; use Entry ID", analysis.errors)
 
@@ -167,9 +161,22 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertIn("Generic ID and Entry ID must match", analysis.errors)
 
 	def test_all_value_fields_have_an_import_header(self):
-		self.assertEqual(set(VALUE_FIELDS), {canonical_header(label) for label in (
-			"Url Name", "Domain Name", "Email Address", "Username", "Phone", "Password", "Ipv4 OR Ipv6", "Unknown"
-		)})
+		self.assertEqual(
+			set(VALUE_FIELDS),
+			{
+				canonical_header(label)
+				for label in (
+					"Url Name",
+					"Domain Name",
+					"Email Address",
+					"Username",
+					"Phone",
+					"Password",
+					"Ipv4 OR Ipv6",
+					"Unknown",
+				)
+			},
+		)
 
 	def test_csv_reader_preserves_whitespace_and_unescapes_formula_markers(self):
 		content = 'Username,Password\r\nalice,"  secret  "\r\nbob,\'=1+1\r\n'

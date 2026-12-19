@@ -29,7 +29,7 @@ class DatavaultEntry(Document):
 		doctype = get_doctype_for_field(fieldname)
 		if not value or not frappe.db.exists(doctype, value):
 			frappe.throw(
-				_("Select or create a valid {0} record").format(fieldname.replace('_', ' ')),
+				_("Select or create a valid {0} record").format(fieldname.replace("_", " ")),
 				frappe.ValidationError,
 			)
 		if not frappe.has_permission(doctype, ptype="read", doc=value):
@@ -97,7 +97,10 @@ class DatavaultEntry(Document):
 				self.set(fieldname, None)
 				continue
 			if isinstance(value, (dict, list, tuple, set)):
-				frappe.throw(_("{0} must be a scalar value").format(fieldname.replace('_', ' ').title()), frappe.ValidationError)
+				frappe.throw(
+					_("{0} must be a scalar value").format(fieldname.replace("_", " ").title()),
+					frappe.ValidationError,
+				)
 
 			# A browser grant proves that the server already resolved this exact
 			# value.  It does not bypass the final existence/read checks.
@@ -157,7 +160,9 @@ class DatavaultEntry(Document):
 			]
 			if missing:
 				frappe.throw(
-					_("Required values are missing: {0}").format(', '.join(field.replace('_', ' ') for field in missing)),
+					_("Required values are missing: {0}").format(
+						", ".join(field.replace("_", " ") for field in missing)
+					),
 					frappe.ValidationError,
 				)
 

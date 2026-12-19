@@ -451,9 +451,7 @@ class SearchEngine:
 
 	def _order_by(self) -> str:
 		sort = [
-			(field, direction)
-			for field, direction in self.sort
-			if field in self._permitted_primary_fields
+			(field, direction) for field, direction in self.sort if field in self._permitted_primary_fields
 		]
 		if not sort and "name" in self._permitted_primary_fields:
 			sort = [("name", "asc")]
@@ -497,11 +495,7 @@ class SearchEngine:
 					continue
 				for record in records or []:
 					name = record.get("name")
-					if (
-						name is None
-						or str(name) not in chunk
-						or value_field not in record
-					):
+					if name is None or str(name) not in chunk or value_field not in record:
 						continue
 					value_maps[fieldname][str(name)] = record.get(value_field)
 
@@ -605,7 +599,9 @@ def execute_search(
 		if root is None and exclude_query and exclude_query.strip():
 			root = SearchNode("not", children=(parse_query(exclude_query),))
 		elif root is not None and exclude_query and exclude_query.strip():
-			root = SearchNode("and", children=(root, SearchNode("not", children=(parse_query(exclude_query),))))
+			root = SearchNode(
+				"and", children=(root, SearchNode("not", children=(parse_query(exclude_query),)))
+			)
 	except DatavaultValidationError as exc:
 		# Keep parser errors consistent with the other whitelisted API
 		# validation errors instead of leaking a ValueError subclass.

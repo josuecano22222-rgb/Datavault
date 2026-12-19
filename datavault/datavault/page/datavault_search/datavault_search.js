@@ -23,7 +23,11 @@ async function loadDatavaultVue(wrapper, page, force = false) {
 		datavaultSearchWrapper = wrapper;
 	})()
 		.catch(() => {
-			$parent.text(__("The Datavault search interface could not be loaded. Run bench build and try again."));
+			$parent.text(
+				__(
+					"The Datavault search interface could not be loaded. Run bench build and try again."
+				)
+			);
 		})
 		.finally(() => {
 			datavaultSearchLoad = null;

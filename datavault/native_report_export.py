@@ -19,9 +19,7 @@ from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
 from datavault.native_values import can_read_entry_value, resolve_link_values
 
 _ALIAS_SPLIT = re.compile(r"\s+as\s+", re.IGNORECASE)
-_PRIMARY_QUALIFIED_FIELD = re.compile(
-	r"^`?tab" + re.escape(PRIMARY_DOCTYPE) + r"`?\.`?([A-Za-z_]\w*)`?$"
-)
+_PRIMARY_QUALIFIED_FIELD = re.compile(r"^`?tab" + re.escape(PRIMARY_DOCTYPE) + r"`?\.`?([A-Za-z_]\w*)`?$")
 
 
 def _field_key(field: Any) -> str | None:
@@ -311,9 +309,7 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 						frappe._("You are not allowed to export {} doctype").format(doctype)
 					)
 		else:
-			raise frappe.PermissionError(
-				frappe._("You are not allowed to export {} doctype").format(doctype)
-			)
+			raise frappe.PermissionError(frappe._("You are not allowed to export {} doctype").format(doctype))
 
 	if add_totals_row:
 		ret = append_totals_row(ret)
@@ -351,8 +347,7 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 		processed_data = []
 		for index, row in enumerate(ret):
 			processed_row = [index + 1] + [
-				frappe._(value) if translatable_fields[column] else value
-				for column, value in enumerate(row)
+				frappe._(value) if translatable_fields[column] else value for column, value in enumerate(row)
 			]
 			processed_data.append(processed_row)
 		data.extend(processed_data)
@@ -435,7 +430,5 @@ def run_report_view_export_job(user_email, form_params, csv_params):
 
 	from frappe.desk.utils import send_report_email
 
-	title, file_extension, content = _export_query(
-		form_params, csv_params, populate_response=False
-	)
+	title, file_extension, content = _export_query(form_params, csv_params, populate_response=False)
 	send_report_email(user_email, title, file_extension, content, attached_to_name=title)

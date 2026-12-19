@@ -21,7 +21,10 @@ class ExportUtilityTests(unittest.TestCase):
 		self.assertEqual(parsed[0], ["Password"])
 		self.assertEqual(
 			[row[0] for row in parsed[1:]],
-			["'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value for value in values],
+			[
+				"'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+				for value in values
+			],
 		)
 		self.assertEqual(parsed[-1][0], "  secret  ")
 

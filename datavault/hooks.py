@@ -308,4 +308,3 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # Frappe's default Babel extractors cover our Python, Desk JS, Vue, Jinja, and
 # DocType/workspace JSON sources; no custom extractor is needed here.
 ignore_translatable_strings_from = []
-

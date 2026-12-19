@@ -100,7 +100,9 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 	names: dict[str, list[str]] = {field: [] for field in VALUE_FIELDS}
 	specialized_rows: dict[str, list[dict]] = {field: [] for field in VALUE_FIELDS}
 	per_field = min(1000, max(100, target // 10))
-	for field_index, (fieldname, (doctype, value_field, _search_alias, _field_label)) in enumerate(VALUE_FIELDS.items()):
+	for field_index, (fieldname, (doctype, value_field, _search_alias, _field_label)) in enumerate(
+		VALUE_FIELDS.items()
+	):
 		for index in range(per_field):
 			name = f"DVBENCH-{run_id}-{field_index}-{index}"
 			if fieldname == "email_address":
@@ -147,12 +149,25 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 		for fieldname in VALUE_FIELDS:
 			row.setdefault(fieldname, None)
 		primary_rows.append(row)
-	columns = ["name", "naming_series", "type", *VALUE_FIELDS, "creation", "modified", "modified_by", "owner", "docstatus", "idx"]
+	columns = [
+		"name",
+		"naming_series",
+		"type",
+		*VALUE_FIELDS,
+		"creation",
+		"modified",
+		"modified_by",
+		"owner",
+		"docstatus",
+		"idx",
+	]
 	_insert_rows(PRIMARY_DOCTYPE, columns, primary_rows)
 	return {"run_id": run_id, "per_field": per_field}
 
 
-def run_benchmark(size: int = 10000, iterations: int = 7, generate: bool = False, allow_large_generation: bool = False) -> dict:
+def run_benchmark(
+	size: int = 10000, iterations: int = 7, generate: bool = False, allow_large_generation: bool = False
+) -> dict:
 	"""Measure exact, prefix, partial, cross-type, combination, count and page queries."""
 
 	if size not in {10000, 100000, 500000, 1000000}:
@@ -160,25 +175,41 @@ def run_benchmark(size: int = 10000, iterations: int = 7, generate: bool = False
 	if iterations < 1 or iterations > 101:
 		frappe.throw(_("Iterations must be between 1 and 101"), frappe.ValidationError)
 	if generate and size > 100000 and not allow_large_generation:
-		frappe.throw(_("Large synthetic generation requires explicit allow_large_generation"), frappe.ValidationError)
+		frappe.throw(
+			_("Large synthetic generation requires explicit allow_large_generation"), frappe.ValidationError
+		)
 	actual_size = frappe.db.count(PRIMARY_DOCTYPE)
 	run_id = None
 	if generate:
 		if actual_size:
-			frappe.throw(_("Synthetic generation requires an empty Datavault Entry table"), frappe.ValidationError)
+			frappe.throw(
+				_("Synthetic generation requires an empty Datavault Entry table"), frappe.ValidationError
+			)
 		run_id = frappe.generate_hash(length=6)
 		frappe.db.auto_commit_on_many_writes = 0
 		_generate_synthetic(size, run_id)
 		actual_size = size
 	if actual_size < size:
-		frappe.throw(_("Dataset has {0} entries; requested benchmark size is {1}").format(actual_size, size), frappe.ValidationError)
+		frappe.throw(
+			_("Dataset has {0} entries; requested benchmark size is {1}").format(actual_size, size),
+			frappe.ValidationError,
+		)
 
 	username = f"username-{run_id}-0" if run_id else "example"
 	operations = {
-		"exact": lambda: execute_search("email:user0@example.invalid" if run_id else "email:example@example.invalid", mode="exact", page_size=25),
+		"exact": lambda: execute_search(
+			"email:user0@example.invalid" if run_id else "email:example@example.invalid",
+			mode="exact",
+			page_size=25,
+		),
 		"prefix": lambda: execute_search(f"username:{username}", mode="prefix", page_size=25),
 		"partial": lambda: execute_search("example", mode="partial", page_size=25),
-		"cross_type": lambda: execute_search("example", mode="partial", scopes=["url", "domain", "email", "username", "phone", "ip", "unknown"], page_size=25),
+		"cross_type": lambda: execute_search(
+			"example",
+			mode="partial",
+			scopes=["url", "domain", "email", "username", "phone", "ip", "unknown"],
+			page_size=25,
+		),
 		"count": lambda: execute_search("example", mode="partial", page_size=25, count_only=True),
 		"pagination": lambda: execute_search("example", mode="partial", page=2, page_size=25),
 	}
@@ -190,11 +221,19 @@ def run_benchmark(size: int = 10000, iterations: int = 7, generate: bool = False
 				SearchNode("term", field="password", value=f"synthetic-password-{run_id}-0"),
 			),
 		)
-		operations["combination"] = lambda: execute_search(mode="exact", include_password=True, root=root, page_size=25)
+		operations["combination"] = lambda: execute_search(
+			mode="exact", include_password=True, root=root, page_size=25
+		)
 	else:
-		operations["combination"] = lambda: None  # Requires a disposable synthetic data set for a password combination.
+		operations["combination"] = (
+			lambda: None
+		)  # Requires a disposable synthetic data set for a password combination.
 
-	results = {name: _measure(operation, iterations) for name, operation in operations.items() if name != "combination" or run_id}
+	results = {
+		name: _measure(operation, iterations)
+		for name, operation in operations.items()
+		if name != "combination" or run_id
+	}
 	result = {
 		"status": "completed" if run_id or actual_size >= size else "not_run",
 		"dataset_entries": actual_size,
@@ -228,4 +267,8 @@ if __name__ == "__main__":
 	parser.add_argument("--generate", action="store_true")
 	parser.add_argument("--allow-large-generation", action="store_true")
 	args = parser.parse_args()
-	print(json.dumps(run_benchmark(args.size, args.iterations, args.generate, args.allow_large_generation), indent=2))
+	print(
+		json.dumps(
+			run_benchmark(args.size, args.iterations, args.generate, args.allow_large_generation), indent=2
+		)
+	)

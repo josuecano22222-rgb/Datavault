@@ -266,14 +266,10 @@ def _parse_group(raw: Any, depth: int, counter: list[int]) -> FilterGroup | None
 	if counter[0] > MAX_FILTER_CONDITIONS:
 		raise FilterValidationError(_("The filter contains too many conditions"))
 	conditions = tuple(
-		condition
-		for item in raw_conditions
-		if (condition := _normalize_condition(item)) is not None
+		condition for item in raw_conditions if (condition := _normalize_condition(item)) is not None
 	)
 	groups = tuple(
-		group
-		for item in raw_groups
-		if (group := _parse_group(item, depth + 1, counter)) is not None
+		group for item in raw_groups if (group := _parse_group(item, depth + 1, counter)) is not None
 	)
 	if not conditions and not groups:
 		return None

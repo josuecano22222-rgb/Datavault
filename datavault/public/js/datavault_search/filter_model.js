@@ -64,7 +64,8 @@ function conditionError(condition) {
 		if (!Array.isArray(condition.value) || condition.value.length === 0) {
 			return __("Enter at least one value for every multi-value filter.");
 		}
-		if (condition.value.length > 200) return __("A multi-value filter can contain at most 200 values.");
+		if (condition.value.length > 200)
+			return __("A multi-value filter can contain at most 200 values.");
 		if (condition.value.some((value) => value == null || !String(value).trim())) {
 			return __("Multi-value filters cannot contain empty values.");
 		}
@@ -115,9 +116,9 @@ export function serializeFilterGroup(group) {
 
 export function filterConditionCount(group) {
 	if (!group) return 0;
-	return (group.conditions || []).length + (group.groups || []).reduce(
-		(total, child) => total + filterConditionCount(child),
-		0,
+	return (
+		(group.conditions || []).length +
+		(group.groups || []).reduce((total, child) => total + filterConditionCount(child), 0)
 	);
 }
 

@@ -164,7 +164,9 @@ def lookup_value_key(fieldname: str, value: str) -> str:
 	return value
 
 
-def validate_combination(combination_type: str, values: dict[str, Any], *, clear_irrelevant: bool = False) -> dict[str, str]:
+def validate_combination(
+	combination_type: str, values: dict[str, Any], *, clear_irrelevant: bool = False
+) -> dict[str, str]:
 	"""Validate required/irrelevant fields and return normalized values.
 
 	When ``clear_irrelevant`` is true, irrelevant values are removed from the

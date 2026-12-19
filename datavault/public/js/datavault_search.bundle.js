@@ -11,7 +11,7 @@ export function setupDatavaultSearch(wrapper, options = {}) {
 		throw new Error(
 			typeof window !== "undefined" && window.__
 				? window.__("Datavault search mount element is unavailable")
-				: "Datavault search mount element is unavailable",
+				: "Datavault search mount element is unavailable"
 		);
 	const app = createApp(DatavaultSearch, { onReady: options.onReady });
 	app.config.globalProperties.__ = (text) =>
