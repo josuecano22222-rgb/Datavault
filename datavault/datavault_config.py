@@ -68,6 +68,39 @@ TYPE_FIELDS: dict[str, tuple[str, ...]] = {
 	"URL_DOMAIN_PHONE_PASSWORD_IP": ("url_name", "domain_name", "phone", "password", "ipv4_or_ipv6"),
 }
 
+# Cover every non-empty combination of login identifiers with optional URL,
+# domain, and IP fields. Password remains mandatory for every credential entry.
+# Keep the original 24 type names/order stable, then append the 32 types that
+# combine two or more identifiers.
+_IDENTITY_OPTIONS = (
+	("EMAIL", "email_address"),
+	("USERNAME", "username"),
+	("PHONE", "phone"),
+)
+_CONTEXT_OPTIONS = (("URL", "url_name"), ("DOMAIN", "domain_name"))
+
+for identity_mask in range(1, 1 << len(_IDENTITY_OPTIONS)):
+	identity_tokens = [
+		token for bit, (token, _) in enumerate(_IDENTITY_OPTIONS) if identity_mask & (1 << bit)
+	]
+	identity_fields = [
+		fieldname for bit, (_, fieldname) in enumerate(_IDENTITY_OPTIONS) if identity_mask & (1 << bit)
+	]
+	for context_mask in range(1 << len(_CONTEXT_OPTIONS)):
+		context_tokens = [
+			token for bit, (token, _) in enumerate(_CONTEXT_OPTIONS) if context_mask & (1 << bit)
+		]
+		context_fields = [
+			fieldname for bit, (_, fieldname) in enumerate(_CONTEXT_OPTIONS) if context_mask & (1 << bit)
+		]
+		for has_ip in (False, True):
+			name_tokens = context_tokens + identity_tokens + ["PASSWORD"]
+			fields = context_fields + identity_fields + ["password"]
+			if has_ip:
+				name_tokens.append("IP")
+				fields.append("ipv4_or_ipv6")
+			TYPE_FIELDS.setdefault("_".join(name_tokens), tuple(fields))
+
 TYPE_OPTIONS = tuple(TYPE_FIELDS)
 SEARCH_MODES = ("exact", "partial", "prefix", "suffix", "multi", "boolean")
 SEARCH_SCOPES = ("all", "url", "domain", "email", "username", "phone", "password", "ip", "unknown")

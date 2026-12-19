@@ -43,8 +43,8 @@ class ConfigTests(unittest.TestCase):
 			"URL_DOMAIN_USERNAME_PASSWORD_IP",
 			"URL_DOMAIN_PHONE_PASSWORD_IP",
 		}
-		self.assertEqual(set(TYPE_FIELDS), expected)
-		self.assertEqual(len(TYPE_FIELDS), 24)
+		self.assertTrue(expected.issubset(TYPE_FIELDS))
+		self.assertEqual(len(TYPE_FIELDS), 56)
 
 	def test_docType_options_match_the_authoritative_mapping(self):
 		path = (
@@ -58,7 +58,7 @@ class ConfigTests(unittest.TestCase):
 		type_field = next(field for field in metadata["fields"] if field.get("fieldname") == "type")
 		options = [option for option in type_field["options"].splitlines() if option]
 		self.assertEqual(options, list(TYPE_FIELDS))
-		self.assertEqual(len(options), 24)
+		self.assertEqual(len(options), 56)
 
 	def test_every_type_has_required_fields_and_optional_unknown(self):
 		for combination_type, required in TYPE_FIELDS.items():
