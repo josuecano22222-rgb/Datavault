@@ -34,11 +34,15 @@ headers are recognized automatically:
 `Ipv4 OR Ipv6`, and `Unknown`.
 
 A **Type** column is optional. When it is absent, Datavault infers the type from
-each row's populated fields. `Unknown` is optional and does not affect inference.
-Rows with missing, irrelevant, or ambiguous values produce a row error; valid
-rows can still be imported. A populated unmapped or unsupported column must be
-mapped or explicitly excluded in the preview before import, so values are not
-silently lost.
+each row's populated fields. Datavault supports all 56 valid combinations of one
+or more login identifiers (Email Address, Username, and/or Phone), required
+Password, optional URL and Domain, and optional IPv4/IPv6. `Unknown` is optional
+and does not affect inference. Rows with missing required values, invalid IP
+addresses, or no identifiable login fields still produce row errors; valid rows
+can be imported independently. An explicit **Type** column can disambiguate rows
+whose populated fields are incomplete. A populated unmapped or unsupported
+column must be mapped or explicitly excluded in the preview before import, so
+values are not silently lost.
 
 Values are matched against the authoritative fields of the existing specialized
 DocTypes and reused when possible. Spreadsheet cells and API `values` are raw

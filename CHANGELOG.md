@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Support all 56 credential combinations, including any non-empty combination
+  of email, username, and phone identifiers with optional URL, domain, and IP.
+
 ## 1.1.0 — 2026-12-19
 
 - Add a complete Arabic gettext catalog and Frappe PO/MO compilation workflow.

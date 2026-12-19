@@ -46,6 +46,27 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertEqual(analysis.errors, [])
 		self.assertEqual(analysis.values["unknown"], "miscellaneous")
 
+	def test_multi_identifier_types_are_inferred_exactly(self):
+		analysis = analyze_import_row(
+			{
+				"Url Name": "https://example.test/login",
+				"Domain Name": "example.test",
+				"Email Address": "user@example.test",
+				"Username": "user-name",
+				"Phone": "+1 555 0100",
+				"Password": "safe-test-value",
+				"Ipv4 OR Ipv6": "192.0.2.10",
+			}
+		)
+		self.assertEqual(analysis.combination_type, "URL_DOMAIN_EMAIL_USERNAME_PHONE_PASSWORD_IP")
+		self.assertEqual(analysis.errors, [])
+
+		pair = analyze_import_row(
+			{"Email Address": "user@example.test", "Username": "user-name", "Password": "safe-test-value"}
+		)
+		self.assertEqual(pair.combination_type, "EMAIL_USERNAME_PASSWORD")
+		self.assertEqual(pair.errors, [])
+
 	def test_url_domain_email_password_ip_row_is_inferred_exactly(self):
 		analysis = analyze_import_row(
 			{
