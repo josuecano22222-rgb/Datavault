@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — 2026-12-19
+
+- Add a complete Arabic gettext catalog and Frappe PO/MO compilation workflow.
+- Translate Datavault backend validation, import, search, and export messages, as
+  well as the Vue console, search, filter builder, and accessibility labels.
+- Use Frappe theme colors in the console and respect the site's theme instead of
+  overriding it based on the browser's operating-system preference.
+- Fix gettext catalog metadata so Frappe and Babel can read and compile the PO file.
+
 ## 1.0.0 — 2026-12-18
 
 First stable release of Datavault.
