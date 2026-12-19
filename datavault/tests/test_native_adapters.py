@@ -58,9 +58,7 @@ class NativeAdapterTests(unittest.TestCase):
 		self._old_modules = {
 			name: module
 			for name, module in sys.modules.items()
-			if name == "frappe"
-			or name.startswith("frappe.")
-			or name in _APP_MODULES
+			if name == "frappe" or name.startswith("frappe.") or name in _APP_MODULES
 		}
 		for name in _APP_MODULES:
 			sys.modules.pop(name, None)
@@ -72,11 +70,7 @@ class NativeAdapterTests(unittest.TestCase):
 
 	def tearDown(self):
 		for name in list(sys.modules):
-			if (
-				name == "frappe"
-				or name.startswith("frappe.")
-				or name in _APP_MODULES
-			):
+			if name == "frappe" or name.startswith("frappe.") or name in _APP_MODULES:
 				sys.modules.pop(name, None)
 		sys.modules.update(self._old_modules)
 
@@ -112,6 +106,7 @@ class NativeAdapterTests(unittest.TestCase):
 		frappe.form_dict = frappe.local.form_dict
 		frappe.permissions = types.SimpleNamespace(can_export=lambda *args, **kwargs: True)
 		frappe.db = types.SimpleNamespace(get_list=lambda *args, **kwargs: [])
+
 		def get_list(doctype, fields=None, filters=None, **kwargs):
 			if doctype == "URL Datavault":
 				return [_Dict(name="URL-1", url_name="https://example.test")]
@@ -293,7 +288,9 @@ class NativeAdapterTests(unittest.TestCase):
 
 	def test_unauthorized_export_column_is_removed_before_native_filtering(self):
 		self.native_export.get_permitted_fields = lambda doctype, **kwargs: (
-			["name", "url_name"] if doctype == "Password Datavault" else ["name", "owner", "url_name", "password"]
+			["name", "url_name"]
+			if doctype == "Password Datavault"
+			else ["name", "owner", "url_name", "password"]
 		)
 		self.native_export.frappe.has_permission = lambda doctype, **kwargs: doctype != "Password Datavault"
 		fields = self.native_export.permitted_export_fields(
@@ -344,9 +341,7 @@ class NativeAdapterTests(unittest.TestCase):
 		)
 		title, extension, content = self.native_report._export_query(form, {}, populate_response=False)
 		self.assertEqual((title, extension, content), ("Entries", "csv", b"csv-bytes"))
-		self.assertEqual(
-			self.seen["csv_data"][0], ["Sr", "ID", "Url Name", "Password", "Owner"]
-		)
+		self.assertEqual(self.seen["csv_data"][0], ["Sr", "ID", "Url Name", "Password", "Owner"])
 		self.assertEqual(
 			self.seen["csv_data"][1],
 			[1, "DER-0001", "https://example.test", "  secret  ", "admin@example.com"],
@@ -459,9 +454,7 @@ class NativeAdapterTests(unittest.TestCase):
 	def test_report_values_are_blank_when_target_record_is_not_readable(self):
 		self.native_report.frappe.get_list = lambda *args, **kwargs: []
 		rows = [["DER-0001", "URL-1", "PASS-1"]]
-		resolved = self.native_report._resolve_report_values(
-			rows, [(1, "url_name"), (2, "password")]
-		)
+		resolved = self.native_report._resolve_report_values(rows, [(1, "url_name"), (2, "password")])
 		self.assertEqual(resolved, [["DER-0001", None, None]])
 
 	def test_print_context_preserves_password_and_omits_unavailable_values(self):

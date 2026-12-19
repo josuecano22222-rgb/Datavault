@@ -108,8 +108,8 @@ function datavaultApplyType(frm, metadata) {
 			isRequired
 				? __("Required for the selected combination type")
 				: isVisible
-					? __("Optional for this combination type")
-					: "",
+				? __("Optional for this combination type")
+				: ""
 		);
 		if (!isVisible) {
 			// Type changes must not leave stale Link values or grants behind.
@@ -135,7 +135,10 @@ function datavaultBindControl(frm, field) {
 
 	// Do not let a late blur overwrite a value while Save is awaiting our
 	// server-side resolution.  Normal control behavior resumes afterward.
-	if (typeof control.parse_validate_and_set_in_model === "function" && !control.datavaultWrapped) {
+	if (
+		typeof control.parse_validate_and_set_in_model === "function" &&
+		!control.datavaultWrapped
+	) {
 		const original = control.parse_validate_and_set_in_model;
 		control.parse_validate_and_set_in_model = function (value, event, label) {
 			if (frm.datavaultState?.saving) return Promise.resolve();
@@ -147,7 +150,11 @@ function datavaultBindControl(frm, field) {
 	// Awesomplete replaces the input before emitting its selection event.  Keep
 	// that synchronous input event from being misclassified as manual raw text.
 	const awesomplete = control.awesomplete;
-	if (awesomplete && typeof awesomplete.replace === "function" && !awesomplete.datavaultWrapped) {
+	if (
+		awesomplete &&
+		typeof awesomplete.replace === "function" &&
+		!awesomplete.datavaultWrapped
+	) {
 		const replace = awesomplete.replace;
 		awesomplete.replace = function (item) {
 			const state = datavaultState(frm);
@@ -236,7 +243,9 @@ function datavaultResolveField(frm, field, requested, intent) {
 				state.intents[fieldname] = "link";
 				state.grants[fieldname] = message.grant;
 				datavaultSyncGrants(frm);
-				Promise.resolve(frm.set_value(fieldname, message.name)).then(resolve).catch(reject);
+				Promise.resolve(frm.set_value(fieldname, message.name))
+					.then(resolve)
+					.catch(reject);
 			},
 			error: reject,
 		});
@@ -281,7 +290,9 @@ function datavaultBeforeSave(frm) {
 		})
 		.catch((error) => {
 			datavaultState(frm).saving = false;
-			frappe.msgprint(__("The value could not be resolved. Check your permissions and try again."));
+			frappe.msgprint(
+				__("The value could not be resolved. Check your permissions and try again.")
+			);
 			throw error;
 		});
 }

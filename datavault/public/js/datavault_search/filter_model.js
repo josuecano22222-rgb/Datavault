@@ -1,5 +1,7 @@
 let nextFilterId = 1;
 
+const __ = (text) => (typeof window !== "undefined" && window.__ ? window.__(text) : text);
+
 export function filterId(prefix = "filter") {
 	nextFilterId += 1;
 	return `${prefix}-${nextFilterId}`;
@@ -55,27 +57,28 @@ export function setMultiText(condition, text) {
 }
 
 function conditionError(condition) {
-	if (!condition.field) return "Select a field for every filter condition.";
-	if (!condition.operator) return "Select an operator for every filter condition.";
+	if (!condition.field) return __("Select a field for every filter condition.");
+	if (!condition.operator) return __("Select an operator for every filter condition.");
 	if (["is_empty", "is_not_empty"].includes(condition.operator)) return null;
 	if (condition.operator === "in") {
 		if (!Array.isArray(condition.value) || condition.value.length === 0) {
-			return "Enter at least one value for every multi-value filter.";
+			return __("Enter at least one value for every multi-value filter.");
 		}
-		if (condition.value.length > 200) return "A multi-value filter can contain at most 200 values.";
+		if (condition.value.length > 200)
+			return __("A multi-value filter can contain at most 200 values.");
 		if (condition.value.some((value) => value == null || !String(value).trim())) {
-			return "Multi-value filters cannot contain empty values.";
+			return __("Multi-value filters cannot contain empty values.");
 		}
 		return null;
 	}
 	if (condition.operator === "between") {
 		if (!condition.value || !condition.value.from || !condition.value.to) {
-			return "Enter both dates for every date-range filter.";
+			return __("Enter both dates for every date-range filter.");
 		}
 		return null;
 	}
 	if (condition.value == null || !String(condition.value).trim()) {
-		return "Enter a value for every filter condition.";
+		return __("Enter a value for every filter condition.");
 	}
 	return null;
 }
@@ -113,9 +116,9 @@ export function serializeFilterGroup(group) {
 
 export function filterConditionCount(group) {
 	if (!group) return 0;
-	return (group.conditions || []).length + (group.groups || []).reduce(
-		(total, child) => total + filterConditionCount(child),
-		0,
+	return (
+		(group.conditions || []).length +
+		(group.groups || []).reduce((total, child) => total + filterConditionCount(child), 0)
 	);
 }
 

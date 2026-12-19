@@ -29,7 +29,9 @@ def _mariadb_indexes(doctype: str) -> set[tuple[str, ...]]:
 	rows = frappe.db.sql(f"SHOW INDEX FROM {table_name(doctype)}", as_dict=True)
 	grouped: dict[str, list[tuple[int, str]]] = {}
 	for row in rows:
-		grouped.setdefault(row.get("Key_name"), []).append((int(row.get("Seq_in_index")), row.get("Column_name")))
+		grouped.setdefault(row.get("Key_name"), []).append(
+			(int(row.get("Seq_in_index")), row.get("Column_name"))
+		)
 	return {tuple(column for _, column in sorted(columns)) for columns in grouped.values()}
 
 

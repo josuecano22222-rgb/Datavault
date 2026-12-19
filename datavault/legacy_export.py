@@ -37,11 +37,7 @@ class DatavaultLegacyExporter(NativeDataExporter):
 		span = self.column_start_end.get((self.doctype, None))
 		if not span:
 			return []
-		return [
-			fieldname
-			for fieldname in self.columns[span.start : span.end]
-			if fieldname in VALUE_FIELDS
-		]
+		return [fieldname for fieldname in self.columns[span.start : span.end] if fieldname in VALUE_FIELDS]
 
 	def add_data(self):
 		# This is the v16 native method with one intentional insertion after the
@@ -54,9 +50,7 @@ class DatavaultLegacyExporter(NativeDataExporter):
 
 		filters = self.filters
 		if not frappe.permissions.can_export(self.parent_doctype):
-			frappe.permissions.can_export(
-				self.parent_doctype, raise_exception=True, is_owner=True
-			)
+			frappe.permissions.can_export(self.parent_doctype, raise_exception=True, is_owner=True)
 			if isinstance(filters, dict):
 				filters = {**filters, "owner": frappe.session.user}
 			else:

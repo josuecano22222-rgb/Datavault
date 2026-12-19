@@ -20,6 +20,7 @@ from frappe.model.utils.user_settings import get_user_settings
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
 from datavault.native_values import permitted_export_fields, resolve_entry_rows
+from datavault.translation import _
 
 
 def linked_value_projection(fieldname: str, *, alias: bool = True) -> str:
@@ -111,9 +112,7 @@ class DatavaultEntryExporter(Exporter):
 		else:
 			order_by = "creation DESC"
 
-		parent_fields = [
-			self._parent_field(df) for df in self.fields if df.parent == self.doctype
-		]
+		parent_fields = [self._parent_field(df) for df in self.fields if df.parent == self.doctype]
 		parent_data = frappe.db.get_list(
 			self.doctype,
 			filters=filters,
@@ -123,9 +122,7 @@ class DatavaultEntryExporter(Exporter):
 			as_list=0,
 		)
 		value_fields = [
-			df.fieldname
-			for df in self.fields
-			if df.parent == self.doctype and df.fieldname in VALUE_FIELDS
+			df.fieldname for df in self.fields if df.parent == self.doctype and df.fieldname in VALUE_FIELDS
 		]
 		parent_data = resolve_entry_rows(parent_data, value_fields)
 		parent_names = [parent["name"] for parent in parent_data]
@@ -141,13 +138,7 @@ class DatavaultEntryExporter(Exporter):
 				"idx",
 				"parent",
 				"parentfield",
-				*list(
-					{
-						_format_column_name(df)
-						for df in self.fields
-						if df.parent == child_table_doctype
-					}
-				),
+				*list({_format_column_name(df) for df in self.fields if df.parent == child_table_doctype}),
 			]
 			child_data[key] = frappe.get_list(
 				child_table_doctype,
@@ -200,7 +191,7 @@ def download_template(
 	export_fields = frappe.parse_json(export_fields)
 	export_filters = frappe.parse_json(export_filters)
 	if not isinstance(export_fields, dict):
-		frappe.throw("Select fields to export", frappe.ValidationError)
+		frappe.throw(_("Select fields to export"), frappe.ValidationError)
 	export_data = export_records != "blank_template"
 
 	list_settings = frappe.parse_json(get_user_settings(doctype)).get("List", {})

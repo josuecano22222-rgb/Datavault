@@ -15,6 +15,7 @@ from typing import Any
 import frappe
 
 from datavault.datavault_config import VALUE_FIELDS, VALUE_GRANT_KEY, VALUE_GRANT_TTL_SECONDS
+from datavault.translation import _
 
 _STATE_FLAG = "datavault_entry_resolution_state"
 
@@ -22,7 +23,7 @@ _STATE_FLAG = "datavault_entry_resolution_state"
 def _user() -> str:
 	user = getattr(frappe.session, "user", None)
 	if not user or user == "Guest":
-		frappe.throw("Authentication is required", frappe.PermissionError)
+		frappe.throw(_("Authentication is required"), frappe.PermissionError)
 	return user
 
 
@@ -34,7 +35,7 @@ def issue_grant(fieldname: str, link_name: str, entry_name: str | None = None) -
 	"""Issue an opaque grant for an already resolved, authorized Link."""
 
 	if fieldname not in VALUE_FIELDS or not isinstance(link_name, str) or not link_name:
-		frappe.throw("Invalid Datavault value resolution", frappe.ValidationError)
+		frappe.throw(_("Invalid Datavault value resolution"), frappe.ValidationError)
 	user = _user()
 	token = frappe.generate_hash(length=32)
 	record = {
@@ -58,29 +59,33 @@ def issue_grant(fieldname: str, link_name: str, entry_name: str | None = None) -
 def get_document_grant(doc: Any, fieldname: str, value: Any) -> Mapping[str, Any] | None:
 	"""Return a valid grant for this exact document field/value, if supplied.
 
-	The token is client transport, not client authority.  Every field is checked
-	against the server-side cache record and the current user.  Invalid or
-expired grants fail closed instead of silently selecting a Link.
+		The token is client transport, not client authority.  Every field is checked
+		against the server-side cache record and the current user.  Invalid or
+	expired grants fail closed instead of silently selecting a Link.
 	"""
 
 	grants = doc.get(VALUE_GRANT_KEY)
 	if grants is None:
 		return None
 	if not isinstance(grants, Mapping):
-		frappe.throw("Invalid Datavault value resolution grants", frappe.ValidationError)
+		frappe.throw(_("Invalid Datavault value resolution grants"), frappe.ValidationError)
 	if fieldname not in grants:
 		return None
 	token = grants[fieldname]
 	if not isinstance(token, str) or not token:
-		frappe.throw("Invalid Datavault value resolution grant", frappe.ValidationError)
+		frappe.throw(_("Invalid Datavault value resolution grant"), frappe.ValidationError)
 	# Frappe can serve this from its process-local cache when Redis is unavailable.
 	# The issued timestamp below enforces the TTL in either cache mode.
 	record = frappe.cache().get_value(_grant_cache_key(token))
 	if not isinstance(record, Mapping):
-		frappe.throw("The value resolution grant expired; please select the value again", frappe.ValidationError)
+		frappe.throw(
+			_("The value resolution grant expired; please select the value again"), frappe.ValidationError
+		)
 	issued_at = record.get("issued_at")
 	if not isinstance(issued_at, (int, float)) or not 0 <= time.time() - issued_at <= VALUE_GRANT_TTL_SECONDS:
-		frappe.throw("The value resolution grant expired; please select the value again", frappe.ValidationError)
+		frappe.throw(
+			_("The value resolution grant expired; please select the value again"), frappe.ValidationError
+		)
 	expected_entry = None if doc.is_new() else doc.name
 	expected = {
 		"user": _user(),
@@ -89,7 +94,7 @@ expired grants fail closed instead of silently selecting a Link.
 		"entry_name": expected_entry,
 	}
 	if any(record.get(key) != expected_value for key, expected_value in expected.items()):
-		frappe.throw("The value resolution grant does not match this Entry", frappe.ValidationError)
+		frappe.throw(_("The value resolution grant does not match this Entry"), frappe.ValidationError)
 	return record
 
 

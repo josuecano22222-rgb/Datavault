@@ -84,12 +84,8 @@ class NativeValuePermissionTests(unittest.TestCase):
 			PRIMARY_DOCTYPE: ["name"],
 			"Core Doctype": ["name", "core_value"],
 		}
-		self.assertEqual(
-			self.native_values.permitted_entry_fields(("name", "type")), ("name",)
-		)
-		self.assertEqual(
-			self.native_values.permitted_fields("Core Doctype"), {"name", "core_value"}
-		)
+		self.assertEqual(self.native_values.permitted_entry_fields(("name", "type")), ("name",))
+		self.assertEqual(self.native_values.permitted_fields("Core Doctype"), {"name", "core_value"})
 
 	def test_select_only_permission_does_not_grant_value_reads(self):
 		password_doctype = VALUE_FIELDS["password"][0]

@@ -27,6 +27,7 @@ from datavault.datavault_config import (
 	normalize_value,
 	public_value_metadata,
 )
+from datavault.translation import _
 
 
 def _object(value: Any, label: str) -> dict:
@@ -36,9 +37,9 @@ def _object(value: Any, label: str) -> dict:
 		try:
 			value = json.loads(value)
 		except (TypeError, ValueError):
-			frappe.throw(f"{label} must be a JSON object", frappe.ValidationError)
+			frappe.throw(_("{0} must be a JSON object").format(label), frappe.ValidationError)
 	if not isinstance(value, dict):
-		frappe.throw(f"{label} must be an object", frappe.ValidationError)
+		frappe.throw(_("{0} must be an object").format(label), frappe.ValidationError)
 	return value
 
 
@@ -52,15 +53,17 @@ def _payload(data: Any = None, values: Any = None, links: Any = None) -> dict:
 	payload["links"] = _object(payload.get("links"), "Links")
 	for mapping_name in ("values", "links"):
 		if set(payload[mapping_name]) - set(VALUE_FIELDS):
-			frappe.throw(f"The {mapping_name} mapping contains unsupported fields", frappe.ValidationError)
+			frappe.throw(
+				_("The {0} mapping contains unsupported fields").format(mapping_name), frappe.ValidationError
+			)
 	raw_fields = set(payload["values"]) | {field for field in VALUE_FIELDS if field in payload}
 	overlap = raw_fields & set(payload["links"])
 	if overlap:
-		frappe.throw("A field cannot be both a raw value and an explicit Link", frappe.ValidationError)
+		frappe.throw(_("A field cannot be both a raw value and an explicit Link"), frappe.ValidationError)
 	allowed = {"type", "naming_series", "values", "links", "include_password", *VALUE_FIELDS}
 	unknown = set(payload) - allowed
 	if unknown:
-		frappe.throw("The entry contains unsupported fields", frappe.ValidationError)
+		frappe.throw(_("The entry contains unsupported fields"), frappe.ValidationError)
 	return payload
 
 
@@ -73,14 +76,16 @@ def _current_values(doc: Any = None) -> dict:
 def _resolve_payload(payload: dict, doc: Any = None, *, import_names: bool = False) -> dict:
 	combination_type = payload.get("type") or (doc.get("type") if doc else None)
 	if combination_type not in TYPE_FIELDS:
-		frappe.throw("Select a valid Datavault combination type", frappe.ValidationError)
+		frappe.throw(_("Select a valid Datavault combination type"), frappe.ValidationError)
 	raw_values = _current_values(doc)
 	raw_values.update({field: payload[field] for field in VALUE_FIELDS if field in payload})
 	raw_values.update(payload["values"])
 	link_values = payload["links"]
 	visible = set(get_visible_fields(combination_type))
 	explicitly_supplied = {
-		field for field in VALUE_FIELDS if field in payload or field in payload["values"] or field in link_values
+		field
+		for field in VALUE_FIELDS
+		if field in payload or field in payload["values"] or field in link_values
 	}
 	old_visible: set[str] = set()
 	if doc and doc.get("type") in TYPE_FIELDS:
@@ -131,7 +136,7 @@ def _resolve_payload(payload: dict, doc: Any = None, *, import_names: bool = Fal
 	missing = [field for field in get_required_fields(combination_type) if not resolved.get(field)]
 	if missing:
 		labels = ", ".join(field.replace("_", " ") for field in missing)
-		frappe.throw(f"Required values are missing: {labels}", frappe.ValidationError)
+		frappe.throw(_("Required values are missing: {0}").format(labels), frappe.ValidationError)
 	result = {
 		"type": combination_type,
 		"naming_series": payload.get("naming_series") or (doc.get("naming_series") if doc else "DER-.####"),
@@ -179,7 +184,7 @@ def get_form_metadata():
 
 	require_authentication()
 	if not (has_permission(PRIMARY_DOCTYPE, "read") or has_permission(PRIMARY_DOCTYPE, "create")):
-		frappe.throw("You do not have permission to use the Datavault form", frappe.PermissionError)
+		frappe.throw(_("You do not have permission to use the Datavault form"), frappe.PermissionError)
 	return {
 		"types": {key: list(value) for key, value in get_type_mapping().items()},
 		"optional_fields": sorted(OPTIONAL_FIELDS),
@@ -209,7 +214,7 @@ def resolve_link(
 	else:
 		require_permission(PRIMARY_DOCTYPE, "create")
 	if link_name and value not in (None, ""):
-		frappe.throw("Provide either a raw value or an explicit link_name", frappe.ValidationError)
+		frappe.throw(_("Provide either a raw value or an explicit link_name"), frappe.ValidationError)
 	result = resolve_value_for_entry(
 		doctype,
 		value or "",
@@ -283,7 +288,7 @@ def get_entry(name: str, include_password: bool = False):
 	require_permission(PRIMARY_DOCTYPE, "read")
 	doc = frappe.get_doc(PRIMARY_DOCTYPE, name)
 	if not frappe.has_permission(PRIMARY_DOCTYPE, ptype="read", doc=doc):
-		frappe.throw("You do not have access to this entry", frappe.PermissionError)
+		frappe.throw(_("You do not have access to this entry"), frappe.PermissionError)
 	# Import lazily so the source-only API tests can isolate this module without
 	# loading the native query adapter.  Both sides of each Link need read access:
 	# the Entry field and the specialized value field/record.
@@ -334,7 +339,7 @@ def validate_entry(data: Any = None, values: Any = None, links: Any = None, incl
 	payload["include_password"] = include_password
 	combination_type = payload.get("type")
 	if combination_type not in TYPE_FIELDS:
-		frappe.throw("Select a valid Datavault combination type", frappe.ValidationError)
+		frappe.throw(_("Select a valid Datavault combination type"), frappe.ValidationError)
 	visible = set(get_visible_fields(combination_type))
 	required = set(get_required_fields(combination_type))
 	raw = {
@@ -347,16 +352,22 @@ def validate_entry(data: Any = None, values: Any = None, links: Any = None, incl
 	try:
 		for fieldname, value in raw.items():
 			if fieldname not in visible and value not in (None, ""):
-				frappe.throw(f"{fieldname.replace('_', ' ')} is not valid for this type", frappe.ValidationError)
+				frappe.throw(
+					_("{0} is not valid for this type").format(fieldname.replace("_", " ")),
+					frappe.ValidationError,
+				)
 			normalized[fieldname] = normalize_value(fieldname, value)
 	except DatavaultValidationError as exc:
 		frappe.throw(str(exc), frappe.ValidationError)
 	for fieldname in required:
 		if not normalized.get(fieldname) and not link_values.get(fieldname):
-			frappe.throw(f"{fieldname.replace('_', ' ')} is required", frappe.ValidationError)
+			frappe.throw(_("{0} is required").format(fieldname.replace("_", " ")), frappe.ValidationError)
 	for fieldname, link in link_values.items():
 		if fieldname not in visible and link:
-			frappe.throw(f"{fieldname.replace('_', ' ')} is not valid for this type", frappe.ValidationError)
+			frappe.throw(
+				_("{0} is not valid for this type").format(fieldname.replace("_", " ")),
+				frappe.ValidationError,
+			)
 		if link:
 			# A Link-only resolution cannot create a record; it verifies that the
 			# selected document exists and is readable by the current user.

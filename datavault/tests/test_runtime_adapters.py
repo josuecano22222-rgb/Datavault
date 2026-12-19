@@ -51,11 +51,16 @@ class RuntimeAdapterTests(unittest.TestCase):
 			or name in {"datavault.import_runtime", "datavault.legacy_export", "datavault.native_values"}
 		}
 		for name in list(sys.modules):
-			if name == "frappe" or name.startswith("frappe.") or name in {
-				"datavault.import_runtime",
-				"datavault.legacy_export",
-				"datavault.native_values",
-			}:
+			if (
+				name == "frappe"
+				or name.startswith("frappe.")
+				or name
+				in {
+					"datavault.import_runtime",
+					"datavault.legacy_export",
+					"datavault.native_values",
+				}
+			):
 				sys.modules.pop(name, None)
 		self.resolve_impl = lambda rows, fields: rows
 		self._install_frappe()
@@ -64,11 +69,16 @@ class RuntimeAdapterTests(unittest.TestCase):
 
 	def tearDown(self):
 		for name in list(sys.modules):
-			if name == "frappe" or name.startswith("frappe.") or name in {
-				"datavault.import_runtime",
-				"datavault.legacy_export",
-				"datavault.native_values",
-			}:
+			if (
+				name == "frappe"
+				or name.startswith("frappe.")
+				or name
+				in {
+					"datavault.import_runtime",
+					"datavault.legacy_export",
+					"datavault.native_values",
+				}
+			):
 				sys.modules.pop(name, None)
 		sys.modules.update(self._old_modules)
 
@@ -167,9 +177,7 @@ class RuntimeAdapterTests(unittest.TestCase):
 		import_file.custom_delimiters = False
 		import_file.delimiter_options = None
 		import_file.use_sniffer = False
-		rows = import_file.read_content(
-			'Username,Password\r\nalice,"  secret  "\r\n', "csv"
-		)
+		rows = import_file.read_content('Username,Password\r\nalice,"  secret  "\r\n', "csv")
 		self.assertEqual(rows[1][1], "  secret  ")
 
 	def test_zero_custom_delimiter_flag_does_not_force_delimiter(self):
@@ -208,9 +216,7 @@ class RuntimeAdapterTests(unittest.TestCase):
 
 	def test_spreadsheet_numeric_cells_are_normalized_before_stringification(self):
 		base_import_file = self.runtime.DatavaultImportFile.__bases__[0]
-		base_import_file.read_content = lambda self, content, extension: [
-			[123.0, "123.0", "  secret  "]
-		]
+		base_import_file.read_content = lambda self, content, extension: [[123.0, "123.0", "  secret  "]]
 		import_file = object.__new__(self.runtime.DatavaultImportFile)
 		for extension in ("xlsx", "xls"):
 			with self.subTest(extension=extension):

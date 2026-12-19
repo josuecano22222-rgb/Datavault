@@ -18,14 +18,30 @@ from datavault.datavault_config import (
 class ConfigTests(unittest.TestCase):
 	def test_all_existing_combination_types_are_preserved(self):
 		expected = {
-			"USERNAME_PASSWORD", "EMAIL_PASSWORD", "PHONE_PASSWORD",
-			"URL_EMAIL_PASSWORD", "URL_USERNAME_PASSWORD", "URL_PHONE_PASSWORD",
-			"DOMAIN_EMAIL_PASSWORD", "DOMAIN_USERNAME_PASSWORD", "DOMAIN_PHONE_PASSWORD",
-			"EMAIL_PASSWORD_IP", "USERNAME_PASSWORD_IP", "PHONE_PASSWORD_IP",
-			"URL_DOMAIN_EMAIL_PASSWORD", "URL_DOMAIN_USERNAME_PASSWORD", "URL_DOMAIN_PHONE_PASSWORD",
-			"URL_EMAIL_PASSWORD_IP", "URL_USERNAME_PASSWORD_IP", "URL_PHONE_PASSWORD_IP",
-			"DOMAIN_EMAIL_PASSWORD_IP", "DOMAIN_USERNAME_PASSWORD_IP", "DOMAIN_PHONE_PASSWORD_IP",
-			"URL_DOMAIN_EMAIL_PASSWORD_IP", "URL_DOMAIN_USERNAME_PASSWORD_IP", "URL_DOMAIN_PHONE_PASSWORD_IP",
+			"USERNAME_PASSWORD",
+			"EMAIL_PASSWORD",
+			"PHONE_PASSWORD",
+			"URL_EMAIL_PASSWORD",
+			"URL_USERNAME_PASSWORD",
+			"URL_PHONE_PASSWORD",
+			"DOMAIN_EMAIL_PASSWORD",
+			"DOMAIN_USERNAME_PASSWORD",
+			"DOMAIN_PHONE_PASSWORD",
+			"EMAIL_PASSWORD_IP",
+			"USERNAME_PASSWORD_IP",
+			"PHONE_PASSWORD_IP",
+			"URL_DOMAIN_EMAIL_PASSWORD",
+			"URL_DOMAIN_USERNAME_PASSWORD",
+			"URL_DOMAIN_PHONE_PASSWORD",
+			"URL_EMAIL_PASSWORD_IP",
+			"URL_USERNAME_PASSWORD_IP",
+			"URL_PHONE_PASSWORD_IP",
+			"DOMAIN_EMAIL_PASSWORD_IP",
+			"DOMAIN_USERNAME_PASSWORD_IP",
+			"DOMAIN_PHONE_PASSWORD_IP",
+			"URL_DOMAIN_EMAIL_PASSWORD_IP",
+			"URL_DOMAIN_USERNAME_PASSWORD_IP",
+			"URL_DOMAIN_PHONE_PASSWORD_IP",
 		}
 		self.assertEqual(set(TYPE_FIELDS), expected)
 		self.assertEqual(len(TYPE_FIELDS), 24)
@@ -65,7 +81,9 @@ class ConfigTests(unittest.TestCase):
 		with self.assertRaises(DatavaultValidationError):
 			validate_combination("EMAIL_PASSWORD", {"email_address": "a@example.invalid"})
 		with self.assertRaises(DatavaultValidationError):
-			validate_combination("PHONE_PASSWORD_IP", {"phone": "1", "password": "x", "ipv4_or_ipv6": "not-an-ip"})
+			validate_combination(
+				"PHONE_PASSWORD_IP", {"phone": "1", "password": "x", "ipv4_or_ipv6": "not-an-ip"}
+			)
 
 	def test_password_length_error_does_not_echo_secret(self):
 		secret = "x" * 141

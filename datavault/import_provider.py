@@ -20,6 +20,7 @@ from datavault.import_utils import ImportRowAnalysis, analyze_import_row
 try:
 	from frappe.core.doctype.data_import.import_provider import ImportProvider
 except ImportError:  # pragma: no cover - permits source checks on older Frappe versions
+
 	class ImportProvider:  # type: ignore[no-redef]
 		pass
 
@@ -205,7 +206,10 @@ class DatavaultEntryImportProvider(ImportProvider):
 				frappe.ValidationError,
 			)
 
-		update = bool(is_update or (is_upsert and analysis.entry_name and frappe.db.exists(PRIMARY_DOCTYPE, analysis.entry_name)))
+		update = bool(
+			is_update
+			or (is_upsert and analysis.entry_name and frappe.db.exists(PRIMARY_DOCTYPE, analysis.entry_name))
+		)
 		if update:
 			result = update_import_entry(
 				analysis.entry_name,

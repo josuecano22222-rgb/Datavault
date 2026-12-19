@@ -18,6 +18,7 @@ from datavault.datavault_config import (
 	VALUE_FIELDS,
 	DatavaultValidationError,
 )
+from datavault.translation import _
 
 MAX_FILTER_DEPTH = 6
 MAX_FILTER_CONDITIONS = 100
@@ -119,37 +120,37 @@ def operators_for_kind(kind: str) -> list[str]:
 
 def _normalize_field(value: Any) -> str:
 	if not isinstance(value, str) or not value.strip():
-		raise FilterValidationError("Select a field for the filter")
+		raise FilterValidationError(_("Select a field for the filter"))
 	key = value.strip().lower()
 	key = _FIELD_ALIASES.get(key, key)
 	if key in FIELD_ALIASES:
 		return FIELD_ALIASES[key]
 	if key in PRIMARY_FIELDS:
 		return key
-	raise FilterValidationError("The filter contains an unsupported field")
+	raise FilterValidationError(_("The filter contains an unsupported field"))
 
 
 def _normalize_operator(value: Any) -> str:
 	if not isinstance(value, str):
-		raise FilterValidationError("Select a valid filter operator")
+		raise FilterValidationError(_("Select a valid filter operator"))
 	operator = _OPERATOR_ALIASES.get(value.strip().lower())
 	if not operator:
-		raise FilterValidationError("The filter contains an unsupported operator")
+		raise FilterValidationError(_("The filter contains an unsupported operator"))
 	return operator
 
 
 def _scalar(value: Any, fieldname: str) -> str:
 	if value is None or isinstance(value, (dict, list, tuple, set)):
-		raise FilterValidationError("Filter values must be scalar")
+		raise FilterValidationError(_("Filter values must be scalar"))
 	if isinstance(value, bool):
 		value = "1" if value else "0"
 	text = str(value)
 	if fieldname != "password":
 		text = text.strip()
 	if not text.strip():
-		raise FilterValidationError("Filter values cannot be empty")
+		raise FilterValidationError(_("Filter values cannot be empty"))
 	if len(text) > MAX_FILTER_VALUE_LENGTH:
-		raise FilterValidationError("A filter value is too long")
+		raise FilterValidationError(_("A filter value is too long"))
 	return text
 
 
@@ -160,13 +161,13 @@ def _list_value(value: Any, fieldname: str) -> tuple[str, ...]:
 			try:
 				value = json.loads(text)
 			except (TypeError, ValueError):
-				raise FilterValidationError("Invalid multi-value filter") from None
+				raise FilterValidationError(_("Invalid multi-value filter")) from None
 		else:
 			value = [part.strip() for part in value.split(",") if part.strip()]
 	if not isinstance(value, (list, tuple, set)):
 		value = [value]
 	if not value or len(value) > MAX_FILTER_VALUES:
-		raise FilterValidationError("Multi-value filters need between 1 and 200 values")
+		raise FilterValidationError(_("Multi-value filters need between 1 and 200 values"))
 	return tuple(_scalar(item, fieldname) for item in value)
 
 
@@ -178,7 +179,7 @@ def _date_scalar(value: Any, fieldname: str) -> str:
 		else:
 			datetime.fromisoformat(text.replace("Z", "+00:00"))
 	except ValueError:
-		raise FilterValidationError("Enter a valid date filter") from None
+		raise FilterValidationError(_("Enter a valid date filter")) from None
 	return text
 
 
@@ -190,37 +191,37 @@ def _validate_field_operator(fieldname: str, operator: str) -> None:
 	else:
 		allowed = TEXT_OPERATORS | EMPTY_OPERATORS
 	if operator not in allowed:
-		raise FilterValidationError("The operator is not valid for this field")
+		raise FilterValidationError(_("The operator is not valid for this field"))
 
 
 def _normalize_condition(raw: Any) -> FilterCondition | None:
 	if not isinstance(raw, dict):
-		raise FilterValidationError("Every filter condition must be an object")
+		raise FilterValidationError(_("Every filter condition must be an object"))
 	fieldname = _normalize_field(raw.get("field"))
 	operator = _normalize_operator(raw.get("operator", raw.get("op")))
 	_validate_field_operator(fieldname, operator)
 	value = raw.get("value")
 	if operator in EMPTY_OPERATORS:
 		if value not in (None, ""):
-			raise FilterValidationError("Empty filters do not take a value")
+			raise FilterValidationError(_("Empty filters do not take a value"))
 		return FilterCondition(fieldname, operator)
 	if operator == "in":
 		values = _list_value(value, fieldname)
 		if fieldname == "type" and any(item not in TYPE_FIELDS for item in values):
-			raise FilterValidationError("The filter contains an invalid combination type")
+			raise FilterValidationError(_("The filter contains an invalid combination type"))
 		if fieldname == "docstatus":
 			try:
 				values = tuple(str(int(item)) for item in values)
 			except (TypeError, ValueError):
-				raise FilterValidationError("Invalid record status filter") from None
+				raise FilterValidationError(_("Invalid record status filter")) from None
 			if any(item not in {"0", "1", "2"} for item in values):
-				raise FilterValidationError("Invalid record status filter")
+				raise FilterValidationError(_("Invalid record status filter"))
 		return FilterCondition(fieldname, operator, values)
 	if operator == "between":
 		if isinstance(value, dict):
 			value = [value.get("from"), value.get("to")]
 		if not isinstance(value, (list, tuple)) or len(value) != 2:
-			raise FilterValidationError("A date range needs start and end values")
+			raise FilterValidationError(_("A date range needs start and end values"))
 		return FilterCondition(
 			fieldname,
 			operator,
@@ -232,27 +233,27 @@ def _normalize_condition(raw: Any) -> FilterCondition | None:
 		try:
 			status = str(int(_scalar(value, fieldname)))
 		except (TypeError, ValueError):
-			raise FilterValidationError("Invalid record status filter") from None
+			raise FilterValidationError(_("Invalid record status filter")) from None
 		if status not in {"0", "1", "2"}:
-			raise FilterValidationError("Invalid record status filter")
+			raise FilterValidationError(_("Invalid record status filter"))
 		return FilterCondition(fieldname, operator, status)
 	normalized = _scalar(value, fieldname)
 	if fieldname == "type" and operator == "exact" and normalized not in TYPE_FIELDS:
-		raise FilterValidationError("The filter contains an invalid combination type")
+		raise FilterValidationError(_("The filter contains an invalid combination type"))
 	return FilterCondition(fieldname, operator, normalized)
 
 
 def _parse_group(raw: Any, depth: int, counter: list[int]) -> FilterGroup | None:
 	if depth > MAX_FILTER_DEPTH:
-		raise FilterValidationError("The filter nesting is too deep")
+		raise FilterValidationError(_("The filter nesting is too deep"))
 	if not isinstance(raw, dict):
-		raise FilterValidationError("Every filter group must be an object")
+		raise FilterValidationError(_("Every filter group must be an object"))
 	match = raw.get("match", raw.get("logic", "all"))
 	if match not in {"all", "any"}:
-		raise FilterValidationError("Filter groups must use all or any")
+		raise FilterValidationError(_("Filter groups must use all or any"))
 	negate = raw.get("negate", raw.get("not", False))
 	if not isinstance(negate, bool):
-		raise FilterValidationError("Filter group negation must be true or false")
+		raise FilterValidationError(_("Filter group negation must be true or false"))
 	raw_conditions = raw.get("conditions", [])
 	raw_groups = raw.get("groups", [])
 	if raw_conditions is None:
@@ -260,19 +261,15 @@ def _parse_group(raw: Any, depth: int, counter: list[int]) -> FilterGroup | None
 	if raw_groups is None:
 		raw_groups = []
 	if not isinstance(raw_conditions, (list, tuple)) or not isinstance(raw_groups, (list, tuple)):
-		raise FilterValidationError("Filter conditions and groups must be lists")
+		raise FilterValidationError(_("Filter conditions and groups must be lists"))
 	counter[0] += len(raw_conditions)
 	if counter[0] > MAX_FILTER_CONDITIONS:
-		raise FilterValidationError("The filter contains too many conditions")
+		raise FilterValidationError(_("The filter contains too many conditions"))
 	conditions = tuple(
-		condition
-		for item in raw_conditions
-		if (condition := _normalize_condition(item)) is not None
+		condition for item in raw_conditions if (condition := _normalize_condition(item)) is not None
 	)
 	groups = tuple(
-		group
-		for item in raw_groups
-		if (group := _parse_group(item, depth + 1, counter)) is not None
+		group for item in raw_groups if (group := _parse_group(item, depth + 1, counter)) is not None
 	)
 	if not conditions and not groups:
 		return None
@@ -292,13 +289,13 @@ def parse_filter_groups(value: Any) -> FilterGroup | None:
 		return value
 	if isinstance(value, str):
 		if len(value) > 100000:
-			raise FilterValidationError("The structured filter is too large")
+			raise FilterValidationError(_("The structured filter is too large"))
 		try:
 			value = json.loads(value)
 		except (TypeError, ValueError):
-			raise FilterValidationError("Invalid structured filter JSON") from None
+			raise FilterValidationError(_("Invalid structured filter JSON")) from None
 	if isinstance(value, list):
 		value = {"conditions": value}
 	if not isinstance(value, dict):
-		raise FilterValidationError("Invalid structured filter")
+		raise FilterValidationError(_("Invalid structured filter"))
 	return _parse_group(value, 1, [0])

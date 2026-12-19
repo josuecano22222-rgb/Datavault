@@ -43,10 +43,7 @@ class DatavaultImportFile(ImportFile):
 			return super().read_content(content, extension)
 		if extension in {"xlsx", "xls"}:
 			rows = super().read_content(content, extension)
-			return [
-				[normalize_spreadsheet_cell(value) for value in row]
-				for row in rows
-			]
+			return [[normalize_spreadsheet_cell(value) for value in row] for row in rows]
 
 		delimiter = None
 		if cint(self.custom_delimiters) and self.delimiter_options:
@@ -89,9 +86,7 @@ class DatavaultImporter(Importer):
 		self.import_type = self.data_import.import_type
 		self.import_file = DatavaultImportFile(
 			doctype,
-			file_path
-			or getattr(self.data_import, "google_sheets_url", None)
-			or self.data_import.import_file,
+			file_path or getattr(self.data_import, "google_sheets_url", None) or self.data_import.import_file,
 			self.template_options,
 			self.import_type,
 			data_import_name=self.data_import.name,

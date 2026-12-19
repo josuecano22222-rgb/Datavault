@@ -1,0 +1,2010 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Datavault\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-19 00:00+0000\n"
+"PO-Revision-Date: 2026-12-19 00:00+0000\n"
+"Last-Translator: Datavault contributors\n"
+"Language-Team: Arabic\n"
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=6; plural=n==0?0:n==1?1:n==2?2:n%100>=3&&n%100<=10?3:n%100>=11&&n%100<=99?4:5;\n"
+"X-Generator: Datavault Frappe translation catalog\n"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:86
+#: datavault/datavault/doctype/ip_datavault/ip_datavault.json:21
+msgid " Ipv4 OR Ipv6"
+msgstr " IPv4 أو IPv6"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:12
+msgid "<h4>Import & value specifications</h4><ul><li>Recognized columns: Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown.</li><li>Type inference is optional; Entry ID is required only for update and upsert.</li><li>Populated unmapped or unsupported columns must be mapped or explicitly excluded.</li><li>Raw APIs and model saves use authoritative values; explicit Links select records. Spreadsheet imports accept renamed non-password names, while password names remain opaque.</li></ul>"
+msgstr "<h4>استيراد البيانات ومواصفات القيم</h4><ul><li>الأعمدة المعروفة: اسم الرابط، واسم النطاق، والبريد الإلكتروني، واسم المستخدم، والهاتف، وكلمة المرور، وIPv4 أو IPv6، والقيمة غير المعروفة.</li><li>استنتاج النوع اختياري؛ ولا يلزم معرّف السجل إلا عند تحديث السجلات أو إدراجها وتحديثها.</li><li>يجب تعيين الأعمدة المعبأة غير المعينة أو غير المدعومة، أو استبعادها صراحةً.</li><li>تستخدم واجهات API الخام وحفظ السجل القيم المعتمدة؛ وتحدد الروابط الصريحة السجلات. يقبل استيراد الجداول أسماء السجلات غير المتعلقة بكلمات المرور بعد تغييرها، بينما تظل أسماء كلمات المرور مبهمة.</li></ul>"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:12
+msgid "<h4>Permissions & plaintext</h4><p>Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. Specialized values are omitted when their own DocType read permission is unavailable. The Vue console provides live permission badges, recent entries, SVG graphs, and detailed operating specifications.</p>"
+msgstr "<h4>الأذونات والنصوص الصريحة</h4><p>تُصدّر القيم بنصها الصريح، بما فيها المسافات في كلمات المرور، وتُطبع عند توفر إذن القراءة المعتاد لسجل Datavault. تُحذف القيم المتخصصة عند غياب إذن القراءة الخاص بنوع مستندها. تعرض وحدة تحكم Vue شارات الأذونات المباشرة والسجلات الأخيرة ورسوم SVG البيانية ومواصفات التشغيل التفصيلية.</p>"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:12
+msgid "<p>Manage plaintext Datavault values with native Desk tools, permission-aware search, Excel transfer, and clear raw-versus-Link behavior.</p>"
+msgstr "<p>أدِر قيم Datavault بنصها الصريح باستخدام أدوات Desk الأصلية والبحث المراعي للأذونات والنقل عبر Excel والسلوك الواضح للقيم الخام مقابل الروابط.</p>"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:22
+msgid "<p>Native list actions, Excel import, the Vue console, and advanced search.</p>"
+msgstr "<p>إجراءات القائمة الأصلية، واستيراد Excel، ووحدة تحكم Vue، والبحث المتقدم.</p>"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:72
+msgid "<p>Specialized records remain permission-filtered; password values stay opaque in the UI.</p>"
+msgstr "<p>تظل السجلات المتخصصة خاضعة لتصفية الأذونات، وتبقى قيم كلمات المرور مبهمة في واجهة المستخدم.</p>"
+
+#: datavault/search/filters.py:224
+msgid "A date range needs start and end values"
+msgstr "يتطلب النطاق الزمني تاريخي بداية ونهاية"
+
+#: datavault/api/entries.py:60
+msgid "A field cannot be both a raw value and an explicit Link"
+msgstr "لا يمكن أن يكون الحقل قيمة خامًا ورابطًا صريحًا في الوقت نفسه"
+
+#: datavault/search_query.py:217
+msgid "A field operator must be followed by a value"
+msgstr "يجب أن تتبع عامل الحقل قيمة"
+
+#: datavault/search/filters.py:153
+msgid "A filter value is too long"
+msgstr "قيمة التصفية طويلة جدًا"
+
+#: datavault/value_document.py:73
+msgid "A matching {0} record already exists"
+msgstr "يوجد سجل مطابق من نوع {0} بالفعل"
+
+#: datavault/public/js/datavault_search/filter_model.js:67
+msgid "A multi-value filter can contain at most 200 values."
+msgstr "يمكن أن تحتوي التصفية متعددة القيم على 200 قيمة كحد أقصى."
+
+#: datavault/search_query.py:195
+msgid "A search term was expected"
+msgstr "كان من المتوقع إدخال مصطلح بحث"
+
+#: datavault/api/values.py:77
+msgid "A specialized record name is required"
+msgstr "اسم السجل المتخصص مطلوب"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:332
+msgid "ACCESS CONTROL"
+msgstr "التحكم في الوصول"
+
+#: datavault/search_query.py:164
+msgid "AND must be followed by a search term"
+msgstr "يجب أن يتبع AND مصطلح بحث"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:81
+msgid "Actions"
+msgstr "الإجراءات"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:559
+msgid "Advanced"
+msgstr "متقدم"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:64
+msgid "Advanced Search"
+msgstr "بحث متقدم"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:271
+msgid "Advanced search →"
+msgstr "بحث متقدم ←"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:541
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:576
+msgid "All"
+msgstr "الكل"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:64
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:34
+msgid "All Entries"
+msgstr "كل السجلات"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:709
+msgid "All filtered results"
+msgstr "كل النتائج المصفاة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:613
+msgid "All series"
+msgstr "كل السلاسل"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:604
+msgid "All types"
+msgstr "كل الأنواع"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:624
+msgid "Any"
+msgstr "أيٌّ منها"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:634
+msgid "Apply filters"
+msgstr "تطبيق عوامل التصفية"
+
+#: datavault/import_utils.py:340
+msgid "At least one value is required to determine the Datavault type"
+msgstr "يلزم إدخال قيمة واحدة على الأقل لتحديد نوع Datavault"
+
+#: datavault/api/resolution.py:26
+#: datavault/api/security.py:21
+msgid "Authentication is required"
+msgstr "المصادقة مطلوبة"
+
+#: datavault/benchmark.py:159
+msgid "Benchmark size must be 10000, 100000, 500000, or 1000000"
+msgstr "يجب أن يكون حجم الاختبار المعياري 10000 أو 100000 أو 500000 أو 1000000"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:75
+msgid "Between"
+msgstr "بين"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:27
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:535
+msgid "Boolean"
+msgstr "منطقي"
+
+#: datavault/api/bulk.py:158
+msgid "Bulk job status was not found"
+msgstr "تعذر العثور على حالة مهمة المعالجة المجمعة"
+
+#: datavault/import_utils.py:122
+msgid "CSV content must be text or bytes"
+msgstr "يجب أن يكون محتوى CSV نصًا أو بايتات"
+
+#: datavault/import_utils.py:125
+msgid "CSV delimiter must be one character"
+msgstr "يجب أن يكون فاصل CSV محرفًا واحدًا"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:730
+msgid "Cancel"
+msgstr "إلغاء"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:624
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:48
+msgid "Cancelled"
+msgstr "ملغى"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:710
+msgid "Checked rows"
+msgstr "الصفوف المحددة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:552
+msgid "Clear"
+msgstr "مسح"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:647
+msgid "Clear selection"
+msgstr "مسح التحديد"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "Close"
+msgstr "إغلاق"
+
+#: datavault/import_provider.py:161
+msgid "Column {0} is not mapped; map it or choose Don't Import"
+msgstr "العمود {0} غير معيّن؛ عيّنه أو اختر «عدم الاستيراد»"
+
+#: datavault/import_provider.py:163
+msgid "Column {0} is not supported for Datavault import"
+msgstr "العمود {0} غير مدعوم للاستيراد إلى Datavault"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:646
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:723
+msgid "Columns"
+msgstr "الأعمدة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:602
+msgid "Combination type"
+msgstr "نوع التركيبة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Combination type value"
+msgstr "قيمة نوع التركيبة"
+
+#: datavault/api/search.py:218
+msgid "Combination values cannot be empty"
+msgstr "لا يمكن أن تكون قيم التركيبة فارغة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:390
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:439
+msgid "Complete the filter draft before exporting."
+msgstr "أكمل مسودة عوامل التصفية قبل التصدير."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:189
+msgid "Complete the filter draft before searching."
+msgstr "أكمل مسودة عوامل التصفية قبل البحث."
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:307
+msgid "Condition"
+msgstr "شرط"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:301
+msgid "Console & Permissions"
+msgstr "وحدة التحكم والأذونات"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:22
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:70
+msgid "Contains"
+msgstr "يحتوي على"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:683
+msgid "Copy"
+msgstr "نسخ"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:355
+msgid "Could not copy values"
+msgstr "تعذر نسخ القيم"
+
+#: datavault/import_utils.py:337
+msgid "Could not determine a unique Datavault type; closest types: {0}"
+msgstr "تعذر تحديد نوع Datavault واحد؛ أقرب الأنواع هي: {0}"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:79
+msgid "Created"
+msgstr "تاريخ الإنشاء"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:617
+msgid "Created from"
+msgstr "أُنشئ من"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:618
+msgid "Created to"
+msgstr "أُنشئ حتى"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:545
+msgid "Custom"
+msgstr "مخصص"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:225
+msgid "DATAVAULT · CONTROL CENTER"
+msgstr "DATAVAULT · مركز التحكم"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "DOMAIN_EMAIL_PASSWORD"
+msgstr "النطاق + البريد الإلكتروني + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "DOMAIN_EMAIL_PASSWORD_IP"
+msgstr "النطاق + البريد الإلكتروني + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "DOMAIN_PHONE_PASSWORD"
+msgstr "النطاق + الهاتف + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "DOMAIN_PHONE_PASSWORD_IP"
+msgstr "النطاق + الهاتف + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "DOMAIN_USERNAME_PASSWORD"
+msgstr "النطاق + اسم المستخدم + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "DOMAIN_USERNAME_PASSWORD_IP"
+msgstr "النطاق + اسم المستخدم + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:44
+msgid "Data Import"
+msgstr "استيراد البيانات"
+
+#: datavault/benchmark.py:174
+msgid "Dataset has {0} entries; requested benchmark size is {1}"
+msgstr "تحتوي مجموعة البيانات على {0} سجلًا؛ وحجم الاختبار المطلوب هو {1}"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:328
+msgid "Datavault"
+msgstr "Datavault"
+
+#: datavault/datavault/page/datavault_console/datavault_console.js:35
+#: datavault/datavault/sidebar/datavault/datavault.json:32
+msgid "Datavault Console"
+msgstr "وحدة تحكم Datavault"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:12
+msgid "Datavault Control Center"
+msgstr "مركز تحكم Datavault"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:166
+msgid "Datavault Entries"
+msgstr "سجلات Datavault"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:103
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:14
+msgid "Datavault Entry"
+msgstr "سجل Datavault"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:16
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:19
+msgid "Datavault Home"
+msgstr "الصفحة الرئيسية لـ Datavault"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry_list.js:7
+#: datavault/datavault/page/datavault_search/datavault_search.js:37
+#: datavault/datavault/sidebar/datavault/datavault.json:48
+msgid "Datavault Search"
+msgstr "بحث Datavault"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:80
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:26
+msgid "Datavault Tools"
+msgstr "أدوات Datavault"
+
+#: datavault/public/js/datavault_console.bundle.js:10
+msgid "Datavault console mount element is unavailable"
+msgstr "عنصر تركيب وحدة تحكم Datavault غير متاح"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.js:295
+msgid "Datavault form metadata could not be loaded."
+msgstr "تعذر تحميل بيانات نموذج Datavault الوصفية."
+
+#: datavault/import_provider.py:102
+msgid "Datavault row is invalid: {0}"
+msgstr "صف Datavault غير صالح: {0}"
+
+#: datavault/public/js/datavault_search.bundle.js:13
+msgid "Datavault search mount element is unavailable"
+msgstr "عنصر تركيب بحث Datavault غير متاح"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+msgid "Datavault status"
+msgstr "حالة Datavault"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:101
+msgid "Datavault status could not be loaded. Check your permissions and try again."
+msgstr "تعذر تحميل حالة Datavault. تحقق من أذوناتك ثم حاول مرة أخرى."
+
+#: datavault/import_provider.py:168
+#: datavault/import_provider.py:179
+msgid "Datavault: {0}"
+msgstr "Datavault: {0}"
+
+#: datavault/datavault/doctype/domain_datavault/domain_datavault.json:32
+msgid "Domain Datavault"
+msgstr "نطاق Datavault"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:52
+#: datavault/datavault/doctype/domain_datavault/domain_datavault.json:20
+msgid "Domain Name"
+msgstr "اسم النطاق"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:174
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:94
+msgid "Domain Values"
+msgstr "قيم النطاق"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:624
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:46
+msgid "Draft"
+msgstr "مسودة"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:170
+msgid "Draft Entries"
+msgstr "السجلات المسودة"
+
+#: datavault/import_utils.py:299
+msgid "Duplicate column for {0}"
+msgstr "يوجد عمود مكرر لـ {0}"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "EMAIL_PASSWORD"
+msgstr "البريد الإلكتروني + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "EMAIL_PASSWORD_IP"
+msgstr "البريد الإلكتروني + كلمة المرور + عنوان IP"
+
+#: datavault/import_utils.py:278
+msgid "Each import row must be an object"
+msgstr "يجب أن يكون كل صف مستورد كائنًا"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:58
+#: datavault/datavault/doctype/email_datavault/email_datavault.json:21
+msgid "Email Address"
+msgstr "عنوان البريد الإلكتروني"
+
+#: datavault/datavault/doctype/email_datavault/email_datavault.json:33
+msgid "Email Datavault"
+msgstr "بريد Datavault الإلكتروني"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:190
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:104
+msgid "Email Values"
+msgstr "قيم البريد الإلكتروني"
+
+#: datavault/search/filters.py:206
+msgid "Empty filters do not take a value"
+msgstr "لا تأخذ عوامل التصفية الفارغة قيمة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:25
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:73
+msgid "Ends with"
+msgstr "ينتهي بـ"
+
+#: datavault/search_query.py:120
+#: datavault/search_query.py:125
+msgid "Enter a search expression"
+msgstr "أدخل تعبير بحث"
+
+#: datavault/datavault_config.py:154
+msgid "Enter a valid IPv4 or IPv6 address"
+msgstr "أدخل عنوان IPv4 أو IPv6 صالحًا"
+
+#: datavault/search/filters.py:182
+msgid "Enter a valid date filter"
+msgstr "أدخل عامل تصفية تاريخ صالحًا"
+
+#: datavault/public/js/datavault_search/filter_model.js:80
+msgid "Enter a value for every filter condition."
+msgstr "أدخل قيمة لكل شرط تصفية."
+
+#: datavault/public/js/datavault_search/filter_model.js:65
+msgid "Enter at least one value for every multi-value filter."
+msgstr "أدخل قيمة واحدة على الأقل لكل تصفية متعددة القيم."
+
+#: datavault/public/js/datavault_search/filter_model.js:75
+msgid "Enter both dates for every date-range filter."
+msgstr "أدخل التاريخين لكل تصفية بنطاق زمني."
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:271
+msgid "Enter one value per line. Password values are matched as original plaintext."
+msgstr "أدخل قيمة واحدة في كل سطر. تتم مطابقة كلمات المرور كنصها الصريح الأصلي."
+
+#: datavault/datavault/dashboard_chart/entries_by_naming_series/entries_by_naming_series.json:2
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:9
+msgid "Entries by Naming Series"
+msgstr "السجلات حسب سلسلة التسمية"
+
+#: datavault/datavault/dashboard_chart/entries_by_type/entries_by_type.json:2
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:5
+msgid "Entries by Type"
+msgstr "السجلات حسب النوع"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:243
+msgid "Entries in view"
+msgstr "السجلات المعروضة"
+
+#: datavault/api/bulk.py:52
+msgid "Entries must be a JSON list"
+msgstr "يجب أن تكون السجلات قائمة JSON"
+
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:16
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:291
+msgid "Entry ID"
+msgstr "معرّف السجل"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:35
+msgid "Entry ID and row validation"
+msgstr "معرّف السجل والتحقق من الصفوف"
+
+#: datavault/import_provider.py:199
+msgid "Entry ID is only valid for update and upsert imports"
+msgstr "يُستخدم معرّف السجل فقط عند استيراد التحديث أو الإدراج والتحديث"
+
+#: datavault/import_provider.py:204
+msgid "Entry ID is required for update and upsert imports"
+msgstr "معرّف السجل مطلوب لاستيراد التحديث أو الإدراج والتحديث"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:36
+msgid "Entry ID is required only for Update Existing Records and Insert or Update Records. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
+msgstr "يلزم معرّف السجل فقط عند اختيار «تحديث السجلات الحالية» أو «إدراج السجلات أو تحديثها». يجب تعيين الأعمدة المعبأة غير المعينة أو غير المدعومة، أو استبعادها صراحةً، قبل الاستيراد."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+msgid "Entry type distribution"
+msgstr "توزيع أنواع السجلات"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:71
+msgid "Equals"
+msgstr "يساوي"
+
+#: datavault/api/bulk.py:56
+msgid "Every bulk entry must be an object"
+msgstr "يجب أن يكون كل سجل في الدفعة كائنًا"
+
+#: datavault/search/filters.py:199
+msgid "Every filter condition must be an object"
+msgstr "يجب أن يكون كل شرط تصفية كائنًا"
+
+#: datavault/search/filters.py:250
+msgid "Every filter group must be an object"
+msgstr "يجب أن تكون كل مجموعة تصفية كائنًا"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:23
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:531
+msgid "Exact"
+msgstr "مطابق تمامًا"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:346
+msgid "Excel import"
+msgstr "استيراد Excel"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:630
+msgid "Exclude expression (optional)"
+msgstr "تعبير الاستبعاد (اختياري)"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:648
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:731
+msgid "Export"
+msgstr "تصدير"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:111
+msgid "Export / Print"
+msgstr "تصدير / طباعة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:233
+msgid "Export CSV"
+msgstr "تصدير CSV"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:464
+msgid "Export downloaded"
+msgstr "تم تنزيل التصدير"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:458
+msgid "Export failed."
+msgstr "فشل التصدير."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:471
+msgid "Export failed. Check your filters and permissions, then try again."
+msgstr "فشل التصدير. تحقق من عوامل التصفية والأذونات ثم حاول مرة أخرى."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:209
+msgid "Export failed. Check your read permission and try again."
+msgstr "فشل التصدير. تحقق من إذن القراءة ثم حاول مرة أخرى."
+
+#: datavault/api/exports.py:212
+msgid "Export format must be CSV, XLSX, or JSON"
+msgstr "يجب أن يكون تنسيق التصدير CSV أو XLSX أو JSON"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:702
+msgid "Export search results"
+msgstr "تصدير نتائج البحث"
+
+#: datavault/api/exports.py:205
+msgid "Export size must be between 1 and 10000"
+msgstr "يجب أن يكون حجم التصدير بين 1 و10000"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:347
+msgid "Export, print & record actions"
+msgstr "إجراءات التصدير والطباعة والسجلات"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:233
+msgid "Exporting…"
+msgstr "جارٍ التصدير…"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:726
+msgid "Exports contain original plaintext values when you have read permission. Authentication and DocType permissions still apply."
+msgstr "تتضمن الصادرات القيم الأصلية بنصها الصريح عند توفر إذن القراءة. تظل متطلبات المصادقة وأذونات نوع المستند سارية."
+
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:21
+msgid "Field"
+msgstr "الحقل"
+
+#: datavault/search/filters.py:264
+msgid "Filter conditions and groups must be lists"
+msgstr "يجب أن تكون شروط ومجموعات التصفية قوائم"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Filter field"
+msgstr "حقل التصفية"
+
+#: datavault/search/filters.py:256
+msgid "Filter group negation must be true or false"
+msgstr "يجب أن تكون قيمة نفي مجموعة التصفية true أو false"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:150
+msgid "Filter groups"
+msgstr "مجموعات التصفية"
+
+#: datavault/search/filters.py:253
+msgid "Filter groups must use all or any"
+msgstr "يجب أن تستخدم مجموعات التصفية all أو any"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Filter operator"
+msgstr "عامل التصفية"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Filter value"
+msgstr "قيمة التصفية"
+
+#: datavault/search/filters.py:151
+msgid "Filter values cannot be empty"
+msgstr "لا يمكن أن تكون قيم التصفية فارغة"
+
+#: datavault/search/filters.py:144
+msgid "Filter values must be scalar"
+msgstr "يجب أن تكون قيم التصفية مفردة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:345
+msgid "Filters, values & export dialog"
+msgstr "عوامل التصفية والقيم ونافذة التصدير"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:714
+msgid "Format"
+msgstr "التنسيق"
+
+#: datavault/import_utils.py:328
+msgid "Generic ID and Entry ID must match"
+msgstr "يجب أن يتطابق المعرّف العام مع معرّف السجل"
+
+#: datavault/import_utils.py:326
+msgid "Generic ID is not supported; use Entry ID"
+msgstr "المعرّف العام غير مدعوم؛ استخدم معرّف السجل"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:515
+msgid "Global search"
+msgstr "بحث شامل"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:326
+msgid "Graph summarizes the loaded result page; native Workspace charts show site-wide counts."
+msgstr "يلخص الرسم البياني صفحة النتائج المحمّلة؛ أما مخططات Workspace الأصلية فتعرض الأعداد على مستوى الموقع."
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:310
+msgid "Group"
+msgstr "مجموعة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Group matching logic"
+msgstr "منطق مطابقة المجموعة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:65
+msgid "ID"
+msgstr "المعرّف"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+msgid "ID, type, value, or query expression"
+msgstr "المعرّف أو النوع أو القيمة أو تعبير البحث"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:304
+msgid "IDs and metadata only in this view"
+msgstr "تُعرض المعرّفات والبيانات الوصفية فقط في هذا العرض"
+
+#: datavault/datavault/doctype/ip_datavault/ip_datavault.json:33
+msgid "IP Datavault"
+msgstr "عناوين IP في Datavault"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:254
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:144
+msgid "IP Values"
+msgstr "قيم IP"
+
+#: datavault/api/bulk.py:38
+msgid "Idempotency keys must be scalar values"
+msgstr "يجب أن تكون مفاتيح منع التكرار قيمًا مفردة"
+
+#: datavault/api/bulk.py:41
+msgid "Idempotency keys must contain between 1 and 200 characters"
+msgstr "يجب أن يتراوح طول مفتاح منع التكرار بين 1 و200 محرف"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry_list.js:11
+#: datavault/datavault/sidebar/datavault/datavault.json:95
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:224
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:231
+msgid "Import Excel"
+msgstr "استيراد Excel"
+
+#: datavault/import_utils.py:334
+msgid "Inferred Datavault type: {0}"
+msgstr "نوع Datavault المستنتج: {0}"
+
+#: datavault/import_provider.py:239
+msgid "Invalid Datavault import type"
+msgstr "نوع استيراد Datavault غير صالح"
+
+#: datavault/api/resolution.py:38
+msgid "Invalid Datavault value resolution"
+msgstr "تعذر حل قيمة Datavault؛ الطلب غير صالح"
+
+#: datavault/api/resolution.py:76
+msgid "Invalid Datavault value resolution grant"
+msgstr "منحة حل قيمة Datavault غير صالحة"
+
+#: datavault/api/resolution.py:71
+msgid "Invalid Datavault value resolution grants"
+msgstr "منح حل قيم Datavault غير صالحة"
+
+#: datavault/search/engine.py:127
+msgid "Invalid advanced filters"
+msgstr "عوامل التصفية المتقدمة غير صالحة"
+
+#: datavault/api/bulk.py:64
+#: datavault/api/bulk.py:66
+msgid "Invalid bulk batch size"
+msgstr "حجم دفعة المعالجة المجمعة غير صالح"
+
+#: datavault/search/engine.py:154
+#: datavault/search/engine.py:394
+msgid "Invalid combination type filter"
+msgstr "عامل تصفية نوع التركيبة غير صالح"
+
+#: datavault/search/engine.py:92
+msgid "Invalid date filter"
+msgstr "عامل تصفية التاريخ غير صالح"
+
+#: datavault/api/exports.py:84
+#: datavault/api/search.py:356
+msgid "Invalid entry selection"
+msgstr "تحديد السجلات غير صالح"
+
+#: datavault/api/exports.py:203
+msgid "Invalid export size"
+msgstr "حجم التصدير غير صالح"
+
+#: datavault/search/engine.py:68
+msgid "Invalid list parameter"
+msgstr "معامل القائمة غير صالح"
+
+#: datavault/search/filters.py:164
+msgid "Invalid multi-value filter"
+msgstr "عامل التصفية متعدد القيم غير صالح"
+
+#: datavault/search/engine.py:404
+msgid "Invalid naming series filter"
+msgstr "عامل تصفية سلسلة التسمية غير صالح"
+
+#: datavault/search/engine.py:420
+#: datavault/search/engine.py:422
+msgid "Invalid record status"
+msgstr "حالة السجل غير صالحة"
+
+#: datavault/search/filters.py:216
+#: datavault/search/filters.py:218
+#: datavault/search/filters.py:236
+#: datavault/search/filters.py:238
+msgid "Invalid record status filter"
+msgstr "عامل تصفية حالة السجل غير صالح"
+
+#: datavault/search/engine.py:116
+#: datavault/search/engine.py:173
+msgid "Invalid search mode"
+msgstr "وضع البحث غير صالح"
+
+#: datavault/search/engine.py:146
+msgid "Invalid search scope"
+msgstr "نطاق البحث غير صالح"
+
+#: datavault/api/security.py:110
+msgid "Invalid sort direction"
+msgstr "اتجاه الفرز غير صالح"
+
+#: datavault/api/security.py:107
+msgid "Invalid sort field"
+msgstr "حقل الفرز غير صالح"
+
+#: datavault/api/search.py:75
+#: datavault/api/security.py:103
+msgid "Invalid sort specification"
+msgstr "مواصفات الفرز غير صالحة"
+
+#: datavault/search/filters.py:304
+msgid "Invalid structured filter"
+msgstr "عامل التصفية المنظم غير صالح"
+
+#: datavault/search/filters.py:300
+msgid "Invalid structured filter JSON"
+msgstr "JSON عامل التصفية المنظم غير صالح"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:78
+msgid "Is empty"
+msgstr "فارغ"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:79
+msgid "Is not empty"
+msgstr "غير فارغ"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:74
+msgid "Is one of"
+msgstr "أحد هذه القيم"
+
+#: datavault/benchmark.py:161
+msgid "Iterations must be between 1 and 101"
+msgstr "يجب أن يتراوح عدد التكرارات بين 1 و101"
+
+#: datavault/benchmark.py:163
+msgid "Large synthetic generation requires explicit allow_large_generation"
+msgstr "يتطلب إنشاء بيانات اصطناعية كبيرة تفعيل allow_large_generation صراحةً"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:291
+msgid "Last modified"
+msgstr "آخر تعديل"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:287
+msgid "Loading Datavault…"
+msgstr "جارٍ تحميل Datavault…"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:662
+msgid "Loading search metadata…"
+msgstr "جارٍ تحميل بيانات البحث الوصفية…"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:279
+msgid "Match"
+msgstr "مطابقة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:160
+msgid "Match all"
+msgstr "مطابقة الكل"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:161
+msgid "Match any"
+msgstr "مطابقة أيٍّ منها"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:718
+msgid "Maximum rows"
+msgstr "الحد الأقصى للصفوف"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:432
+msgid "Maximum rows must be between 1 and 10000."
+msgstr "يجب أن يتراوح الحد الأقصى للصفوف بين 1 و10000."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:528
+msgid "Mode"
+msgstr "الوضع"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:80
+msgid "Modified"
+msgstr "تاريخ التعديل"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:619
+msgid "Modified from"
+msgstr "عُدّل من"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:620
+msgid "Modified to"
+msgstr "عُدّل حتى"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:534
+msgid "Multi-term"
+msgstr "متعدد المصطلحات"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Multi-value filter"
+msgstr "تصفية متعددة القيم"
+
+#: datavault/public/js/datavault_search/filter_model.js:69
+msgid "Multi-value filters cannot contain empty values."
+msgstr "لا يمكن أن تحتوي التصفية متعددة القيم على قيم فارغة."
+
+#: datavault/search/filters.py:170
+msgid "Multi-value filters need between 1 and 200 values"
+msgstr "يجب أن تحتوي التصفية متعددة القيم على قيمة واحدة إلى 200 قيمة"
+
+#: datavault/api/values.py:71
+msgid "Multiple matching specialized records exist; contact an administrator"
+msgstr "توجد عدة سجلات متخصصة متطابقة؛ اتصل بمسؤول النظام"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:26
+msgid "Multiple terms"
+msgstr "عدة مصطلحات"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:165
+msgid "NOT"
+msgstr "NOT"
+
+#: datavault/search_query.py:179
+msgid "NOT must be followed by a search term"
+msgstr "يجب أن يتبع NOT مصطلح بحث"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "NOT username:administrator"
+msgstr "NOT username:administrator"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:31
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:18
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:67
+msgid "Naming Series"
+msgstr "سلسلة التسمية"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:611
+msgid "Naming series"
+msgstr "سلسلة التسمية"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:347
+msgid "Native list"
+msgstr "القائمة الأصلية"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:339
+msgid "Navigation and API responses never grant access. Specialized values are checked again on search, export, and print."
+msgstr "لا تمنح عناصر التنقل ولا استجابات API أي صلاحية وصول. ويُعاد التحقق من القيم المتخصصة عند البحث والتصدير والطباعة."
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:150
+msgid "Nested group"
+msgstr "مجموعة متداخلة"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:194
+msgid "New Entry"
+msgstr "سجل جديد"
+
+#: datavault/datavault/page/datavault_console/datavault_console.js:19
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:230
+msgid "New entry"
+msgstr "سجل جديد"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:695
+msgid "Next"
+msgstr "التالي"
+
+#: datavault/datavault/dashboard_chart/entries_by_naming_series/entries_by_naming_series.json:7
+#: datavault/datavault/dashboard_chart/entries_by_type/entries_by_type.json:7
+msgid "No Datavault entries are available for this view."
+msgstr "لا توجد سجلات Datavault متاحة لهذا العرض."
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:289
+msgid "No conditions in this group yet."
+msgstr "لا توجد شروط في هذه المجموعة بعد."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:288
+msgid "No entries match this view."
+msgstr "لا توجد سجلات تطابق هذا العرض."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:663
+msgid "No matching records."
+msgstr "لا توجد سجلات مطابقة."
+
+#: datavault/api/values.py:207
+msgid "No matching specialized record exists"
+msgstr "لا يوجد سجل متخصص مطابق"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:585
+msgid "No permission"
+msgstr "لا يوجد إذن"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:663
+msgid "No rows on this page."
+msgstr "لا توجد صفوف في هذه الصفحة."
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:286
+msgid "No value is needed for this operator."
+msgstr "لا تحتاج هذه العملية إلى قيمة."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:546
+msgid "None"
+msgstr "لا شيء"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:343
+msgid "OPERATIONS"
+msgstr "العمليات"
+
+#: datavault/search_query.py:154
+msgid "OR must be followed by a search term"
+msgstr "يجب أن يتبع OR مصطلح بحث"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:260
+msgid "Omitted when read is unavailable"
+msgstr "يُحذف عند عدم توفر إذن القراءة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:76
+msgid "On or after"
+msgstr "في هذا التاريخ أو بعده"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:77
+msgid "On or before"
+msgstr "في هذا التاريخ أو قبله"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "One value per line"
+msgstr "قيمة واحدة في كل سطر"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:682
+msgid "Open"
+msgstr "فتح"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:210
+msgid "Open Console"
+msgstr "فتح وحدة التحكم"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:303
+msgid "Open all entries →"
+msgstr "فتح كل السجلات ←"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+msgid "Open entry"
+msgstr "فتح السجل"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "Open specialized record"
+msgstr "فتح السجل المتخصص"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.js:111
+msgid "Optional for this combination type"
+msgstr "اختياري لهذا النوع من التركيبات"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "PHONE_PASSWORD"
+msgstr "الهاتف + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "PHONE_PASSWORD_IP"
+msgstr "الهاتف + كلمة المرور + عنوان IP"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:694
+msgid "Page"
+msgstr "الصفحة"
+
+#: datavault/api/security.py:82
+msgid "Page and page size must be integers"
+msgstr "يجب أن يكون رقم الصفحة وحجمها عددين صحيحين"
+
+#: datavault/api/security.py:84
+msgid "Page must be at least 1"
+msgstr "يجب ألا يقل رقم الصفحة عن 1"
+
+#: datavault/api/security.py:86
+msgid "Page size must be between 1 and 200"
+msgstr "يجب أن يتراوح حجم الصفحة بين 1 و200"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:530
+msgid "Partial"
+msgstr "جزئي"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:70
+#: datavault/datavault/doctype/password_datavault/password_datavault.json:23
+msgid "Password"
+msgstr "كلمة المرور"
+
+#: datavault/datavault/doctype/password_datavault/password_datavault.json:35
+msgid "Password Datavault"
+msgstr "كلمات المرور في Datavault"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:238
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:134
+msgid "Password Values"
+msgstr "قيم كلمات المرور"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:253
+msgid "Password storage"
+msgstr "تخزين كلمات المرور"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:332
+msgid "Permission & status"
+msgstr "الأذونات والحالة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:245
+msgid "Permission-aware search total"
+msgstr "إجمالي البحث مع مراعاة الأذونات"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:43
+msgid "Permissions and plaintext"
+msgstr "الأذونات والنص الصريح"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:92
+#: datavault/datavault/doctype/phone_datavault/phone_datavault.json:21
+msgid "Phone"
+msgstr "الهاتف"
+
+#: datavault/datavault/doctype/phone_datavault/phone_datavault.json:33
+msgid "Phone Datavault"
+msgstr "هواتف Datavault"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:222
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:124
+msgid "Phone Values"
+msgstr "قيم الهاتف"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:254
+msgid "Plain text"
+msgstr "نص صريح"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:44
+msgid "Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. A specialized value is omitted when its own DocType read permission is unavailable."
+msgstr "تُصدّر القيم بنصها الصريح، بما فيها المسافات في كلمات المرور، وتُطبع عند توفر إذن القراءة المعتاد لسجل Datavault. تُحذف القيمة المتخصصة عند غياب إذن القراءة الخاص بنوع مستندها."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:532
+msgid "Prefix"
+msgstr "بادئة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:731
+msgid "Preparing…"
+msgstr "جارٍ الإعداد…"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:346
+msgid "Preview, map & validate rows"
+msgstr "معاينة الصفوف وتعيينها والتحقق منها"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:693
+msgid "Previous"
+msgstr "السابق"
+
+#: datavault/api/bulk.py:54
+msgid "Provide between 1 and 1000 entries"
+msgstr "أدخل من سجل واحد إلى 1000 سجل"
+
+#: datavault/api/entries.py:213
+msgid "Provide either a raw value or an explicit link_name"
+msgstr "أدخل قيمة خامًا أو link_name صريحًا، وليس كليهما"
+
+#: datavault/api/search.py:216
+msgid "Provide exactly the values required by this combination type"
+msgstr "أدخل القيم المطلوبة لهذا النوع من التركيبات فقط"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:40
+msgid "Public raw APIs and Entry model saves use authoritative raw values. Explicit Links select existing records. Spreadsheet imports accept renamed non-password record names; password names remain opaque and are never implicit selections."
+msgstr "تستخدم واجهات API الخام العامة وحفظ نموذج السجل القيم المعتمدة. تحدد الروابط الصريحة السجلات الموجودة. يقبل استيراد الجداول أسماء السجلات غير المتعلقة بكلمات المرور بعد تغييرها؛ أما أسماء كلمات المرور فتبقى مبهمة ولا تُستخدم مطلقًا للاختيار الضمني."
+
+#: datavault/api/search.py:290
+msgid "Query plan inspection requires System Manager"
+msgstr "يتطلب فحص خطة الاستعلام دور مدير النظام"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:599
+msgid "Quick filters"
+msgstr "عوامل تصفية سريعة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Range end"
+msgstr "نهاية النطاق"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Range start"
+msgstr "بداية النطاق"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:39
+msgid "Raw values and Links"
+msgstr "القيم الخام والروابط"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:336
+msgid "Readable"
+msgstr "قابل للقراءة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:248
+msgid "Readable value types"
+msgstr "أنواع القيم القابلة للقراءة"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:127
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:179
+msgid "Recent Entries"
+msgstr "السجلات الأخيرة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:65
+msgid "Recent entries"
+msgstr "السجلات الأخيرة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:622
+msgid "Record status"
+msgstr "حالة السجل"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Record status value"
+msgstr "قيمة حالة السجل"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "Refresh"
+msgstr "تحديث"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Remove condition"
+msgstr "إزالة الشرط"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "Remove group"
+msgstr "إزالة المجموعة"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.js:109
+msgid "Required for the selected combination type"
+msgstr "مطلوب لنوع التركيبة المحدد"
+
+#: datavault/api/entries.py:135
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py:160
+msgid "Required values are missing: {0}"
+msgstr "القيم المطلوبة مفقودة: {0}"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:285
+msgid "Reset"
+msgstr "إعادة ضبط"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:635
+msgid "Reset filters"
+msgstr "إعادة ضبط عوامل التصفية"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:336
+msgid "Restricted"
+msgstr "مقيّد"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:258
+msgid "Restricted value types"
+msgstr "أنواع القيم المقيّدة"
+
+#: datavault/import_utils.py:345
+msgid "Review the highlighted fields before importing this row"
+msgstr "راجع الحقول المميزة قبل استيراد هذا الصف"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:696
+msgid "Rows"
+msgstr "صفوف"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:707
+msgid "Rows to export"
+msgstr "الصفوف المراد تصديرها"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:325
+msgid "Run a search to populate the type graph."
+msgstr "أجرِ بحثًا لعرض الرسم البياني للأنواع."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:284
+msgid "Run search"
+msgstr "تنفيذ البحث"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:268
+msgid "SEARCH & ACTIVITY"
+msgstr "البحث والنشاط"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:539
+msgid "Scope"
+msgstr "النطاق"
+
+#: datavault/datavault/page/datavault_search/datavault_search.js:20
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:275
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:550
+msgid "Search"
+msgstr "بحث"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:317
+msgid "Search & Specifications"
+msgstr "البحث والمواصفات"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:123
+msgid "Search failed. Check the query and your permissions, then try again."
+msgstr "فشل البحث. تحقق من الاستعلام وأذوناتك ثم حاول مرة أخرى."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:215
+msgid "Search failed. Check your filters and permissions, then try again."
+msgstr "فشل البحث. تحقق من عوامل التصفية والأذونات ثم حاول مرة أخرى."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:157
+msgid "Search metadata could not be loaded. Check your permissions."
+msgstr "تعذر تحميل بيانات البحث الوصفية. تحقق من أذوناتك."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:65
+msgid "Search results"
+msgstr "نتائج البحث"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "Search scopes"
+msgstr "نطاقات البحث"
+
+#: datavault/search_query.py:205
+msgid "Search terms cannot be empty"
+msgstr "لا يمكن أن تكون مصطلحات البحث فارغة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:227
+msgid "Search, transfer, and inspect permission-aware Datavault activity without leaving Desk."
+msgstr "ابحث عن نشاط Datavault وانقله وافحصه مع مراعاة الأذونات، دون مغادرة Desk."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:660
+msgid "Searching…"
+msgstr "جارٍ البحث…"
+
+#: datavault/public/js/datavault_search/filter_model.js:60
+msgid "Select a field for every filter condition."
+msgstr "حدد حقلًا لكل شرط تصفية."
+
+#: datavault/search/filters.py:123
+msgid "Select a field for the filter"
+msgstr "حدد حقلًا لعامل التصفية"
+
+#: datavault/api/entries.py:338
+#: datavault/api/entries.py:77
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py:77
+#: datavault/datavault_config.py:115
+#: datavault/import_utils.py:317
+msgid "Select a valid Datavault combination type"
+msgstr "حدد نوع تركيبة Datavault صالحًا"
+
+#: datavault/api/search.py:206
+msgid "Select a valid combination type"
+msgstr "حدد نوع تركيبة صالحًا"
+
+#: datavault/api/exports.py:65
+msgid "Select a valid export column list"
+msgstr "حدد قائمة أعمدة تصدير صالحة"
+
+#: datavault/search/filters.py:135
+msgid "Select a valid filter operator"
+msgstr "حدد عامل تصفية صالحًا"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "Select all results on this page"
+msgstr "تحديد كل نتائج هذه الصفحة"
+
+#: datavault/public/js/datavault_search/filter_model.js:61
+msgid "Select an operator for every filter condition."
+msgstr "حدد عاملًا لكل شرط تصفية."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:424
+msgid "Select at least one export column."
+msgstr "حدد عمود تصدير واحدًا على الأقل."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:428
+msgid "Select at least one result row."
+msgstr "حدد صف نتائج واحدًا على الأقل."
+
+#: datavault/api/exports.py:82
+msgid "Select between 1 and 10000 entries"
+msgstr "حدد من سجل واحد إلى 10000 سجل"
+
+#: datavault/api/search.py:358
+msgid "Select between 1 and 200 entries"
+msgstr "حدد من سجل واحد إلى 200 سجل"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:189
+msgid "Select field"
+msgstr "تحديد الحقل"
+
+#: datavault/native_export.py:204
+msgid "Select fields to export"
+msgstr "حدد الحقول المراد تصديرها"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py:32
+msgid "Select or create a valid {0} record"
+msgstr "حدد سجلًا صالحًا من نوع {0} أو أنشئه"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "Select result"
+msgstr "تحديد النتيجة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:256
+msgid "Select status"
+msgstr "حدد الحالة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:242
+msgid "Select type"
+msgstr "حدد النوع"
+
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:32
+msgid "Some linked values are not available with your permissions."
+msgstr "بعض القيم المرتبطة غير متاحة وفق أذوناتك."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:250
+msgid "Specialized DocTypes available"
+msgstr "أنواع المستندات المتخصصة المتاحة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:31
+msgid "Spreadsheet columns"
+msgstr "أعمدة جدول البيانات"
+
+#: datavault/native_report_export.py:345
+msgid "Sr"
+msgstr "الرقم التسلسلي"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:24
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:72
+msgid "Starts with"
+msgstr "يبدأ بـ"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:286
+msgid "Status & Permissions"
+msgstr "الحالة والأذونات"
+
+#: datavault/datavault/doctype/password_datavault/password_datavault.json:6
+msgid "Storing credentials as unencrypted plain text in the database"
+msgstr "تخزين بيانات الاعتماد في قاعدة البيانات كنص صريح غير مشفر"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:624
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:47
+msgid "Submitted"
+msgstr "مُرسل"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:533
+msgid "Suffix"
+msgstr "لاحقة"
+
+#: datavault/benchmark.py:168
+msgid "Synthetic generation requires an empty Datavault Entry table"
+msgstr "يتطلب إنشاء البيانات الاصطناعية أن يكون جدول سجلات Datavault فارغًا"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:116
+#: datavault/datavault/doctype/domain_datavault/domain_datavault.json:43
+#: datavault/datavault/doctype/email_datavault/email_datavault.json:44
+#: datavault/datavault/doctype/ip_datavault/ip_datavault.json:44
+#: datavault/datavault/doctype/password_datavault/password_datavault.json:46
+#: datavault/datavault/doctype/phone_datavault/phone_datavault.json:44
+#: datavault/datavault/doctype/unknown_datavault/unknown_datavault.json:44
+#: datavault/datavault/doctype/url_datavault/url_datavault.json:43
+#: datavault/datavault/doctype/username_datavault/username_datavault.json:44
+msgid "System Manager"
+msgstr "مدير النظام"
+
+#: datavault/datavault/page/datavault_console/datavault_console.js:24
+msgid "The Datavault console could not be loaded. Run bench build and try again."
+msgstr "تعذر تحميل وحدة تحكم Datavault. شغّل bench build ثم حاول مرة أخرى."
+
+#: datavault/datavault/page/datavault_search/datavault_search.js:26
+msgid "The Datavault search interface could not be loaded. Run bench build and try again."
+msgstr "تعذر تحميل واجهة بحث Datavault. شغّل bench build ثم حاول مرة أخرى."
+
+#: datavault/api/search.py:64
+msgid "The advanced filters contain unsupported fields"
+msgstr "تتضمن عوامل التصفية المتقدمة حقولًا غير مدعومة"
+
+#: datavault/api/search.py:212
+msgid "The combination contains an unsupported field"
+msgstr "تتضمن التركيبة حقلًا غير مدعوم"
+
+#: datavault/api/entries.py:64
+msgid "The entry contains unsupported fields"
+msgstr "يتضمن السجل حقولًا غير مدعومة"
+
+#: datavault/api/exports.py:69
+msgid "The export contains an unsupported column"
+msgstr "يتضمن التصدير عمودًا غير مدعوم"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:466
+msgid "The export could not be downloaded."
+msgstr "تعذر تنزيل ملف التصدير."
+
+#: datavault/native_report_export.py:326
+msgid "The export fields could not be validated"
+msgstr "تعذر التحقق من حقول التصدير"
+
+#: datavault/search/filters.py:211
+#: datavault/search/filters.py:242
+msgid "The filter contains an invalid combination type"
+msgstr "يتضمن عامل التصفية نوع تركيبة غير صالح"
+
+#: datavault/search/engine.py:363
+#: datavault/search/filters.py:130
+msgid "The filter contains an unsupported field"
+msgstr "يتضمن عامل التصفية حقلًا غير مدعوم"
+
+#: datavault/search/filters.py:138
+msgid "The filter contains an unsupported operator"
+msgstr "يتضمن عامل التصفية عملية غير مدعومة"
+
+#: datavault/search/filters.py:267
+msgid "The filter contains too many conditions"
+msgstr "يتضمن عامل التصفية شروطًا أكثر من المسموح"
+
+#: datavault/search/filters.py:248
+msgid "The filter nesting is too deep"
+msgstr "تداخل مجموعات التصفية أعمق من المسموح"
+
+#: datavault/search/filters.py:194
+msgid "The operator is not valid for this field"
+msgstr "عامل التصفية غير صالح لهذا الحقل"
+
+#: datavault/search_query.py:79
+#: datavault/search_query.py:95
+msgid "The search expression contains an incomplete escape"
+msgstr "يحتوي تعبير البحث على تسلسل هروب غير مكتمل"
+
+#: datavault/search_query.py:90
+msgid "The search expression contains an unclosed quote"
+msgstr "يحتوي تعبير البحث على علامة اقتباس غير مغلقة"
+
+#: datavault/search_query.py:215
+msgid "The search expression contains an unknown field operator"
+msgstr "يحتوي تعبير البحث على عامل حقل غير معروف"
+
+#: datavault/search_query.py:127
+#: datavault/search_query.py:202
+msgid "The search expression contains too many terms"
+msgstr "يحتوي تعبير البحث على مصطلحات أكثر من المسموح"
+
+#: datavault/search_query.py:146
+msgid "The search expression could not be parsed"
+msgstr "تعذر تحليل تعبير البحث"
+
+#: datavault/search_query.py:145
+msgid "The search expression has an unmatched closing parenthesis"
+msgstr "يحتوي تعبير البحث على قوس إغلاق غير مطابق"
+
+#: datavault/search_query.py:191
+msgid "The search expression has an unmatched opening parenthesis"
+msgstr "يحتوي تعبير البحث على قوس فتح غير مطابق"
+
+#: datavault/search_query.py:137
+#: datavault/search_query.py:186
+msgid "The search expression is incomplete"
+msgstr "تعبير البحث غير مكتمل"
+
+#: datavault/search_query.py:122
+msgid "The search expression is too long"
+msgstr "تعبير البحث طويل جدًا"
+
+#: datavault/search/engine.py:201
+msgid "The selected scope does not include this field"
+msgstr "لا يتضمن النطاق المحدد هذا الحقل"
+
+#: datavault/api/values.py:192
+msgid "The selected specialized record does not exist"
+msgstr "السجل المتخصص المحدد غير موجود"
+
+#: datavault/search/filters.py:296
+msgid "The structured filter is too large"
+msgstr "حجم عامل التصفية المنظم يتجاوز الحد المسموح"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.js:284
+msgid "The value could not be resolved. Check your permissions and try again."
+msgstr "تعذر حل القيمة. تحقق من أذوناتك ثم حاول مرة أخرى."
+
+#: datavault/api/resolution.py:93
+msgid "The value resolution grant does not match this Entry"
+msgstr "لا تتطابق منحة حل القيمة مع هذا السجل"
+
+#: datavault/api/resolution.py:81
+#: datavault/api/resolution.py:84
+msgid "The value resolution grant expired; please select the value again"
+msgstr "انتهت صلاحية منحة حل القيمة؛ يرجى تحديد القيمة مرة أخرى"
+
+#: datavault/api/entries.py:56
+msgid "The {0} mapping contains unsupported fields"
+msgstr "يتضمن تعيين {0} حقولًا غير مدعومة"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:343
+msgid "Tools & specifications"
+msgstr "الأدوات والمواصفات"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:40
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:17
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:291
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:1
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:66
+msgid "Type"
+msgstr "النوع"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:310
+msgid "Type mix"
+msgstr "توزيع الأنواع"
+
+#: datavault/datavault/doctype/url_datavault/url_datavault.json:32
+msgid "URL Datavault"
+msgstr "روابط URL في Datavault"
+
+#: datavault/datavault/doctype/url_datavault/url_datavault.json:20
+msgid "URL Name"
+msgstr "اسم URL"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:158
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:84
+msgid "URL Values"
+msgstr "قيم URL"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_DOMAIN_EMAIL_PASSWORD"
+msgstr "عنوان URL + النطاق + البريد الإلكتروني + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_DOMAIN_EMAIL_PASSWORD_IP"
+msgstr "عنوان URL + النطاق + البريد الإلكتروني + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_DOMAIN_PHONE_PASSWORD"
+msgstr "عنوان URL + النطاق + الهاتف + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_DOMAIN_PHONE_PASSWORD_IP"
+msgstr "عنوان URL + النطاق + الهاتف + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_DOMAIN_USERNAME_PASSWORD"
+msgstr "عنوان URL + النطاق + اسم المستخدم + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_DOMAIN_USERNAME_PASSWORD_IP"
+msgstr "عنوان URL + النطاق + اسم المستخدم + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_EMAIL_PASSWORD"
+msgstr "عنوان URL + البريد الإلكتروني + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_EMAIL_PASSWORD_IP"
+msgstr "عنوان URL + البريد الإلكتروني + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_PHONE_PASSWORD"
+msgstr "عنوان URL + الهاتف + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_PHONE_PASSWORD_IP"
+msgstr "عنوان URL + الهاتف + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_USERNAME_PASSWORD"
+msgstr "عنوان URL + اسم المستخدم + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "URL_USERNAME_PASSWORD_IP"
+msgstr "عنوان URL + اسم المستخدم + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "USERNAME_PASSWORD"
+msgstr "اسم المستخدم + كلمة المرور"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:41
+msgid "USERNAME_PASSWORD_IP"
+msgstr "اسم المستخدم + كلمة المرور + عنوان IP"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:76
+#: datavault/datavault/doctype/unknown_datavault/unknown_datavault.json:21
+msgid "Unknown"
+msgstr "غير معروف"
+
+#: datavault/import_utils.py:118
+msgid "Unknown CSV file encoding"
+msgstr "ترميز ملف CSV غير معروف"
+
+#: datavault/datavault/doctype/unknown_datavault/unknown_datavault.json:33
+msgid "Unknown Datavault"
+msgstr "قيمة Datavault غير معروفة"
+
+#: datavault/datavault_config.py:103
+#: datavault/datavault_config.py:137
+#: datavault/datavault_config.py:96
+msgid "Unknown Datavault field"
+msgstr "حقل Datavault غير معروف"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:270
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:154
+msgid "Unknown Values"
+msgstr "قيم غير معروفة"
+
+#: datavault/api/values.py:29
+msgid "Unknown specialized Datavault DocType"
+msgstr "نوع مستند Datavault المتخصص غير معروف"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:57
+msgid "Unspecified"
+msgstr "غير محدد"
+
+#: datavault/import_utils.py:296
+msgid "Unsupported column: {0}"
+msgstr "عمود غير مدعوم: {0}"
+
+#: datavault/native_report_export.py:383
+msgid "Unsupported export format"
+msgstr "تنسيق التصدير غير مدعوم"
+
+#: datavault/import_provider.py:159
+msgid "Untitled column"
+msgstr "عمود بلا عنوان"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:46
+msgid "Url Name"
+msgstr "اسم الرابط"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:32
+msgid "Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown are recognized. Type is optional and can be inferred from the populated combination."
+msgstr "الأعمدة المعروفة هي اسم الرابط واسم النطاق والبريد الإلكتروني واسم المستخدم والهاتف وكلمة المرور وIPv4 أو IPv6 والقيمة غير المعروفة. النوع اختياري ويمكن استنتاجه من التركيبة المعبأة."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:640
+msgid "Use field operators such as email:, username:, domain:, url:, phone:, ip:, and password:. Boolean mode supports AND, OR, NOT and parentheses. Ctrl+K focuses search; Ctrl+Enter runs search."
+msgstr "استخدم عوامل الحقول مثل email: وusername: وdomain: وurl: وphone: وip: وpassword:. يدعم الوضع المنطقي AND وOR وNOT والأقواس. ينقل Ctrl+K التركيز إلى البحث، وينفذ Ctrl+Enter البحث."
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.json:64
+#: datavault/datavault/doctype/username_datavault/username_datavault.json:21
+msgid "Username"
+msgstr "اسم المستخدم"
+
+#: datavault/datavault/doctype/username_datavault/username_datavault.json:33
+msgid "Username Datavault"
+msgstr "أسماء المستخدمين في Datavault"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:206
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:114
+msgid "Username Values"
+msgstr "قيم اسم المستخدم"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:310
+msgid "VISUAL OVERVIEW"
+msgstr "نظرة عامة مرئية"
+
+#: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html:21
+msgid "Value"
+msgstr "القيمة"
+
+#: datavault/datavault/sidebar/datavault/datavault.json:143
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:76
+msgid "Value Records"
+msgstr "سجلات القيم"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:354
+msgid "Values copied"
+msgstr "تم نسخ القيم"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json:54
+msgid "Vue Console"
+msgstr "وحدة تحكم Vue"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:345
+msgid "Vue search"
+msgstr "بحث Vue"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:255
+msgid "Whitespace preserved on export"
+msgstr "تُحفظ المسافات البيضاء عند التصدير"
+
+#: datavault/api/exports.py:171
+msgid "XLSX export requires openpyxl"
+msgstr "يتطلب تصدير XLSX مكتبة openpyxl"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+msgid "YYYY-MM-DD"
+msgstr "YYYY-MM-DD"
+
+#: datavault/native_report_export.py:311
+#: datavault/native_report_export.py:315
+msgid "You are not allowed to export {} doctype"
+msgstr "غير مسموح لك بتصدير نوع المستند {}"
+
+#: datavault/api/entries.py:287
+msgid "You do not have access to this entry"
+msgstr "ليس لديك صلاحية الوصول إلى هذا السجل"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py:37
+msgid "You do not have access to this {0} record"
+msgstr "ليس لديك صلاحية الوصول إلى سجل {0}"
+
+#: datavault/search/engine.py:197
+#: datavault/search/engine.py:273
+msgid "You do not have permission to filter this field"
+msgstr "ليس لديك إذن لتصفية هذا الحقل"
+
+#: datavault/api/values.py:57
+#: datavault/api/values.py:81
+msgid "You do not have permission to read this value field"
+msgstr "ليس لديك إذن لقراءة حقل القيمة هذا"
+
+#: datavault/search/engine.py:203
+msgid "You do not have permission to search this field"
+msgstr "ليس لديك إذن للبحث في هذا الحقل"
+
+#: datavault/api/entries.py:183
+msgid "You do not have permission to use the Datavault form"
+msgstr "ليس لديك إذن لاستخدام نموذج Datavault"
+
+#: datavault/api/security.py:32
+msgid "You do not have permission to {0} {1}"
+msgstr "ليس لديك إذن بـ{0} {1}"
+
+#: datavault/native_report_export.py:413
+msgid "Your report is being generated in the background. You will receive an email on {0} with a download link once it is ready."
+msgstr "يجري إنشاء تقريرك في الخلفية. ستتلقى رسالة بريد إلكتروني على {0} تتضمن رابط التنزيل عند اكتماله."
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:226
+msgid "Your vault, at a glance"
+msgstr "خزنتك في لمحة"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:313
+msgid "conditions"
+msgstr "الشروط"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+msgid "email:example@domain.com  username:administrator"
+msgstr "email:example@domain.com  username:administrator"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:311
+msgid "loaded"
+msgstr "محمّلة"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:644
+msgid "results"
+msgstr "نتائج"
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:727
+msgid "row(s) in the selected source; the server limit is 10,000 rows."
+msgstr "صفًا في المصدر المحدد؛ الحد الأقصى على الخادم 10,000 صف."
+
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:2
+#: datavault/public/js/datavault_search/DatavaultSearch.vue:651
+msgid "row(s) selected across pages"
+msgstr "صفًا محددًا عبر الصفحات"
+
+#: datavault/public/js/datavault_search/FilterGroup.vue:1
+#: datavault/public/js/datavault_search/FilterGroup.vue:224
+msgid "to"
+msgstr "إلى"
+
+#: datavault/datavault_config.py:149
+msgid "{0} exceeds 140 characters"
+msgstr "يتجاوز {0} حد 140 محرفًا"
+
+#: datavault/api/entries.py:351
+#: datavault/api/entries.py:360
+#: datavault/datavault_config.py:186
+#: datavault/import_utils.py:233
+msgid "{0} is not valid for this type"
+msgstr "{0} غير صالح لهذا النوع"
+
+#: datavault/api/entries.py:357
+#: datavault/api/values.py:114
+#: datavault/api/values.py:60
+#: datavault/datavault_config.py:182
+#: datavault/import_utils.py:231
+#: datavault/value_document.py:32
+msgid "{0} is required"
+msgstr "{0} مطلوب"
+
+#: datavault/api/exports.py:54
+msgid "{0} must be JSON"
+msgstr "يجب أن يكون {0} بتنسيق JSON"
+
+#: datavault/api/entries.py:40
+#: datavault/api/search.py:55
+msgid "{0} must be a JSON object"
+msgstr "يجب أن يكون {0} كائن JSON"
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py:100
+#: datavault/datavault_config.py:141
+msgid "{0} must be a scalar value"
+msgstr "يجب أن تكون {0} قيمة مفردة"
+
+#: datavault/api/entries.py:42
+#: datavault/api/search.py:57
+msgid "{0} must be an object"
+msgstr "يجب أن يكون {0} كائنًا"
+
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:1
+#: datavault/public/js/datavault_console/DatavaultConsole.vue:207
+msgid "{0} row(s) exported with your current permissions."
+msgstr "تم تصدير {0} صف وفق أذوناتك الحالية."

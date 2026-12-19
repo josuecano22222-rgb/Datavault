@@ -10,6 +10,7 @@ from datavault.datavault_config import (
 	get_field_label,
 	normalize_value,
 )
+from datavault.translation import _
 
 
 class DatavaultValueDocument(Document):
@@ -28,7 +29,9 @@ class DatavaultValueDocument(Document):
 			# Validation errors do not interpolate the supplied value.
 			frappe.throw(str(exc), frappe.ValidationError)
 		if not value:
-			frappe.throw(f"{get_field_label(self.value_field)} is required", frappe.ValidationError)
+			frappe.throw(
+				_("{0} is required").format(get_field_label(self.value_field)), frappe.ValidationError
+			)
 		self.set(self.value_field, value)
 
 	def autoname(self):
@@ -69,6 +72,6 @@ class DatavaultValueDocument(Document):
 		)
 		if existing:
 			frappe.throw(
-				f"A matching {get_field_label(self.value_field)} record already exists",
+				_("A matching {0} record already exists").format(get_field_label(self.value_field)),
 				frappe.DuplicateEntryError,
 			)

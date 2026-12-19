@@ -186,7 +186,11 @@ class TestDatavaultImportProvider(IntegrationTestCase):
 			)
 		row = frappe._dict(
 			row_number=2,
-			data=[f"https://{self.suffix}.example.test", f"{self.suffix}.example.test", f"user-{self.suffix}@example.test"],
+			data=[
+				f"https://{self.suffix}.example.test",
+				f"{self.suffix}.example.test",
+				f"user-{self.suffix}@example.test",
+			],
 		)
 		import_file = frappe._dict(header=frappe._dict(columns=columns), data=[row])
 		warnings = self.provider.validate(import_file)
