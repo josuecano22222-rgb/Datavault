@@ -11,6 +11,7 @@ import frappe
 from datavault.api.entries import create_entry
 from datavault.api.security import is_true, require_authentication
 from datavault.datavault_config import MAX_BULK_BATCH_SIZE
+from datavault.translation import _
 
 
 def _cache_key(job_id: str, suffix: str = "status") -> str:
@@ -34,10 +35,10 @@ def _normalize_entries(entries: list[dict]) -> list[dict]:
 		key = item.pop("idempotency_key", None)
 		if key is not None:
 			if isinstance(key, (dict, list, tuple, set)):
-				frappe.throw("Idempotency keys must be scalar values", frappe.ValidationError)
+				frappe.throw(_("Idempotency keys must be scalar values"), frappe.ValidationError)
 			key = str(key).strip()
 			if not key or len(key) > 200:
-				frappe.throw("Idempotency keys must contain between 1 and 200 characters", frappe.ValidationError)
+				frappe.throw(_("Idempotency keys must contain between 1 and 200 characters"), frappe.ValidationError)
 			item["idempotency_key"] = _idempotency_token(key)
 		normalized.append(item)
 	return normalized
@@ -48,11 +49,11 @@ def _parse_entries(entries: Any) -> list[dict]:
 		try:
 			entries = json.loads(entries)
 		except (TypeError, ValueError):
-			frappe.throw("Entries must be a JSON list", frappe.ValidationError)
+			frappe.throw(_("Entries must be a JSON list"), frappe.ValidationError)
 	if not isinstance(entries, list) or not entries or len(entries) > 1000:
-		frappe.throw("Provide between 1 and 1000 entries", frappe.ValidationError)
+		frappe.throw(_("Provide between 1 and 1000 entries"), frappe.ValidationError)
 	if any(not isinstance(entry, dict) for entry in entries):
-		frappe.throw("Every bulk entry must be an object", frappe.ValidationError)
+		frappe.throw(_("Every bulk entry must be an object"), frappe.ValidationError)
 	return entries
 
 
@@ -60,9 +61,9 @@ def _batch_size(value: Any) -> int:
 	try:
 		value = int(value)
 	except (TypeError, ValueError):
-		frappe.throw("Invalid bulk batch size", frappe.ValidationError)
+		frappe.throw(_("Invalid bulk batch size"), frappe.ValidationError)
 	if value < 1 or value > MAX_BULK_BATCH_SIZE:
-		frappe.throw("Invalid bulk batch size", frappe.ValidationError)
+		frappe.throw(_("Invalid bulk batch size"), frappe.ValidationError)
 	return value
 
 
@@ -154,7 +155,7 @@ def get_bulk_status(job_id: str):
 	require_authentication()
 	status = frappe.cache().get_value(_cache_key(job_id))
 	if status is None:
-		frappe.throw("Bulk job status was not found", frappe.NotFoundError)
+		frappe.throw(_("Bulk job status was not found"), frappe.NotFoundError)
 	return status
 
 

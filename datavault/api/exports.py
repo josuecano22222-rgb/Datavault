@@ -14,6 +14,7 @@ from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
 from datavault.export_utils import csv_content, xlsx_bytes
 from datavault.native_values import permitted_entry_fields, readable_entry_value_fields
 from datavault.search.engine import SearchEngine, execute_search
+from datavault.translation import _
 
 _EXPORT_COLUMNS = [
 	("name", "ID"),
@@ -50,7 +51,7 @@ def _json_value(value: Any, label: str) -> Any:
 		try:
 			value = json.loads(text)
 		except (TypeError, ValueError):
-			frappe.throw(f"{label} must be JSON", frappe.ValidationError)
+			frappe.throw(_("{0} must be JSON").format(label), frappe.ValidationError)
 	return value
 
 
@@ -61,11 +62,11 @@ def _selected_columns(value: Any) -> list[str]:
 	if isinstance(value, str):
 		value = [part.strip() for part in value.split(",") if part.strip()]
 	if not isinstance(value, (list, tuple)) or not value or len(value) > len(_EXPORT_COLUMNS):
-		frappe.throw("Select a valid export column list", frappe.ValidationError)
+		frappe.throw(_("Select a valid export column list"), frappe.ValidationError)
 	columns = []
 	for fieldname in value:
 		if not isinstance(fieldname, str) or fieldname not in _EXPORT_FIELDNAMES:
-			frappe.throw("The export contains an unsupported column", frappe.ValidationError)
+			frappe.throw(_("The export contains an unsupported column"), frappe.ValidationError)
 		if fieldname not in columns:
 			columns.append(fieldname)
 	return columns
@@ -78,9 +79,9 @@ def _selected_names(value: Any) -> list[str] | None:
 	if isinstance(value, str):
 		value = [part.strip() for part in value.split(",") if part.strip()]
 	if not isinstance(value, (list, tuple)) or not value or len(value) > _MAX_EXPORT_ROWS:
-		frappe.throw("Select between 1 and 10000 entries", frappe.ValidationError)
+		frappe.throw(_("Select between 1 and 10000 entries"), frappe.ValidationError)
 	if any(not isinstance(name, (str, int)) or not str(name).strip() for name in value):
-		frappe.throw("Invalid entry selection", frappe.ValidationError)
+		frappe.throw(_("Invalid entry selection"), frappe.ValidationError)
 	return list(dict.fromkeys(str(name).strip() for name in value))
 
 
@@ -167,7 +168,7 @@ def _xlsx_content(rows: list[dict], columns: list[str]) -> str:
 	try:
 		content = xlsx_bytes(rows, columns, _EXPORT_LABELS)
 	except ImportError:
-		frappe.throw("XLSX export requires openpyxl", frappe.ValidationError)
+		frappe.throw(_("XLSX export requires openpyxl"), frappe.ValidationError)
 	return base64.b64encode(content).decode("ascii")
 
 
@@ -199,16 +200,16 @@ def export_search_results(
 	try:
 		max_rows = int(max_rows)
 	except (TypeError, ValueError):
-		frappe.throw("Invalid export size", frappe.ValidationError)
+		frappe.throw(_("Invalid export size"), frappe.ValidationError)
 	if max_rows < 1 or max_rows > _MAX_EXPORT_ROWS:
-		frappe.throw("Export size must be between 1 and 10000", frappe.ValidationError)
+		frappe.throw(_("Export size must be between 1 and 10000"), frappe.ValidationError)
 
 	columns = _selected_columns(columns)
 	names = _selected_names(entry_names)
 	file_format = str(file_format or "csv").strip().lower()
 	file_format = {"excel": "xlsx"}.get(file_format, file_format)
 	if file_format not in {"csv", "xlsx", "json"}:
-		frappe.throw("Export format must be CSV, XLSX, or JSON", frappe.ValidationError)
+		frappe.throw(_("Export format must be CSV, XLSX, or JSON"), frappe.ValidationError)
 
 	requested = len(names) if names is not None else None
 	if names is not None:

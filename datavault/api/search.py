@@ -31,6 +31,7 @@ from datavault.search.filters import (
 	operators_for_kind,
 )
 from datavault.search_query import SearchNode, parse_query
+from datavault.translation import _
 
 _ALLOWED_FILTERS = {
 	"combination_type",
@@ -51,16 +52,16 @@ def _dict(value: Any, label: str) -> dict:
 		try:
 			value = json.loads(value)
 		except (TypeError, ValueError):
-			frappe.throw(f"{label} must be a JSON object", frappe.ValidationError)
+			frappe.throw(_("{0} must be a JSON object").format(label), frappe.ValidationError)
 	if not isinstance(value, dict):
-		frappe.throw(f"{label} must be an object", frappe.ValidationError)
+		frappe.throw(_("{0} must be an object").format(label), frappe.ValidationError)
 	return value
 
 
 def _filters(value: Any) -> dict:
 	filters = _dict(value, "Filters")
 	if set(filters) - _ALLOWED_FILTERS:
-		frappe.throw("The advanced filters contain unsupported fields", frappe.ValidationError)
+		frappe.throw(_("The advanced filters contain unsupported fields"), frappe.ValidationError)
 	return filters
 
 
@@ -71,7 +72,7 @@ def _sort(value: Any) -> list[dict[str, str]] | None:
 		try:
 			value = json.loads(value)
 		except (TypeError, ValueError):
-			frappe.throw("Invalid sort specification", frappe.ValidationError)
+			frappe.throw(_("Invalid sort specification"), frappe.ValidationError)
 	return value
 
 
@@ -202,19 +203,19 @@ def combination_search(
 	"""Search for a complete existing combination type using structured values."""
 
 	if combination_type not in TYPE_FIELDS:
-		frappe.throw("Select a valid combination type", frappe.ValidationError)
+		frappe.throw(_("Select a valid combination type"), frappe.ValidationError)
 	values = _dict(values, "Combination values")
 	normalized: dict[str, str] = {}
 	for key, value in values.items():
 		fieldname = FIELD_ALIASES.get(str(key).lower(), FIELD_ALIASES.get(key))
 		if not fieldname:
-			frappe.throw("The combination contains an unsupported field", frappe.ValidationError)
+			frappe.throw(_("The combination contains an unsupported field"), frappe.ValidationError)
 		normalized[fieldname] = "" if value is None else str(value)
 	required = get_required_fields(combination_type)
 	if set(normalized) != set(required):
-		frappe.throw("Provide exactly the values required by this combination type", frappe.ValidationError)
+		frappe.throw(_("Provide exactly the values required by this combination type"), frappe.ValidationError)
 	if any(not normalized[field].strip() for field in required):
-		frappe.throw("Combination values cannot be empty", frappe.ValidationError)
+		frappe.throw(_("Combination values cannot be empty"), frappe.ValidationError)
 	root = SearchNode(
 		"and",
 		children=tuple(SearchNode("term", field=field, value=normalized[field]) for field in required),
@@ -286,7 +287,7 @@ def explain_search(
 
 	require_authentication()
 	if "System Manager" not in frappe.get_roles():
-		frappe.throw("Query plan inspection requires System Manager", frappe.PermissionError)
+		frappe.throw(_("Query plan inspection requires System Manager"), frappe.PermissionError)
 	root = parse_query(query) if query and query.strip() else None
 	engine = SearchEngine(
 		root,
@@ -352,9 +353,9 @@ def get_associated_values(entry_names: Any, include_password: bool = False):
 		try:
 			entry_names = json.loads(entry_names)
 		except (TypeError, ValueError):
-			frappe.throw("Invalid entry selection", frappe.ValidationError)
+			frappe.throw(_("Invalid entry selection"), frappe.ValidationError)
 	if not isinstance(entry_names, (list, tuple)) or not entry_names or len(entry_names) > 200:
-		frappe.throw("Select between 1 and 200 entries", frappe.ValidationError)
+		frappe.throw(_("Select between 1 and 200 entries"), frappe.ValidationError)
 	names = [str(name) for name in entry_names]
 	fields = [
 		*permitted_entry_fields(("name", "type", "naming_series")),

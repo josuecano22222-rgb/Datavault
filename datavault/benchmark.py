@@ -21,6 +21,7 @@ import frappe
 from datavault.datavault_config import PRIMARY_DOCTYPE, TYPE_FIELDS, VALUE_FIELDS
 from datavault.search.engine import execute_search
 from datavault.search_query import SearchNode
+from datavault.translation import _
 
 
 def _percentile(values: list[float], percentile: float) -> float:
@@ -62,7 +63,7 @@ def _measure(operation, iterations: int) -> dict[str, Any]:
 	operation()
 	times = []
 	queries = []
-	for _ in range(iterations):
+	for _iteration in range(iterations):
 		with _query_counter() as counter:
 			started = time.perf_counter()
 			operation()
@@ -99,7 +100,7 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 	names: dict[str, list[str]] = {field: [] for field in VALUE_FIELDS}
 	specialized_rows: dict[str, list[dict]] = {field: [] for field in VALUE_FIELDS}
 	per_field = min(1000, max(100, target // 10))
-	for field_index, (fieldname, (doctype, value_field, _, _)) in enumerate(VALUE_FIELDS.items()):
+	for field_index, (fieldname, (doctype, value_field, _search_alias, _field_label)) in enumerate(VALUE_FIELDS.items()):
 		for index in range(per_field):
 			name = f"DVBENCH-{run_id}-{field_index}-{index}"
 			if fieldname == "email_address":
@@ -155,22 +156,22 @@ def run_benchmark(size: int = 10000, iterations: int = 7, generate: bool = False
 	"""Measure exact, prefix, partial, cross-type, combination, count and page queries."""
 
 	if size not in {10000, 100000, 500000, 1000000}:
-		frappe.throw("Benchmark size must be 10000, 100000, 500000, or 1000000", frappe.ValidationError)
+		frappe.throw(_("Benchmark size must be 10000, 100000, 500000, or 1000000"), frappe.ValidationError)
 	if iterations < 1 or iterations > 101:
-		frappe.throw("Iterations must be between 1 and 101", frappe.ValidationError)
+		frappe.throw(_("Iterations must be between 1 and 101"), frappe.ValidationError)
 	if generate and size > 100000 and not allow_large_generation:
-		frappe.throw("Large synthetic generation requires explicit allow_large_generation", frappe.ValidationError)
+		frappe.throw(_("Large synthetic generation requires explicit allow_large_generation"), frappe.ValidationError)
 	actual_size = frappe.db.count(PRIMARY_DOCTYPE)
 	run_id = None
 	if generate:
 		if actual_size:
-			frappe.throw("Synthetic generation requires an empty Datavault Entry table", frappe.ValidationError)
+			frappe.throw(_("Synthetic generation requires an empty Datavault Entry table"), frappe.ValidationError)
 		run_id = frappe.generate_hash(length=6)
 		frappe.db.auto_commit_on_many_writes = 0
 		_generate_synthetic(size, run_id)
 		actual_size = size
 	if actual_size < size:
-		frappe.throw(f"Dataset has {actual_size} entries; requested benchmark size is {size}", frappe.ValidationError)
+		frappe.throw(_("Dataset has {0} entries; requested benchmark size is {1}").format(actual_size, size), frappe.ValidationError)
 
 	username = f"username-{run_id}-0" if run_id else "example"
 	operations = {

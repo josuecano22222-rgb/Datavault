@@ -11,6 +11,8 @@ import ipaddress
 from functools import lru_cache
 from typing import Any
 
+from datavault.translation import _
+
 PRIMARY_DOCTYPE = "Datavault Entry"
 PASSWORD_DOCTYPE = "Password Datavault"
 
@@ -91,14 +93,14 @@ def get_doctype_for_field(fieldname: str) -> str:
 	try:
 		return VALUE_FIELDS[fieldname][0]
 	except KeyError:
-		raise DatavaultValidationError("Unknown Datavault field") from None
+		raise DatavaultValidationError(_("Unknown Datavault field")) from None
 
 
 def get_value_field(fieldname: str) -> str:
 	try:
 		return VALUE_FIELDS[fieldname][1]
 	except KeyError:
-		raise DatavaultValidationError("Unknown Datavault field") from None
+		raise DatavaultValidationError(_("Unknown Datavault field")) from None
 
 
 def get_field_label(fieldname: str) -> str:
@@ -110,7 +112,7 @@ def get_field_label(fieldname: str) -> str:
 
 def get_required_fields(combination_type: str) -> tuple[str, ...]:
 	if combination_type not in TYPE_FIELDS:
-		raise DatavaultValidationError("Select a valid Datavault combination type")
+		raise DatavaultValidationError(_("Select a valid Datavault combination type"))
 	return TYPE_FIELDS[combination_type]
 
 
@@ -132,11 +134,11 @@ def normalize_value(fieldname: str, value: Any) -> str:
 	"""
 
 	if fieldname not in VALUE_FIELDS:
-		raise DatavaultValidationError("Unknown Datavault field")
+		raise DatavaultValidationError(_("Unknown Datavault field"))
 	if value is None:
 		return ""
 	if isinstance(value, (dict, list, tuple, set)):
-		raise DatavaultValidationError(f"{get_field_label(fieldname)} must be a scalar value")
+		raise DatavaultValidationError(_("{0} must be a scalar value").format(get_field_label(fieldname)))
 	value = str(value)
 	if fieldname != "password":
 		value = value.strip()
@@ -144,12 +146,12 @@ def normalize_value(fieldname: str, value: Any) -> str:
 		return ""
 	if len(value) > 140:
 		# Do not interpolate value: it may be a password.
-		raise DatavaultValidationError(f"{get_field_label(fieldname)} exceeds 140 characters")
+		raise DatavaultValidationError(_("{0} exceeds 140 characters").format(get_field_label(fieldname)))
 	if fieldname == "ipv4_or_ipv6":
 		try:
 			ipaddress.ip_address(value)
 		except ValueError:
-			raise DatavaultValidationError("Enter a valid IPv4 or IPv6 address") from None
+			raise DatavaultValidationError(_("Enter a valid IPv4 or IPv6 address")) from None
 	return value
 
 
@@ -177,11 +179,11 @@ def validate_combination(combination_type: str, values: dict[str, Any], *, clear
 	for fieldname in VALUE_FIELDS:
 		value = normalize_value(fieldname, values.get(fieldname))
 		if fieldname in required and not value:
-			errors.append(f"{get_field_label(fieldname)} is required")
+			errors.append(_("{0} is required").format(get_field_label(fieldname)))
 		elif fieldname not in visible and value:
 			if clear_irrelevant:
 				continue
-			errors.append(f"{get_field_label(fieldname)} is not valid for this type")
+			errors.append(_("{0} is not valid for this type").format(get_field_label(fieldname)))
 		elif value:
 			normalized[fieldname] = value
 	if errors:

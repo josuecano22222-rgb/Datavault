@@ -15,6 +15,7 @@ from datavault.datavault_config import (
 	normalize_value,
 )
 from datavault.native_values import can_read_value
+from datavault.translation import _
 
 
 def _resolve_field(doctype: str) -> str:
@@ -25,7 +26,7 @@ def _resolve_field(doctype: str) -> str:
 	for fieldname, config in VALUE_FIELDS.items():
 		if config[0] == doctype:
 			return fieldname
-	frappe.throw("Unknown specialized Datavault DocType", frappe.ValidationError)
+	frappe.throw(_("Unknown specialized Datavault DocType"), frappe.ValidationError)
 
 
 def _escape_like(value: str) -> str:
@@ -46,17 +47,17 @@ def _find_by_value(
 	include_value: bool = True,
 	check_value_permission: bool | None = None,
 ):
-	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 	require_permission(doctype, "read")
 	if check_value_permission is None:
 		# Internal Entry-save lookups deliberately request only the Link name.
 		# Public callers opt into the check explicitly below.
 		check_value_permission = include_value
 	if check_value_permission and not can_read_value(fieldname):
-		frappe.throw("You do not have permission to read this value field", frappe.PermissionError)
+		frappe.throw(_("You do not have permission to read this value field"), frappe.PermissionError)
 	value = _normalize(fieldname, value)
 	if not value:
-		frappe.throw(f"{get_field_label(fieldname)} is required", frappe.ValidationError)
+		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
 	operator = "like" if fieldname in {"domain_name", "email_address"} else "="
 	filters = [[value_field, operator, _escape_like(value) if operator == "like" else value]]
 	rows = frappe.get_list(
@@ -67,17 +68,17 @@ def _find_by_value(
 		limit_page_length=2,
 	)
 	if len(rows) > 1:
-		frappe.throw("Multiple matching specialized records exist; contact an administrator", frappe.ValidationError)
+		frappe.throw(_("Multiple matching specialized records exist; contact an administrator"), frappe.ValidationError)
 	return rows[0] if rows else None
 
 
 def _find_by_name(fieldname: str, name: str, *, include_value: bool = True):
 	if not isinstance(name, str) or not name.strip():
-		frappe.throw("A specialized record name is required", frappe.ValidationError)
-	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+		frappe.throw(_("A specialized record name is required"), frappe.ValidationError)
+	doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 	require_permission(doctype, "read")
 	if include_value and not can_read_value(fieldname):
-		frappe.throw("You do not have permission to read this value field", frappe.PermissionError)
+		frappe.throw(_("You do not have permission to read this value field"), frappe.PermissionError)
 	rows = frappe.get_list(
 		doctype,
 		fields=["name"] + ([value_field] if include_value else []),
@@ -88,7 +89,7 @@ def _find_by_name(fieldname: str, name: str, *, include_value: bool = True):
 
 
 def _serialize(fieldname: str, row: Any, *, return_value: bool = True) -> dict:
-	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 	result = {
 		"name": row.get("name"),
 		"doctype": doctype,
@@ -107,10 +108,10 @@ def _create_value(
 	return_value: bool = True,
 	include_value: bool = True,
 ) -> dict:
-	doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+	doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 	value = _normalize(fieldname, value)
 	if not value:
-		frappe.throw(f"{get_field_label(fieldname)} is required", frappe.ValidationError)
+		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
 	require_permission(doctype, "read")
 	require_permission(doctype, "create")
 
@@ -188,7 +189,7 @@ def _find_or_create_value(
 	if link_name:
 		row = _find_by_name(fieldname, link_name, include_value=include_value)
 		if not row:
-			frappe.throw("The selected specialized record does not exist", frappe.ValidationError)
+			frappe.throw(_("The selected specialized record does not exist"), frappe.ValidationError)
 		return _serialize(fieldname, row, return_value=return_value)
 
 	value = _normalize(fieldname, value)
@@ -203,7 +204,7 @@ def _find_or_create_value(
 		if row:
 			return _serialize(fieldname, row, return_value=return_value)
 	if not allow_create:
-		frappe.throw("No matching specialized record exists", frappe.ValidationError)
+		frappe.throw(_("No matching specialized record exists"), frappe.ValidationError)
 	return _create_value(
 		fieldname,
 		value,

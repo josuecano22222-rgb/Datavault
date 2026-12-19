@@ -11,6 +11,7 @@ from datavault.datavault_config import (
 	get_required_fields,
 	get_visible_fields,
 )
+from datavault.translation import _
 
 
 class DatavaultEntry(Document):
@@ -28,12 +29,12 @@ class DatavaultEntry(Document):
 		doctype = get_doctype_for_field(fieldname)
 		if not value or not frappe.db.exists(doctype, value):
 			frappe.throw(
-				f"Select or create a valid {fieldname.replace('_', ' ')} record",
+				_("Select or create a valid {0} record").format(fieldname.replace('_', ' ')),
 				frappe.ValidationError,
 			)
 		if not frappe.has_permission(doctype, ptype="read", doc=value):
 			frappe.throw(
-				f"You do not have access to this {doctype} record",
+				_("You do not have access to this {0} record").format(doctype),
 				frappe.PermissionError,
 			)
 		return value
@@ -73,7 +74,7 @@ class DatavaultEntry(Document):
 
 		combination_type = self.get("type")
 		if not combination_type or combination_type not in TYPE_FIELDS:
-			frappe.throw("Select a valid Datavault combination type", frappe.ValidationError)
+			frappe.throw(_("Select a valid Datavault combination type"), frappe.ValidationError)
 
 		visible = set(get_visible_fields(combination_type))
 		for fieldname in VALUE_FIELDS:
@@ -96,7 +97,7 @@ class DatavaultEntry(Document):
 				self.set(fieldname, None)
 				continue
 			if isinstance(value, (dict, list, tuple, set)):
-				frappe.throw(f"{fieldname.replace('_', ' ').title()} must be a scalar value", frappe.ValidationError)
+				frappe.throw(_("{0} must be a scalar value").format(fieldname.replace('_', ' ').title()), frappe.ValidationError)
 
 			# A browser grant proves that the server already resolved this exact
 			# value.  It does not bypass the final existence/read checks.
@@ -156,7 +157,7 @@ class DatavaultEntry(Document):
 			]
 			if missing:
 				frappe.throw(
-					f"Required values are missing: {', '.join(field.replace('_', ' ') for field in missing)}",
+					_("Required values are missing: {0}").format(', '.join(field.replace('_', ' ') for field in missing)),
 					frappe.ValidationError,
 				)
 

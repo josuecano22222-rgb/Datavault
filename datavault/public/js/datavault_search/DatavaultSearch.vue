@@ -570,7 +570,7 @@ onBeforeUnmount(() => {
 			</button>
 		</form>
 
-		<div class="dv-filters" aria-label="Search scopes">
+		<div class="dv-filters" :aria-label="__('Search scopes')">
 			<label class="dv-chip">
 				<input type="checkbox" :checked="state.scopes.includes('all')" @change="toggleScope('all', $event.target.checked)" />
 				{{ __("All") }}
@@ -603,7 +603,7 @@ onBeforeUnmount(() => {
 						<select id="dv-quick-type" v-model="state.filters.combination_type" class="dv-select" @change="scheduleSearch">
 							<option value="">{{ __("All types") }}</option>
 							<option v-for="type in typeOptions" :key="type" :value="type">
-								{{ type.replaceAll("_", " ") }}
+								{{ __(type) }}
 							</option>
 						</select>
 					</div>

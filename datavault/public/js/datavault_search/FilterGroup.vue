@@ -241,7 +241,7 @@ export default {
 					>
 						<option v-if="!isMulti(condition)" value="">{{ __('Select type') }}</option>
 						<option v-for="type in typeOptions" :key="type" :value="type">
-							{{ type.replaceAll("_", " ") }}
+							{{ __(type) }}
 						</option>
 					</select>
 

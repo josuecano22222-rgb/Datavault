@@ -20,6 +20,7 @@ from frappe.model.utils.user_settings import get_user_settings
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
 from datavault.native_values import permitted_export_fields, resolve_entry_rows
+from datavault.translation import _
 
 
 def linked_value_projection(fieldname: str, *, alias: bool = True) -> str:
@@ -200,7 +201,7 @@ def download_template(
 	export_fields = frappe.parse_json(export_fields)
 	export_filters = frappe.parse_json(export_filters)
 	if not isinstance(export_fields, dict):
-		frappe.throw("Select fields to export", frappe.ValidationError)
+		frappe.throw(_("Select fields to export"), frappe.ValidationError)
 	export_data = export_records != "blank_template"
 
 	list_settings = frappe.parse_json(get_user_settings(doctype)).get("List", {})

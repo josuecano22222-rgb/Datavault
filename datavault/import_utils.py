@@ -23,6 +23,7 @@ from datavault.datavault_config import (
 	get_visible_fields,
 	normalize_value,
 )
+from datavault.translation import _
 
 
 def _header_key(value: Any) -> str:
@@ -114,14 +115,14 @@ def read_csv_rows(
 			except UnicodeDecodeError:
 				continue
 		else:
-			raise ValueError("Unknown CSV file encoding")
+			raise ValueError(_("Unknown CSV file encoding"))
 	elif isinstance(content, str):
 		text = content
 	else:
-		raise TypeError("CSV content must be text or bytes")
+		raise TypeError(_("CSV content must be text or bytes"))
 
 	if delimiter is not None and len(delimiter) != 1:
-		raise ValueError("CSV delimiter must be one character")
+		raise ValueError(_("CSV delimiter must be one character"))
 	dialect = csv.get_dialect("excel")
 	if delimiter:
 		dialect = csv.excel()
@@ -227,9 +228,9 @@ def _combination_errors(combination_type: str, present_fields: set[str]) -> list
 	errors = []
 	for fieldname in VALUE_FIELDS:
 		if fieldname in required and fieldname not in present_fields:
-			errors.append(f"{get_field_label(fieldname)} is required")
+			errors.append(_("{0} is required").format(get_field_label(fieldname)))
 		elif fieldname not in visible and fieldname in present_fields:
-			errors.append(f"{get_field_label(fieldname)} is not valid for this type")
+			errors.append(_("{0} is not valid for this type").format(get_field_label(fieldname)))
 	return errors
 
 
@@ -274,7 +275,7 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 	"""
 
 	if not isinstance(raw, Mapping):
-		return ImportRowAnalysis(errors=["Each import row must be an object"])
+		return ImportRowAnalysis(errors=[_("Each import row must be an object")])
 
 	analysis = ImportRowAnalysis()
 	canonical: dict[str, Any] = {}
@@ -292,10 +293,10 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 		canonical[fieldname] = value
 
 	for column in analysis.unsupported_columns:
-		analysis.errors.append(f"Unsupported column: {column}")
+		analysis.errors.append(_("Unsupported column: {0}").format(column))
 	for fieldname in sorted(duplicates):
 		label = get_field_label(fieldname) if fieldname in VALUE_FIELDS else fieldname.replace("_", " ").title()
-		analysis.errors.append(f"Duplicate column for {label}")
+		analysis.errors.append(_("Duplicate column for {0}").format(label))
 
 	for fieldname in VALUE_FIELDS:
 		raw_value = canonical.get(fieldname)
@@ -313,7 +314,7 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 	if analysis.type_provided:
 		analysis.combination_type = canonical_combination_type(coerce_excel_value(explicit_type))
 		if not analysis.combination_type:
-			analysis.errors.append("Select a valid Datavault combination type")
+			analysis.errors.append(_("Select a valid Datavault combination type"))
 
 	analysis.entry_name = str(coerce_excel_value(canonical.get("entry_name")) or "").strip() or None
 	# Frappe v16 auto-maps its generic ID header to ``name`` even for a custom
@@ -322,25 +323,25 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 	# a generic-only or conflicting ID must not select an update target.
 	generic_id = str(coerce_excel_value(canonical.get("name")) or "").strip() or None
 	if generic_id and not analysis.entry_name:
-		analysis.errors.append("Generic ID is not supported; use Entry ID")
+		analysis.errors.append(_("Generic ID is not supported; use Entry ID"))
 	elif generic_id and analysis.entry_name and generic_id != analysis.entry_name:
-		analysis.errors.append("Generic ID and Entry ID must match")
+		analysis.errors.append(_("Generic ID and Entry ID must match"))
 	analysis.naming_series = str(coerce_excel_value(canonical.get("naming_series")) or "").strip() or None
 
 	if not analysis.type_provided:
 		analysis.combination_type, candidates = _infer_combination_type(analysis.present_fields)
 		if analysis.combination_type:
-			analysis.notes.append(f"Inferred Datavault type: {analysis.combination_type}")
+			analysis.notes.append(_("Inferred Datavault type: {0}").format(analysis.combination_type))
 		elif candidates:
 			analysis.errors.append(
-				"Could not determine a unique Datavault type; closest types: " + ", ".join(candidates)
+				_("Could not determine a unique Datavault type; closest types: {0}").format(", ".join(candidates))
 			)
 		elif not (analysis.present_fields - {"unknown"}):
-			analysis.errors.append("At least one value is required to determine the Datavault type")
+			analysis.errors.append(_("At least one value is required to determine the Datavault type"))
 
 	if analysis.combination_type:
 		analysis.errors.extend(_combination_errors(analysis.combination_type, analysis.present_fields))
 		if not analysis.type_provided and analysis.errors:
-			analysis.notes.append("Review the highlighted fields before importing this row")
+			analysis.notes.append(_("Review the highlighted fields before importing this row"))
 
 	return analysis

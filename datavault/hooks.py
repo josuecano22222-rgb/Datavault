@@ -304,6 +304,8 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 
 # Translation
 # ------------
-# List of apps whose translatable strings should be excluded from this app's translations.
-# ignore_translatable_strings_from = []
+# Keep this empty so the app's own messages are included in its gettext catalog.
+# Frappe's default Babel extractors cover our Python, Desk JS, Vue, Jinja, and
+# DocType/workspace JSON sources; no custom extractor is needed here.
+ignore_translatable_strings_from = []
 

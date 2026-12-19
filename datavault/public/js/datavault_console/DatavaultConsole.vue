@@ -19,29 +19,29 @@ const __ = (text, args = []) => {
 	return args.reduce((message, value, index) => message.replace(`{${index}}`, value), translate);
 };
 const modes = [
-	{ value: "partial", label: "Contains" },
-	{ value: "exact", label: "Exact" },
-	{ value: "prefix", label: "Starts with" },
-	{ value: "suffix", label: "Ends with" },
-	{ value: "multi", label: "Multiple terms" },
-	{ value: "boolean", label: "Boolean" },
+	{ value: "partial", label: __("Contains") },
+	{ value: "exact", label: __("Exact") },
+	{ value: "prefix", label: __("Starts with") },
+	{ value: "suffix", label: __("Ends with") },
+	{ value: "multi", label: __("Multiple terms") },
+	{ value: "boolean", label: __("Boolean") },
 ];
 const specifications = [
 	{
-		title: "Spreadsheet columns",
-		body: "Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown are recognized. Type is optional and can be inferred from the populated combination.",
+		title: __("Spreadsheet columns"),
+		body: __("Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown are recognized. Type is optional and can be inferred from the populated combination."),
 	},
 	{
-		title: "Entry ID and row validation",
-		body: "Entry ID is required only for Update Existing Records and Insert or Update Records. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import.",
+		title: __("Entry ID and row validation"),
+		body: __("Entry ID is required only for Update Existing Records and Insert or Update Records. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."),
 	},
 	{
-		title: "Raw values and Links",
-		body: "Public raw APIs and Entry model saves use authoritative raw values. Explicit Links select existing records. Spreadsheet imports accept renamed non-password record names; password names remain opaque and are never implicit selections.",
+		title: __("Raw values and Links"),
+		body: __("Public raw APIs and Entry model saves use authoritative raw values. Explicit Links select existing records. Spreadsheet imports accept renamed non-password record names; password names remain opaque and are never implicit selections."),
 	},
 	{
-		title: "Permissions and plaintext",
-		body: "Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. A specialized value is omitted when its own DocType read permission is unavailable.",
+		title: __("Permissions and plaintext"),
+		body: __("Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. A specialized value is omitted when its own DocType read permission is unavailable."),
 	},
 ];
 
@@ -54,7 +54,7 @@ const restrictedFields = computed(() =>
 const typeCounts = computed(() => {
 	const counts = new Map();
 	for (const row of state.rows) {
-		const type = row.type || "Unspecified";
+		const type = row.type ? __(row.type) : __("Unspecified");
 		counts.set(type, (counts.get(type) || 0) + 1);
 	}
 	return [...counts.entries()]
@@ -62,7 +62,7 @@ const typeCounts = computed(() => {
 		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 });
 const maximumTypeCount = computed(() => Math.max(1, ...typeCounts.value.map((item) => item.count)));
-const resultLabel = computed(() => (state.query ? "Search results" : "Recent entries"));
+const resultLabel = computed(() => (state.query ? __("Search results") : __("Recent entries")));
 
 function call(method, args = {}) {
 	return new Promise((resolve, reject) => {
@@ -222,7 +222,7 @@ onMounted(() => {
 	<div class="dv-console">
 		<header class="dv-hero">
 			<div>
-				<div class="dv-eyebrow">DATAVAULT · CONTROL CENTER</div>
+				<div class="dv-eyebrow">{{ __("DATAVAULT · CONTROL CENTER") }}</div>
 				<h1>{{ __("Your vault, at a glance") }}</h1>
 				<p>{{ __("Search, transfer, and inspect permission-aware Datavault activity without leaving Desk.") }}</p>
 			</div>
@@ -238,7 +238,7 @@ onMounted(() => {
 		<div v-if="state.error" class="dv-alert error" role="alert">{{ state.error }}</div>
 		<div v-if="state.exportMessage" class="dv-alert success" role="status">{{ state.exportMessage }}</div>
 
-		<section class="dv-metrics" aria-label="Datavault status">
+		<section class="dv-metrics" :aria-label="__('Datavault status')">
 			<article class="dv-metric featured">
 				<span>{{ __("Entries in view") }}</span>
 				<strong>{{ state.total }}</strong>
@@ -292,7 +292,7 @@ onMounted(() => {
 						<tbody>
 							<tr v-for="row in state.rows" :key="row.name">
 								<td><button class="dv-entry-link" type="button" @click="openEntry(row)">{{ row.name }}</button></td>
-								<td><span class="dv-type-badge">{{ row.type || "—" }}</span></td>
+								<td><span class="dv-type-badge">{{ row.type ? __(row.type) : "—" }}</span></td>
 								<td>{{ formatDate(row.modified) }}</td>
 								<td><button class="dv-icon-button" type="button" :aria-label="__('Open entry')" @click="openEntry(row)">↗</button></td>
 							</tr>
@@ -361,34 +361,34 @@ onMounted(() => {
 .dv-console {
 	--dv-line: var(--border-color, #dce3ec);
 	--dv-muted: var(--text-muted, #68788c);
-	--dv-surface: var(--fg-color, #fff);
-	--dv-ink: var(--text-color, #24364b);
-	--dv-accent: var(--primary-color, #2878d0);
+	--dv-surface: var(--bg-color, #fff);
+	--dv-subtle: var(--fg-color, #f5f7fa);
+	--dv-ink: var(--text-color, #36414c);
+	--dv-accent: var(--primary-color, #5e64ff);
 	color: var(--dv-ink);
 	font-size: 13px;
 	padding: 4px;
 }
 .dv-console * { box-sizing: border-box; }
-.dv-hero { display: flex; justify-content: space-between; gap: 24px; align-items: center; padding: 22px 24px; margin-bottom: 16px; border-radius: 14px; color: #f5f9ff; background: linear-gradient(125deg, #142c49, #1d5378 65%, #167b86); box-shadow: 0 8px 24px rgba(20, 44, 73, .14); }
-.dv-hero h1 { margin: 5px 0 7px; font-size: 25px; letter-spacing: -.5px; }
-.dv-hero p { margin: 0; max-width: 650px; color: #c7d9e9; line-height: 1.55; }
+.dv-hero { display: flex; justify-content: space-between; gap: 24px; align-items: center; padding: 22px 24px; margin-bottom: 16px; border: 1px solid var(--dv-line); border-radius: 8px; color: var(--dv-ink); background: var(--dv-surface); }
+.dv-hero h1 { margin: 5px 0 7px; color: var(--dv-ink); font-size: 25px; letter-spacing: -.5px; }
+.dv-hero p { margin: 0; max-width: 650px; color: var(--dv-muted); line-height: 1.55; }
 .dv-eyebrow { color: var(--dv-muted); font-size: 10px; font-weight: 700; letter-spacing: 1.4px; }
-.dv-hero .dv-eyebrow { color: #8ed6dc; }
+.dv-hero .dv-eyebrow { color: var(--dv-muted); }
 .dv-hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .dv-button { min-height: 34px; padding: 7px 12px; border: 1px solid var(--dv-line); border-radius: 7px; color: var(--dv-ink); background: var(--dv-surface); cursor: pointer; font: inherit; font-weight: 600; }
 .dv-button:hover { border-color: var(--dv-accent); }
 .dv-button.primary { color: #fff; border-color: var(--dv-accent); background: var(--dv-accent); }
-.dv-hero .dv-button { color: #fff; border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.1); }
-.dv-hero .dv-button.primary { color: #153b56; border-color: #fff; background: #fff; }
+.dv-hero .dv-button { color: var(--dv-ink); border-color: var(--dv-line); background: var(--dv-surface); }
+.dv-hero .dv-button.primary { color: #fff; border-color: var(--dv-accent); background: var(--dv-accent); }
 .dv-button:disabled { cursor: wait; opacity: .6; }
 .dv-alert { padding: 10px 13px; margin: 0 0 12px; border: 1px solid var(--dv-line); border-radius: 8px; }
-.dv-alert.error { color: #a33b3b; background: #fff3f3; border-color: #efc5c5; }
-.dv-alert.success { color: #247455; background: #effaf4; border-color: #bce4d0; }
+.dv-alert.error { color: var(--red-600, #a33b3b); background: var(--red-50, #fff3f3); border-color: var(--red-200, #efc5c5); }
+.dv-alert.success { color: var(--green-600, #247455); background: var(--green-50, #effaf4); border-color: var(--green-200, #bce4d0); }
 .dv-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .dv-metric { min-height: 112px; padding: 15px 17px; border: 1px solid var(--dv-line); border-radius: 11px; background: var(--dv-surface); }
-.dv-metric.featured { color: #fff; border-color: #1d5378; background: #1d5378; }
+.dv-metric.featured { border-color: var(--dv-accent); background: var(--dv-surface); }
 .dv-metric > span { display: block; color: var(--dv-muted); font-size: 11px; font-weight: 600; }
-.dv-metric.featured > span, .dv-metric.featured small { color: #c7d9e9; }
 .dv-metric strong { display: block; margin: 8px 0 4px; font-size: 27px; line-height: 1; }
 .dv-metric strong em { font-size: 14px; font-style: normal; opacity: .65; }
 .dv-metric strong.dv-text-value { font-size: 19px; }
@@ -402,8 +402,8 @@ onMounted(() => {
 .dv-link-button, .dv-icon-button { padding: 0; border: 0; color: var(--dv-accent); background: none; cursor: pointer; font: inherit; }
 .dv-link-button { font-size: 11px; font-weight: 600; }
 .dv-icon-button { width: 27px; height: 27px; border-radius: 5px; font-size: 17px; }
-.dv-icon-button:hover { background: var(--background-blue, #edf5fc); }
-.dv-search-form { display: grid; grid-template-columns: minmax(180px, 1fr) 140px auto auto; gap: 8px; align-items: end; padding: 12px; border: 1px solid var(--dv-line); border-radius: 8px; background: var(--subtle-accent, #f7f9fb); }
+.dv-icon-button:hover { background: var(--dv-subtle); }
+.dv-search-form { display: grid; grid-template-columns: minmax(180px, 1fr) 140px auto auto; gap: 8px; align-items: end; padding: 12px; border: 1px solid var(--dv-line); border-radius: 8px; background: var(--dv-subtle); }
 .dv-search-form label > span, .dv-search-input > span { display: block; margin-bottom: 4px; color: var(--dv-muted); font-size: 10px; font-weight: 600; }
 .dv-search-form input, .dv-search-form select { width: 100%; min-height: 34px; padding: 6px 9px; color: var(--dv-ink); border: 1px solid var(--dv-line); border-radius: 6px; background: var(--dv-surface); outline: none; }
 .dv-search-form input:focus, .dv-search-form select:focus { border-color: var(--dv-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dv-accent) 18%, transparent); }
@@ -413,12 +413,12 @@ onMounted(() => {
 .dv-table-wrap { overflow: auto; margin-top: 12px; border: 1px solid var(--dv-line); border-radius: 8px; }
 .dv-table { width: 100%; min-width: 570px; border-collapse: collapse; }
 .dv-table th, .dv-table td { padding: 9px 10px; border-bottom: 1px solid var(--dv-line); text-align: left; }
-.dv-table th { color: var(--dv-muted); font-size: 10px; background: var(--subtle-accent, #f7f9fb); }
+.dv-table th { color: var(--dv-muted); font-size: 10px; background: var(--dv-subtle); }
 .dv-table tr:last-child td { border-bottom: 0; }
-.dv-table tbody tr:hover { background: var(--background-blue, #f0f6fc); }
+.dv-table tbody tr:hover { background: var(--dv-subtle); }
 .dv-entry-link { padding: 0; border: 0; color: var(--dv-accent); background: none; cursor: pointer; font-weight: 600; }
 .dv-type-badge, .dv-soft-badge, .dv-status-pill { display: inline-flex; padding: 3px 7px; border-radius: 10px; font-size: 10px; white-space: nowrap; }
-.dv-type-badge, .dv-soft-badge { color: var(--dv-muted); background: var(--subtle-accent, #f0f3f6); }
+.dv-type-badge, .dv-soft-badge { color: var(--dv-muted); background: var(--dv-subtle); }
 .dv-panel-footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--dv-muted); font-size: 10px; }
 .dv-chart-content { display: grid; gap: 12px; }
 .dv-bars { width: 100%; max-height: 210px; }
@@ -435,10 +435,10 @@ onMounted(() => {
 .dv-permission-row:last-child { border-bottom: 0; }
 .dv-permission-name { display: grid; gap: 2px; font-weight: 600; }
 .dv-permission-name small { color: var(--dv-muted); font-size: 10px; font-weight: 400; }
-.dv-status-pill.allowed { color: #247455; background: #e9f7ef; }
-.dv-status-pill.restricted { color: #8a5a20; background: #fff4df; }
+.dv-status-pill.allowed { color: var(--green-600, #247455); background: var(--green-100, #e9f7ef); }
+.dv-status-pill.restricted { color: var(--orange-600, #8a5a20); background: var(--orange-100, #fff4df); }
 .dv-tool-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.dv-tool-grid button { display: grid; gap: 5px; padding: 12px 10px; border: 1px solid var(--dv-line); border-radius: 8px; color: var(--dv-ink); background: var(--subtle-accent, #f7f9fb); cursor: pointer; text-align: left; }
+.dv-tool-grid button { display: grid; gap: 5px; padding: 12px 10px; border: 1px solid var(--dv-line); border-radius: 8px; color: var(--dv-ink); background: var(--dv-subtle); cursor: pointer; text-align: left; }
 .dv-tool-grid button:hover { border-color: var(--dv-accent); }
 .dv-tool-grid span { color: var(--dv-accent); font-size: 20px; }
 .dv-tool-grid strong { font-size: 11px; }
@@ -461,12 +461,5 @@ onMounted(() => {
 	.dv-search-input { grid-column: 1 / -1; }
 	.dv-tool-grid { grid-template-columns: 1fr; }
 	.dv-panel-footer { align-items: flex-start; flex-direction: column; }
-}
-@media (prefers-color-scheme: dark) {
-	.dv-console { --dv-line: #3a4655; --dv-muted: #a5b2c2; --dv-surface: #1d2733; --dv-ink: #e7edf5; }
-	.dv-alert.error { color: #ffb4b4; background: #382526; border-color: #70413f; }
-	.dv-alert.success { color: #9be2bd; background: #1e352b; border-color: #345c46; }
-	.dv-status-pill.allowed { color: #9be2bd; background: #1e352b; }
-	.dv-status-pill.restricted { color: #f1c98e; background: #3b3022; }
 }
 </style>

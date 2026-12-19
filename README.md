@@ -98,6 +98,40 @@ Datavault document name. Incomplete draft conditions are reported instead of
 being silently discarded. Browser preferences contain only non-secret display
 and scope settings.
 
+### Translation
+
+Datavault uses Frappe's gettext workflow rather than a separate translation
+runtime. Python validation and API messages use `_()`, Desk JavaScript and Vue
+strings use `__()`, and DocType, workspace, sidebar, and print-template text is
+provided through Frappe's standard extractors. Translation values and secret
+Datavault data are kept separate; saved values are never treated as UI messages.
+
+The complete Arabic catalog is maintained at `datavault/locale/ar.po`. To
+compile it on a Frappe bench:
+
+```bash
+bench generate-pot-file --app datavault
+bench update-po-files --app datavault --locale ar
+bench compile-po-to-mo --app datavault --locale ar
+bench build --app datavault
+```
+
+Set the site user's language to Arabic (`ar`) to preview it. The same workflow
+applies to other locales; create a new catalog with `bench create-po-file <locale>
+--app datavault`. After adding or changing translatable source text, regenerate
+the POT and sync PO files before compiling.
+
+To update an existing bench checkout from the Datavault feature branch, run
+these commands from its app directory (with no uncommitted local changes):
+
+```bash
+cd <frappe-bench>/apps/datavault
+git pull --ff-only origin arena/11568444-datavault
+cd ../..
+bench build --app datavault
+bench --site <site-name> clear-cache
+```
+
 **Export** opens a dialog for CSV, XLSX, or JSON, optional column selection, a
 10,000-row server bound, and either all filtered results or checked rows across
 pages. CSV remains the default. Exports contain the original plaintext values,

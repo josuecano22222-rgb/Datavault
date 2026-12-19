@@ -39,6 +39,7 @@ from datavault.search.filters import (
 	parse_filter_groups,
 )
 from datavault.search_query import SearchNode, parse_query
+from datavault.translation import _
 
 
 class _Params:
@@ -64,7 +65,7 @@ def _list_value(value: Any) -> list:
 			try:
 				value = json.loads(text)
 			except (TypeError, ValueError):
-				frappe.throw("Invalid list parameter", frappe.ValidationError)
+				frappe.throw(_("Invalid list parameter"), frappe.ValidationError)
 		else:
 			value = [part.strip() for part in text.split(",") if part.strip()]
 	if not isinstance(value, (list, tuple, set)):
@@ -88,7 +89,7 @@ def _date_value(value: Any, *, end: bool = False) -> str:
 			return parsed.strftime("%Y-%m-%d %H:%M:%S")
 		parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
 	except ValueError:
-		frappe.throw("Invalid date filter", frappe.ValidationError)
+		frappe.throw(_("Invalid date filter"), frappe.ValidationError)
 	return parsed.isoformat(sep=" ")
 
 
@@ -112,7 +113,7 @@ class SearchEngine:
 		self._readable_value_fields = frozenset(readable_entry_value_fields())
 		self._permitted_primary_fields = permitted_fields(PRIMARY_DOCTYPE)
 		if mode not in SEARCH_MODES:
-			frappe.throw("Invalid search mode", frappe.ValidationError)
+			frappe.throw(_("Invalid search mode"), frappe.ValidationError)
 		self.root = root
 		self.mode = mode
 		# Keep the old argument accepted by callers, but passwords are always
@@ -123,7 +124,7 @@ class SearchEngine:
 		self.filters = filters or {}
 		self._permission_conditions: dict[str, str] = {}
 		if not isinstance(self.filters, dict):
-			frappe.throw("Invalid advanced filters", frappe.ValidationError)
+			frappe.throw(_("Invalid advanced filters"), frappe.ValidationError)
 		self.sort = validate_sort(sort)
 		try:
 			self.filter_root = parse_filter_groups(filter_groups)
@@ -142,7 +143,7 @@ class SearchEngine:
 		for value in values:
 			alias = str(value).strip().lower()
 			if alias not in FIELD_ALIASES and alias not in VALUE_FIELDS:
-				frappe.throw("Invalid search scope", frappe.ValidationError)
+				frappe.throw(_("Invalid search scope"), frappe.ValidationError)
 			result.add(FIELD_ALIASES.get(alias, alias))
 		return result
 
@@ -150,7 +151,7 @@ class SearchEngine:
 		values = _list_value(types)
 		result = [str(value) for value in values]
 		if any(value not in TYPE_FIELDS for value in result):
-			frappe.throw("Invalid combination type filter", frappe.ValidationError)
+			frappe.throw(_("Invalid combination type filter"), frappe.ValidationError)
 		return result
 
 	def _permission(self, doctype: str) -> str:
@@ -169,7 +170,7 @@ class SearchEngine:
 	) -> str:
 		selected_mode = mode or self.mode
 		if selected_mode not in SEARCH_MODES:
-			frappe.throw("Invalid search mode", frappe.ValidationError)
+			frappe.throw(_("Invalid search mode"), frappe.ValidationError)
 		if selected_mode in {"multi", "boolean"}:
 			selected_mode = "partial"
 		if selected_mode == "exact":
@@ -193,13 +194,13 @@ class SearchEngine:
 
 	def _require_primary_read(self, fieldname: str) -> None:
 		if fieldname not in self._permitted_primary_fields:
-			frappe.throw("You do not have permission to filter this field", frappe.PermissionError)
+			frappe.throw(_("You do not have permission to filter this field"), frappe.PermissionError)
 
 	def _term_condition(self, term: SearchNode, params: _Params) -> str:
 		if term.field and term.field not in self.scopes:
-			frappe.throw("The selected scope does not include this field", frappe.ValidationError)
+			frappe.throw(_("The selected scope does not include this field"), frappe.ValidationError)
 		if term.field and term.field not in self._readable_value_fields:
-			frappe.throw("You do not have permission to search this field", frappe.PermissionError)
+			frappe.throw(_("You do not have permission to search this field"), frappe.PermissionError)
 
 		fields = (
 			[term.field]
@@ -221,7 +222,7 @@ class SearchEngine:
 					)
 
 		for fieldname in fields:
-			doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+			doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 			if fieldname not in self._readable_value_fields:
 				continue
 			special_table = table_name(doctype)
@@ -269,8 +270,8 @@ class SearchEngine:
 	def _structured_specialized_condition(self, condition: FilterCondition, params: _Params) -> str:
 		fieldname = condition.field
 		if fieldname not in self._readable_value_fields:
-			frappe.throw("You do not have permission to filter this field", frappe.PermissionError)
-		doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+			frappe.throw(_("You do not have permission to filter this field"), frappe.PermissionError)
+		doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 		special_table = table_name(doctype)
 		name_column = qualified_column(doctype, "name")
 		value_column = qualified_column(doctype, value_field)
@@ -359,7 +360,7 @@ class SearchEngine:
 			return self._structured_specialized_condition(condition, params)
 		if condition.field in PRIMARY_FIELDS:
 			return self._structured_primary_condition(condition, params)
-		frappe.throw("The filter contains an unsupported field", frappe.ValidationError)
+		frappe.throw(_("The filter contains an unsupported field"), frappe.ValidationError)
 
 	def _structured_group_condition(self, group: FilterGroup, params: _Params) -> str | None:
 		parts = [self._structured_condition(condition, params) for condition in group.conditions]
@@ -390,7 +391,7 @@ class SearchEngine:
 			self._require_primary_read("type")
 		if combination_type:
 			if combination_type not in TYPE_FIELDS:
-				frappe.throw("Invalid combination type filter", frappe.ValidationError)
+				frappe.throw(_("Invalid combination type filter"), frappe.ValidationError)
 			where.append(f"{primary('type')} = {params.add(combination_type)}")
 		if self.types:
 			placeholders = [params.add(value) for value in self.types]
@@ -400,7 +401,7 @@ class SearchEngine:
 		if naming_series:
 			self._require_primary_read("naming_series")
 			if any(value not in allowed_series for value in naming_series):
-				frappe.throw("Invalid naming series filter", frappe.ValidationError)
+				frappe.throw(_("Invalid naming series filter"), frappe.ValidationError)
 			where.append(f"{primary('naming_series')} IN ({', '.join(params.add(v) for v in naming_series)})")
 		for fieldname, key in (("creation", "creation"), ("modified", "modified")):
 			start = _date_value(self.filters.get(f"{key}_from"))
@@ -416,9 +417,9 @@ class SearchEngine:
 			try:
 				docstatus = int(self.filters["docstatus"])
 			except (TypeError, ValueError):
-				frappe.throw("Invalid record status", frappe.ValidationError)
+				frappe.throw(_("Invalid record status"), frappe.ValidationError)
 			if docstatus not in {0, 1, 2}:
-				frappe.throw("Invalid record status", frappe.ValidationError)
+				frappe.throw(_("Invalid record status"), frappe.ValidationError)
 			where.append(f"{primary('docstatus')} = {params.add(docstatus)}")
 
 	def _where(self) -> tuple[str, dict[str, Any]]:
@@ -477,7 +478,7 @@ class SearchEngine:
 			value_maps[fieldname] = {}
 			if not names or fieldname not in self._readable_value_fields:
 				continue
-			doctype, value_field, _, _ = VALUE_FIELDS[fieldname]
+			doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 			# Selected exports can contain up to 10,000 entries. Keep each
 			# specialized lookup bounded just like a normal search page.
 			for start in range(0, len(names), 200):

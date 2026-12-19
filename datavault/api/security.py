@@ -6,6 +6,8 @@ from typing import Any
 
 import frappe
 
+from datavault.translation import _
+
 
 def is_true(value: Any) -> bool:
 	if isinstance(value, str):
@@ -16,7 +18,7 @@ def is_true(value: Any) -> bool:
 def require_authentication() -> str:
 	user = getattr(frappe.session, "user", None)
 	if not user or user == "Guest":
-		frappe.throw("Authentication is required", frappe.PermissionError)
+		frappe.throw(_("Authentication is required"), frappe.PermissionError)
 	return user
 
 
@@ -27,7 +29,7 @@ def has_permission(doctype: str, ptype: str = "read", doc: Any = None) -> bool:
 
 def require_permission(doctype: str, ptype: str = "read", doc: Any = None) -> None:
 	if not has_permission(doctype, ptype, doc):
-		frappe.throw(f"You do not have permission to {ptype} {doctype}", frappe.PermissionError)
+		frappe.throw(_("You do not have permission to {0} {1}").format(ptype, doctype), frappe.PermissionError)
 
 
 def quote_identifier(identifier: str) -> str:
@@ -77,11 +79,11 @@ def validate_pagination(page: int = 1, page_size: int = 25) -> tuple[int, int, i
 		page = int(page)
 		page_size = int(page_size)
 	except (TypeError, ValueError):
-		frappe.throw("Page and page size must be integers", frappe.ValidationError)
+		frappe.throw(_("Page and page size must be integers"), frappe.ValidationError)
 	if page < 1:
-		frappe.throw("Page must be at least 1", frappe.ValidationError)
+		frappe.throw(_("Page must be at least 1"), frappe.ValidationError)
 	if page_size < 1 or page_size > 200:
-		frappe.throw("Page size must be between 1 and 200", frappe.ValidationError)
+		frappe.throw(_("Page size must be between 1 and 200"), frappe.ValidationError)
 	return page, page_size, (page - 1) * page_size
 
 
@@ -98,14 +100,14 @@ def validate_sort(sort: list[dict[str, str]] | None) -> list[tuple[str, str]]:
 	if not sort:
 		return [("modified", "desc"), ("name", "asc")]
 	if not isinstance(sort, list) or len(sort) > 3:
-		frappe.throw("Invalid sort specification", frappe.ValidationError)
+		frappe.throw(_("Invalid sort specification"), frappe.ValidationError)
 	result: list[tuple[str, str]] = []
 	for item in sort:
 		if not isinstance(item, dict) or item.get("field") not in allowed:
-			frappe.throw("Invalid sort field", frappe.ValidationError)
+			frappe.throw(_("Invalid sort field"), frappe.ValidationError)
 		direction = str(item.get("direction", "asc")).lower()
 		if direction not in {"asc", "desc"}:
-			frappe.throw("Invalid sort direction", frappe.ValidationError)
+			frappe.throw(_("Invalid sort direction"), frappe.ValidationError)
 		result.append((allowed[item["field"]], direction))
 	if not any(field == "name" for field, _ in result):
 		result.append(("name", "asc"))

@@ -17,6 +17,7 @@ from datavault.datavault_config import (
 	MAX_QUERY_TERMS,
 	DatavaultValidationError,
 )
+from datavault.translation import _
 
 
 class SearchQueryError(DatavaultValidationError):
@@ -75,7 +76,7 @@ def _tokenize(text: str) -> list[Token]:
 					if char == "\\":
 						index += 1
 						if index >= length:
-							raise SearchQueryError("The search expression contains an incomplete escape")
+							raise SearchQueryError(_("The search expression contains an incomplete escape"))
 						value.append(text[index])
 						index += 1
 						continue
@@ -86,12 +87,12 @@ def _tokenize(text: str) -> list[Token]:
 					value.append(char)
 					index += 1
 				if not closed:
-					raise SearchQueryError("The search expression contains an unclosed quote")
+					raise SearchQueryError(_("The search expression contains an unclosed quote"))
 				continue
 			if char == "\\":
 				index += 1
 				if index >= length:
-					raise SearchQueryError("The search expression contains an incomplete escape")
+					raise SearchQueryError(_("The search expression contains an incomplete escape"))
 				value.append(text[index])
 				index += 1
 				continue
@@ -116,14 +117,14 @@ def _starts_unary(token: Token | None) -> bool:
 class QueryParser:
 	def __init__(self, text: str):
 		if not isinstance(text, str) or not text.strip():
-			raise SearchQueryError("Enter a search expression")
+			raise SearchQueryError(_("Enter a search expression"))
 		if len(text) > MAX_QUERY_LENGTH:
-			raise SearchQueryError("The search expression is too long")
+			raise SearchQueryError(_("The search expression is too long"))
 		self.tokens = _tokenize(text)
 		if not self.tokens:
-			raise SearchQueryError("Enter a search expression")
+			raise SearchQueryError(_("Enter a search expression"))
 		if len(self.tokens) > MAX_QUERY_TERMS * 3:
-			raise SearchQueryError("The search expression contains too many terms")
+			raise SearchQueryError(_("The search expression contains too many terms"))
 		self.position = 0
 		self.term_count = 0
 
@@ -133,7 +134,7 @@ class QueryParser:
 	def take(self) -> Token:
 		token = self.peek()
 		if token is None:
-			raise SearchQueryError("The search expression is incomplete")
+			raise SearchQueryError(_("The search expression is incomplete"))
 		self.position += 1
 		return token
 
@@ -141,8 +142,8 @@ class QueryParser:
 		root = self.parse_or()
 		if self.peek() is not None:
 			if self.peek().value == ")":
-				raise SearchQueryError("The search expression has an unmatched closing parenthesis")
-			raise SearchQueryError("The search expression could not be parsed")
+				raise SearchQueryError(_("The search expression has an unmatched closing parenthesis"))
+			raise SearchQueryError(_("The search expression could not be parsed"))
 		return root
 
 	def parse_or(self) -> SearchNode:
@@ -150,7 +151,7 @@ class QueryParser:
 		while _is_boolean(self.peek(), "OR"):
 			self.take()
 			if not _starts_unary(self.peek()):
-				raise SearchQueryError("OR must be followed by a search term")
+				raise SearchQueryError(_("OR must be followed by a search term"))
 			nodes.append(self.parse_and())
 		return nodes[0] if len(nodes) == 1 else SearchNode("or", children=tuple(nodes))
 
@@ -160,7 +161,7 @@ class QueryParser:
 			if _is_boolean(self.peek(), "AND"):
 				self.take()
 				if not _starts_unary(self.peek()):
-					raise SearchQueryError("AND must be followed by a search term")
+					raise SearchQueryError(_("AND must be followed by a search term"))
 				nodes.append(self.parse_unary())
 				continue
 			# Adjacent terms are an implicit AND, which makes multi-term search
@@ -175,33 +176,33 @@ class QueryParser:
 		if _is_boolean(self.peek(), "NOT"):
 			self.take()
 			if not _starts_unary(self.peek()):
-				raise SearchQueryError("NOT must be followed by a search term")
+				raise SearchQueryError(_("NOT must be followed by a search term"))
 			return SearchNode("not", children=(self.parse_unary(),))
 		return self.parse_primary()
 
 	def parse_primary(self) -> SearchNode:
 		token = self.peek()
 		if token is None:
-			raise SearchQueryError("The search expression is incomplete")
+			raise SearchQueryError(_("The search expression is incomplete"))
 		if token.value == "(":
 			self.take()
 			node = self.parse_or()
 			if self.peek() is None or self.peek().value != ")":
-				raise SearchQueryError("The search expression has an unmatched opening parenthesis")
+				raise SearchQueryError(_("The search expression has an unmatched opening parenthesis"))
 			self.take()
 			return node
 		if token.value == ")" or (not token.quoted and token.value.upper() in _BOOLEAN):
-			raise SearchQueryError("A search term was expected")
+			raise SearchQueryError(_("A search term was expected"))
 		self.take()
 		return self.make_term(token)
 
 	def make_term(self, token: Token) -> SearchNode:
 		self.term_count += 1
 		if self.term_count > MAX_QUERY_TERMS:
-			raise SearchQueryError("The search expression contains too many terms")
+			raise SearchQueryError(_("The search expression contains too many terms"))
 		raw = token.value
 		if not raw:
-			raise SearchQueryError("Search terms cannot be empty")
+			raise SearchQueryError(_("Search terms cannot be empty"))
 		field = None
 		value = raw
 		if ":" in raw:
@@ -211,9 +212,9 @@ class QueryParser:
 				field = FIELD_ALIASES[alias]
 				value = possible_value
 			elif _FIELD_LIKE.match(prefix) and "://" not in raw and alias not in _URL_SCHEMES:
-				raise SearchQueryError("The search expression contains an unknown field operator")
+				raise SearchQueryError(_("The search expression contains an unknown field operator"))
 		if not value.strip():
-			raise SearchQueryError("A field operator must be followed by a value")
+			raise SearchQueryError(_("A field operator must be followed by a value"))
 		return SearchNode("term", field=field, value=value.strip())
 
 
