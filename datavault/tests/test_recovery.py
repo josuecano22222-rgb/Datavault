@@ -95,6 +95,8 @@ class TestDatavaultRecovery(IntegrationTestCase):
 		name = f"ÉTÉ-{self.suffix}"
 		frappe.rename_doc(PRIMARY_DOCTYPE, entry["name"], name)
 		self.assertEqual(global_search(name.lower())["total"], 1)
+		# An ASCII term also finds text next to other letters, whatever its case.
+		self.assertEqual(global_search(f"-{self.suffix.upper()}", mode="suffix")["total"], 1)
 
 	def test_changing_a_value_to_an_existing_one_is_refused(self):
 		first, second = self.create(password="first"), self.create(name="other", password="second")

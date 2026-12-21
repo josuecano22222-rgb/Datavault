@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from contextlib import nullcontext
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -90,26 +91,20 @@ def naming_series_options() -> list[str]:
 	return options or ["DER-.####", "DER-.YY.-.####"]
 
 
-def _fold_case(expression: str) -> str:
+def _fold_case(expression: str, *, ascii_only: bool = False) -> str:
 	"""Make a comparison operand case-insensitive without defeating indexes.
 
 	Frappe creates MariaDB tables with a case-insensitive collation, so wrapping the
 	column in LOWER() changes nothing except preventing use of its index.
+
+	PostgreSQL's LOWER() follows the database locale, which is many times slower than
+	folding A to Z. ``ascii_only`` says the search text needs nothing more than that.
 	"""
 
 	db_type = getattr(frappe.db, "db_type", None) or getattr(frappe.conf, "db_type", None) or "mariadb"
-	return expression if db_type == "mariadb" else f"LOWER({expression})"
-
-
-def _fold_ascii_case(expression: str) -> str:
-	"""Like ``_fold_case`` for an ASCII search term, compared with the Entry's own columns.
-
-	PostgreSQL's locale-aware LOWER() is several times slower, and every global search
-	runs it on every Entry.
-	"""
-
-	db_type = getattr(frappe.db, "db_type", None) or getattr(frappe.conf, "db_type", None) or "mariadb"
-	return expression if db_type == "mariadb" else f'LOWER({expression} COLLATE "C")'
+	if db_type == "mariadb":
+		return expression
+	return f'LOWER({expression} COLLATE "C")' if ascii_only else f"LOWER({expression})"
 
 
 def _matching_types(term: str, mode: str) -> list[str]:
@@ -237,8 +232,8 @@ class SearchEngine:
 		*,
 		case_insensitive: bool = False,
 		mode: str | None = None,
-		fold=_fold_case,
 	) -> str:
+		fold = partial(_fold_case, ascii_only=value.isascii())
 		selected_mode = mode or self.mode
 		if selected_mode not in SEARCH_MODES:
 			frappe.throw(_("Invalid search mode"), frappe.ValidationError)
@@ -298,7 +293,6 @@ class SearchEngine:
 							term.value,
 							params,
 							case_insensitive=True,
-							fold=_fold_ascii_case if term.value.isascii() else _fold_case,
 						)
 					)
 
@@ -340,12 +334,13 @@ class SearchEngine:
 	) -> str:
 		if not values:
 			return "1=0"
+		fold = partial(_fold_case, ascii_only=all(str(value).isascii() for value in values))
 		placeholders = []
 		for value in values:
 			placeholder = params.add(value)
-			placeholders.append(_fold_case(placeholder) if case_insensitive else placeholder)
+			placeholders.append(fold(placeholder) if case_insensitive else placeholder)
 		if case_insensitive:
-			return f"{_fold_case(column)} IN ({', '.join(placeholders)})"
+			return f"{fold(column)} IN ({', '.join(placeholders)})"
 		return f"{column} IN ({', '.join(placeholders)})"
 
 	def _structured_specialized_condition(self, condition: FilterCondition, params: _Params) -> str:

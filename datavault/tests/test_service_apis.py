@@ -195,6 +195,7 @@ class ServiceApiTests(unittest.TestCase):
 		self.assertEqual(engine._fold_case("`column`"), "`column`")
 		self.db.db_type = "postgres"
 		self.assertEqual(engine._fold_case("column"), "LOWER(column)")
+		self.assertEqual(engine._fold_case("column", ascii_only=True), 'LOWER(column COLLATE "C")')
 
 	def test_naming_series_follow_the_installed_doctype(self):
 		engine = importlib.import_module("datavault.search.engine")
