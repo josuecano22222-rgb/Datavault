@@ -4,6 +4,35 @@
 
 - Support all 56 credential combinations, including any non-empty combination
   of email, username, and phone identifiers with optional URL, domain, and IP.
+- Refuse a password, username, URL, or unknown value that differs from an existing
+  one only in case, accents, or trailing spaces. The entry was previously saved
+  with a link to the existing, different value and no warning.
+- Fix duplicating an Entry in the form, which stored the password record's internal
+  ID as the copy's password. See the README for a query that finds affected entries.
+- Fix background bulk creation, which never ran: every job failed on start and
+  stayed `queued`.
+- Encrypt queued bulk entries, so values no longer reach Redis, worker logs, or the
+  Error Log in plain text.
+- Stop rejected form saves from leaving unused value records behind, and keep the
+  typed text in the form.
+- Refresh PostgreSQL statistics in the benchmark, whose results were far too slow.
+- Document the security limits that follow from the fixed plain-text password field.
+- Fix exports with a row limit above 200 that is not a multiple of 200; they
+  repeated some rows and left out others.
+- Fix native report and Data Import Excel exports, and report CSV exports, that
+  rewrote values containing `<` and `>`.
+- Fix bulk retries that skipped entries whose original transaction was rolled
+  back. Bulk status now reports `failed` jobs and an `updated_at` timestamp.
+- Fix `exact_search` and `get_result_count`, which failed when called over HTTP.
+- Treat quoted search text literally, including colons, parentheses, and spaces,
+  and accept unquoted IPv6 addresses.
+- Export from the console exactly the search whose results are shown.
+- **API change:** methods that create or change data accept POST only.
+- **API change:** `validate_entry` returns `not_checked` for unreadable fields.
+- Record search exports in the Access Log.
+- Let exact and prefix email and domain searches use their MariaDB index.
+- Run CI against Frappe `version-16` on pushes to `main`, and run the stub-based
+  and JavaScript tests that were previously skipped.
 
 ## 1.1.0 — 2026-12-19
 

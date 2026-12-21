@@ -41,6 +41,35 @@ class SearchQueryTests(unittest.TestCase):
 			parse_query("passwordx:do-not-echo-this")
 		self.assertNotIn("do-not-echo-this", str(raised.exception))
 
+	def test_quoted_text_is_never_an_operator(self):
+		for query, expected in (
+			('"Pass:word1"', "Pass:word1"),
+			('"email:literal"', "email:literal"),
+			('"("', "("),
+			('")"', ")"),
+			('"AND"', "AND"),
+			('" outer "', " outer "),
+			(r"Pass\:word1", "Pass:word1"),
+			("fe80::1", "fe80::1"),
+		):
+			with self.subTest(query=query):
+				root = parse_query(query)
+				self.assertEqual((root.kind, root.field, root.value), ("term", None, expected))
+
+	def test_field_operator_keeps_quoted_colons_in_its_value(self):
+		for query, field, expected in (
+			('username:"a:b"', "username", "a:b"),
+			("ip:fe80::1", "ipv4_or_ipv6", "fe80::1"),
+			('"email":foo', "email_address", "foo"),
+		):
+			with self.subTest(query=query):
+				term = parse_query(query)
+				self.assertEqual((term.field, term.value), (field, expected))
+
+	def test_quoted_parentheses_do_not_close_a_group(self):
+		root = parse_query('(username:")" OR username:"(") AND email:foo')
+		self.assertEqual([term.value for term in iter_terms(root)], [")", "(", "foo"])
+
 	def test_term_limit_is_enforced(self):
 		with self.assertRaises(SearchQueryError):
 			parse_query(" ".join(f"username:user{index}" for index in range(51)))

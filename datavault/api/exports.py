@@ -34,6 +34,7 @@ _EXPORT_COLUMNS = [
 _EXPORT_FIELDNAMES = {fieldname for fieldname, _ in _EXPORT_COLUMNS}
 _EXPORT_LABELS = dict(_EXPORT_COLUMNS)
 _MAX_EXPORT_ROWS = 10000
+_EXPORT_PAGE_SIZE = 200
 
 
 def _json_value(value: Any, label: str) -> Any:
@@ -125,9 +126,11 @@ def _filtered_rows(
 ) -> tuple[list[dict], int]:
 	collected = []
 	page = 1
-	total = 0
+	total = None
+	# The page size must stay constant: the offset is derived from it, so shrinking
+	# the last page would re-read earlier rows and skip the remaining ones.
+	page_size = min(_EXPORT_PAGE_SIZE, max_rows)
 	while len(collected) < max_rows:
-		page_size = min(200, max_rows - len(collected))
 		result = execute_search(
 			query or "",
 			mode=mode,
@@ -140,6 +143,8 @@ def _filtered_rows(
 			page_size=page_size,
 			exclude_query=exclude_query or "",
 			filter_groups=filter_groups,
+			# Count once; the remaining pages reuse the first page's total.
+			known_total=total,
 		)
 		total = result["total"]
 		rows = result["results"]
@@ -149,7 +154,25 @@ def _filtered_rows(
 		if len(rows) < page_size:
 			break
 		page += 1
-	return collected[:max_rows], total
+	return collected[:max_rows], total or 0
+
+
+def _log_export(file_format: str, columns: list[str], *, rows: int, selected: bool) -> None:
+	"""Record who exported what, as Frappe's native exporters do.
+
+	The search text and filters are deliberately left out because either can
+	contain a stored value.
+	"""
+
+	from frappe.core.doctype.access_log.access_log import make_access_log
+
+	make_access_log(
+		doctype=PRIMARY_DOCTYPE,
+		file_type=file_format.upper(),
+		method="datavault.api.exports.export_search_results",
+		filters={"scope": "selected" if selected else "filtered", "rows": rows},
+		columns=", ".join(columns),
+	)
 
 
 def _csv_content(rows: list[dict], columns: list[str]) -> str:
@@ -244,6 +267,7 @@ def export_search_results(
 		content = _csv_content(rows, columns)
 		content_type = "text/csv; charset=utf-8"
 		encoding = None
+	_log_export(file_format, columns, rows=len(rows), selected=names is not None)
 	extension = {"csv": "csv", "xlsx": "xlsx", "json": "json"}[file_format]
 	return {
 		"filename": f"datavault-search.{extension}",

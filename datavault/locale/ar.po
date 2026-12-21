@@ -54,6 +54,10 @@ msgstr "يجب أن تتبع عامل الحقل قيمة"
 msgid "A filter value is too long"
 msgstr "قيمة التصفية طويلة جدًا"
 
+#: datavault/api/values.py:83
+msgid "A {0} that differs only in letter case, accents, or trailing spaces already exists. The new value was not saved because it cannot be stored separately."
+msgstr "توجد قيمة {0} لا تختلف إلا في حالة الأحرف أو علامات التشكيل أو المسافات في النهاية. لم تُحفظ القيمة الجديدة لأنه لا يمكن تخزينها بشكل منفصل."
+
 #: datavault/value_document.py:73
 msgid "A matching {0} record already exists"
 msgstr "يوجد سجل مطابق من نوع {0} بالفعل"

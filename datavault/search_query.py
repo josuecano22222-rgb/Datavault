@@ -7,6 +7,7 @@ contain the query or a term value because a term can be a password.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from dataclasses import dataclass
 from typing import TypeAlias
@@ -27,7 +28,10 @@ class SearchQueryError(DatavaultValidationError):
 @dataclass(frozen=True)
 class Token:
 	value: str
+	# True when any part was quoted or escaped, so the text is never an operator.
 	quoted: bool = False
+	# Position of the first colon that was neither quoted nor escaped.
+	separator: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,7 @@ def _tokenize(text: str) -> list[Token]:
 
 		value: list[str] = []
 		quoted = False
+		separator: int | None = None
 		while index < length and not text[index].isspace() and text[index] not in "()":
 			char = text[index]
 			if char in "\"'":
@@ -90,16 +95,31 @@ def _tokenize(text: str) -> list[Token]:
 					raise SearchQueryError(_("The search expression contains an unclosed quote"))
 				continue
 			if char == "\\":
+				quoted = True
 				index += 1
 				if index >= length:
 					raise SearchQueryError(_("The search expression contains an incomplete escape"))
 				value.append(text[index])
 				index += 1
 				continue
+			if char == ":" and separator is None:
+				separator = len(value)
 			value.append(char)
 			index += 1
-		tokens.append(Token("".join(value), quoted=quoted))
+		tokens.append(Token("".join(value), quoted=quoted, separator=separator))
 	return tokens
+
+
+def _is_parenthesis(token: Token | None, parenthesis: str) -> bool:
+	return bool(token and not token.quoted and token.value == parenthesis)
+
+
+def _is_ip_address(value: str) -> bool:
+	try:
+		ipaddress.ip_address(value)
+	except ValueError:
+		return False
+	return True
 
 
 def _is_boolean(token: Token | None, operator: str) -> bool:
@@ -107,7 +127,7 @@ def _is_boolean(token: Token | None, operator: str) -> bool:
 
 
 def _starts_unary(token: Token | None) -> bool:
-	if token is None or token.value == ")":
+	if token is None or _is_parenthesis(token, ")"):
 		return False
 	if not token.quoted and token.value.upper() in {"AND", "OR"}:
 		return False
@@ -141,7 +161,7 @@ class QueryParser:
 	def parse(self) -> SearchNode:
 		root = self.parse_or()
 		if self.peek() is not None:
-			if self.peek().value == ")":
+			if _is_parenthesis(self.peek(), ")"):
 				raise SearchQueryError(_("The search expression has an unmatched closing parenthesis"))
 			raise SearchQueryError(_("The search expression could not be parsed"))
 		return root
@@ -184,14 +204,14 @@ class QueryParser:
 		token = self.peek()
 		if token is None:
 			raise SearchQueryError(_("The search expression is incomplete"))
-		if token.value == "(":
+		if _is_parenthesis(token, "("):
 			self.take()
 			node = self.parse_or()
-			if self.peek() is None or self.peek().value != ")":
+			if not _is_parenthesis(self.peek(), ")"):
 				raise SearchQueryError(_("The search expression has an unmatched opening parenthesis"))
 			self.take()
 			return node
-		if token.value == ")" or (not token.quoted and token.value.upper() in _BOOLEAN):
+		if _is_parenthesis(token, ")") or (not token.quoted and token.value.upper() in _BOOLEAN):
 			raise SearchQueryError(_("A search term was expected"))
 		self.take()
 		return self.make_term(token)
@@ -205,8 +225,10 @@ class QueryParser:
 			raise SearchQueryError(_("Search terms cannot be empty"))
 		field = None
 		value = raw
-		if ":" in raw:
-			prefix, possible_value = raw.split(":", 1)
+		# Only an unquoted colon separates a field from its value.  A bare IPv6
+		# address also contains colons but is a value, not a field operator.
+		if token.separator is not None and not _is_ip_address(raw):
+			prefix, possible_value = raw[: token.separator], raw[token.separator + 1 :]
 			alias = prefix.strip().lower()
 			if alias in FIELD_ALIASES:
 				field = FIELD_ALIASES[alias]
@@ -215,7 +237,9 @@ class QueryParser:
 				raise SearchQueryError(_("The search expression contains an unknown field operator"))
 		if not value.strip():
 			raise SearchQueryError(_("A field operator must be followed by a value"))
-		return SearchNode("term", field=field, value=value.strip())
+		# Unquoted text cannot contain whitespace, so any that remains was typed
+		# deliberately inside quotes and is part of the value.
+		return SearchNode("term", field=field, value=value)
 
 
 def parse_query(text: str) -> SearchNode:

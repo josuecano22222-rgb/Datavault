@@ -12,6 +12,7 @@ from datavault.datavault_config import (
 	VALUE_FIELDS,
 	DatavaultValidationError,
 	get_field_label,
+	lookup_value_key,
 	normalize_value,
 )
 from datavault.native_values import can_read_value
@@ -46,6 +47,7 @@ def _find_by_value(
 	*,
 	include_value: bool = True,
 	check_value_permission: bool | None = None,
+	reject_variant: bool = True,
 ):
 	doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 	require_permission(doctype, "read")
@@ -71,7 +73,25 @@ def _find_by_value(
 		frappe.throw(
 			_("Multiple matching specialized records exist; contact an administrator"), frappe.ValidationError
 		)
-	return rows[0] if rows else None
+	if not rows:
+		return None
+	# The database collation also matches values that differ in case, accents, or
+	# trailing spaces. Linking one of those would silently store another password.
+	# The stored value is read only for this comparison and never returned.
+	stored = rows[0].get(value_field) if include_value else None
+	if stored is None:
+		stored = frappe.db.get_value(doctype, rows[0].get("name"), value_field)
+	if lookup_value_key(fieldname, stored) == lookup_value_key(fieldname, value):
+		return rows[0]
+	if reject_variant:
+		frappe.throw(
+			_(
+				"A {0} that differs only in letter case, accents, or trailing spaces already exists. "
+				"The new value was not saved because it cannot be stored separately."
+			).format(get_field_label(fieldname)),
+			frappe.ValidationError,
+		)
+	return None
 
 
 def _find_by_name(fieldname: str, name: str, *, include_value: bool = True):
@@ -162,7 +182,13 @@ def lookup_value(doctype: str, value: str, include_password: bool = False, retur
 	require_authentication()
 	fieldname = _resolve_field(doctype)
 	value = _normalize(fieldname, value)
-	row = _find_by_value(fieldname, value, include_value=return_value, check_value_permission=True)
+	row = _find_by_value(
+		fieldname,
+		value,
+		include_value=return_value,
+		check_value_permission=True,
+		reject_variant=False,
+	)
 	if not row:
 		return None
 	return _serialize(fieldname, row, return_value=return_value)
@@ -215,7 +241,7 @@ def _find_or_create_value(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def find_or_create_value(
 	doctype: str,
 	value: str,

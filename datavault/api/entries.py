@@ -192,7 +192,7 @@ def get_form_metadata():
 	}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def resolve_link(
 	doctype: str,
 	value: str = "",
@@ -233,7 +233,7 @@ def resolve_link(
 	}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def create_entry(data: Any = None, values: Any = None, links: Any = None, include_password: bool = False):
 	"""Create an entry from raw values and/or existing specialized Link names."""
 
@@ -242,7 +242,7 @@ def create_entry(data: Any = None, values: Any = None, links: Any = None, includ
 	return _save_entry(payload)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def update_entry(
 	name: str,
 	data: Any = None,
@@ -373,12 +373,25 @@ def validate_entry(data: Any = None, values: Any = None, links: Any = None, incl
 			# selected document exists and is readable by the current user.
 			resolve_value_for_entry(get_doctype_for_field(fieldname), "", link_name=link)
 
+	from datavault.native_values import can_read_entry_value
+
 	would_create = []
+	not_checked = []
 	for fieldname, value in normalized.items():
 		if not value or fieldname in link_values:
+			continue
+		if not can_read_entry_value(fieldname):
+			# Reporting a match would let the caller test guesses against values
+			# they are not allowed to read.
+			not_checked.append(fieldname)
 			continue
 		doctype = get_doctype_for_field(fieldname)
 		row = lookup_value_for_entry(doctype, value)
 		if not row:
 			would_create.append(fieldname)
-	return {"valid": True, "type": combination_type, "would_create": would_create}
+	return {
+		"valid": True,
+		"type": combination_type,
+		"would_create": would_create,
+		"not_checked": not_checked,
+	}

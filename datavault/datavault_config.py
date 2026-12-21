@@ -189,10 +189,14 @@ def normalize_value(fieldname: str, value: Any) -> str:
 
 
 def lookup_value_key(fieldname: str, value: str) -> str:
-	"""Return the comparison key used for case normalization rules."""
+	"""Return the key deciding whether two values are the same.
+
+	Domains, email addresses, and hexadecimal IPv6 digits ignore case. Everything
+	else, including passwords, must match exactly.
+	"""
 
 	value = normalize_value(fieldname, value)
-	if fieldname in {"domain_name", "email_address"}:
+	if fieldname in {"domain_name", "email_address", "ipv4_or_ipv6"}:
 		return value.casefold()
 	return value
 

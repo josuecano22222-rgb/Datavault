@@ -351,6 +351,67 @@ class NativeAdapterTests(unittest.TestCase):
 			["name", "url_name", "password", "`tabDatavault Entry`.`owner`"],
 		)
 
+	def _html_like_report(self, file_format_type):
+		def get_list(doctype, fields=None, filters=None, **kwargs):
+			if doctype == "URL Datavault":
+				return [_Dict(name="URL-1", url_name="https://example.test/?q=<b>x</b>")]
+			if doctype == "Password Datavault":
+				return [_Dict(name="PASS-1", password="p<b>ss")]
+			return []
+
+		self.native_report.frappe.get_list = get_list
+		xlsx = sys.modules["frappe.utils.xlsxutils"]
+		xlsx.handle_html = lambda value: value.replace("<", "").replace(">", "") + "|converted"
+
+		def make_xlsx(data, sheet_name, **kwargs):
+			self.seen["xlsx"] = (data, sheet_name)
+			return types.SimpleNamespace(getvalue=lambda: b"xlsx-bytes")
+
+		xlsx.make_xlsx = make_xlsx
+		form = _Dict(
+			doctype=PRIMARY_DOCTYPE,
+			fields=["name", "url_name", "password", "type"],
+			file_format_type=file_format_type,
+			title="Entries",
+			filters=[],
+			as_list=True,
+		)
+		self.native_report._export_query(form, {}, populate_response=False)
+
+	def test_report_exports_keep_html_like_values_literal(self):
+		for file_format_type in ("CSV", "Excel"):
+			with self.subTest(file_format_type=file_format_type):
+				self._html_like_report(file_format_type)
+				if file_format_type == "CSV":
+					row = self.seen["csv_data"][1]
+				else:
+					data, sheet_name = self.seen["xlsx"]
+					row = data[1]
+					# Any other name makes Frappe's writer convert every cell again.
+					self.assertEqual(sheet_name, "Data Export")
+				self.assertEqual(row[2:4], ["https://example.test/?q=<b>x</b>", "p<b>ss"])
+				# Ordinary columns keep Frappe's native conversion.
+				self.assertEqual(row[1], "DER-0001|converted")
+				self.assertEqual(row[4], "USERNAME_PASSWORD|converted")
+
+	def test_data_import_excel_export_keeps_values_literal(self):
+		xlsx = sys.modules["frappe.utils.xlsxutils"]
+		calls = []
+
+		def make_xlsx(data, sheet_name, **kwargs):
+			calls.append((data, sheet_name))
+			return types.SimpleNamespace(getvalue=lambda: b"xlsx-bytes")
+
+		xlsx.make_xlsx = make_xlsx
+		exporter = object.__new__(self.native_export.DatavaultEntryExporter)
+		exporter.doctype = PRIMARY_DOCTYPE
+		exporter.file_type = "Excel"
+		exporter.fields = []
+		exporter.get_csv_array_for_export = lambda: [["Username"], ["a<b>c"]]
+		exporter.build_response()
+		self.assertEqual(calls, [([["Username"], ["a<b>c"]], "Data Export")])
+		self.assertEqual(self.seen["binary_response"], (PRIMARY_DOCTYPE, "xlsx", b"xlsx-bytes"))
+
 	def test_report_execution_strips_serialized_permission_bypass_flags(self):
 		form = _Dict(
 			doctype=PRIMARY_DOCTYPE,

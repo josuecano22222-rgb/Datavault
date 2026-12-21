@@ -8,7 +8,7 @@ You can install this app using the [bench](https://github.com/frappe/bench) CLI:
 
 ```bash
 cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch version-16
+bench get-app $URL_OF_THIS_REPO --branch main
 bench install-app datavault
 ```
 
@@ -68,8 +68,9 @@ unauthorized specialized values are omitted rather than exposed as Link IDs.
 **Datavault Entry Values** is the default Entry Print Format. Printing uses the
 same permission checks and omits values the current user cannot read. The form
 resolves manual input as raw text and autocomplete selections as explicit Links.
-Save waits for server-issued, short-lived resolution grants; a browser-supplied
-raw/Link mode or grant token is never treated as authority by itself. In
+Typed text is sent with the Entry and resolved in the same transaction, so a
+rejected save creates no value records. Selected Links use server-issued,
+short-lived resolution grants; a browser-supplied raw/Link mode or grant token is never treated as authority by itself. In
 particular, an opaque password document name is never inferred from raw password
 text.
 
@@ -125,13 +126,13 @@ applies to other locales; create a new catalog with `bench create-po-file <local
 --app datavault`. After adding or changing translatable source text, regenerate
 the POT and sync PO files before compiling.
 
-To update an existing bench checkout from the Datavault feature branch, run
-these commands from its app directory (with no uncommitted local changes):
+To update an existing bench checkout, run these commands from its app directory (with no uncommitted local changes):
 
 ```bash
 cd <frappe-bench>/apps/datavault
-git pull --ff-only origin arena/11568444-datavault
+git pull --ff-only origin main
 cd ../..
+bench --site <site-name> migrate
 bench build --app datavault
 bench --site <site-name> clear-cache
 ```
@@ -141,7 +142,9 @@ bench --site <site-name> clear-cache
 pages. CSV remains the default. Exports contain the original plaintext values,
 including passwords, when the authenticated user has the ordinary DocType read
 permissions; there is no password-specific export restriction. Unauthorized
-specialized values are not returned. XLSX export requires `openpyxl` in the
+specialized values are not returned. Every export is recorded in Frappe's Access
+Log with its format, columns, and row count, but never its search text. XLSX
+export requires `openpyxl` in the
 Frappe environment.
 
 The structured filter API accepts the same tree as `filter_groups`, for example:
@@ -165,6 +168,64 @@ The structured filter API accepts the same tree as `filter_groups`, for example:
 }
 ```
 
+### API notes
+
+- A value matching an existing one except for case, accents, or trailing spaces is
+  refused with an explanation, because the database cannot store both. Domains,
+  email addresses, and IPv6 addresses ignore case and reuse the existing record.
+- Methods that create or change data (`create_entry`, `update_entry`,
+  `resolve_link`, `find_or_create_value`, `bulk_create_entries`, and
+  `retry_failed_entries`) accept **POST** only.
+- Text in quotes is always literal in a search: `"a:b"` finds `a:b`, while
+  `username:"a:b"` limits it to one field. Spaces inside quotes are kept. IPv6
+  addresses can be typed without quotes.
+- An `idempotency_key` is remembered for 24 hours, starting when its entry is
+  committed. Retrying after a timeout or rollback therefore creates the missing
+  entries. Do not submit the same keys from two requests at the same time.
+- `get_bulk_status` returns `queued`, `running`, `completed`,
+  `completed_with_errors`, or `failed`, with an `updated_at` Unix timestamp. A
+  `running` job whose timestamp stops changing has lost its worker.
+- `validate_entry` lists fields the user may not read in `not_checked` instead of
+  reporting whether their value exists.
+
+### Known security limits
+
+Passwords are stored and shown as plain text by design. The **Password Datavault**
+`password` field and its definition are fixed and must not be changed. The
+following improvements were left out because they need a change to that field:
+
+| Not changed | Consequence | Would require |
+| --- | --- | --- |
+| Encryption, hashing, or masking | Anyone who can read the table, a backup, or the record can read the password. | A different field type or stored format |
+| `in_global_search` | Frappe can copy passwords into its global search table. Results still respect read permission. | Clearing the flag |
+| `in_preview`, `in_list_view`, `in_filter`, and `search_fields` | Passwords appear in previews, lists, and filters for permitted users. | Changing the flags |
+| Column collation and unique index | On MariaDB, `Hunter2` and `hunter2` cannot both be stored. The second is refused with an explanation. | A case-sensitive column |
+
+These copies are made by Frappe, not by the field. They remain because removing
+them would also remove a Frappe feature:
+
+- **Deleted Document** keeps the full text of a deleted password so that it can be
+  restored. Purge it from that list, or set a retention period in **Log Settings**.
+- **Error Log** can include the request data of an API call that crashes. Restrict
+  access to it and set a retention period.
+
+Bulk jobs are encrypted while queued, so their values do not reach Redis, worker
+logs, or the Error Log. To limit exposure, restrict the **Password Datavault**
+role permissions, use HTTPS, and encrypt database backups and disks.
+
+### Repairing entries duplicated by older versions
+
+Before this fix, duplicating an Entry in the form stored the password record's
+internal ID as the copy's password. This read-only MariaDB query lists the
+affected entries and the record that holds the intended password:
+
+```sql
+SELECT e.name AS entry, original.name AS original_password_record
+FROM `tabDatavault Entry` e
+JOIN `tabPassword Datavault` stored ON stored.name = e.password
+JOIN `tabPassword Datavault` original ON original.name = stored.password;
+```
+
 ### Contributing
 
 This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
@@ -180,11 +241,31 @@ Pre-commit is configured to use the following tools for checking and formatting 
 - eslint
 - prettier
 - pyupgrade
+
+### Tests
+
+The tests that use stubs need no bench:
+
+```bash
+pip install pytest openpyxl xlrd jinja2
+python -m pytest datavault/tests
+node --test datavault/tests/js/*.test.mjs
+```
+
+The integration tests need a Frappe v16 site:
+
+```bash
+bench --site <test-site> set-config allow_tests true
+bench --site <test-site> run-tests --app datavault
+```
+
 ### CI
 
 This app can use GitHub Actions for CI. The following workflows are configured:
 
-- CI: Installs this app and runs unit tests on every push to `develop` branch.
+- CI: Runs on every pull request and every push to `main`. One job runs the
+  stub-based Python tests and the JavaScript tests without Frappe; the other
+  installs the app on Frappe `version-16` with MariaDB and runs the rest.
 - Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
 
 

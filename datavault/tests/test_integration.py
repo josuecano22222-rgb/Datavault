@@ -14,9 +14,10 @@ except ImportError:
 if frappe is not None:
 	from frappe.tests import IntegrationTestCase
 
-	from datavault.api.entries import create_entry, get_entry, resolve_link, update_entry
+	from datavault.api.bulk import bulk_create_entries, retry_failed_entries
+	from datavault.api.entries import create_entry, get_entry, resolve_link, update_entry, validate_entry
 	from datavault.api.exports import export_search_results
-	from datavault.api.search import global_search
+	from datavault.api.search import exact_search, get_result_count, global_search
 	from datavault.api.values import find_or_create_value, lookup_value
 else:
 	IntegrationTestCase = unittest.TestCase
@@ -200,6 +201,142 @@ class TestDatavaultIntegration(IntegrationTestCase):
 		resolved = resolve_link("Password Datavault", link_name=created["name"], name=entry["name"])
 		self.assertEqual(resolved["name"], created["name"])
 		self.assertNotIn("value", resolved)
+
+	def test_search_wrappers_tolerate_frappe_request_metadata(self):
+		username = f"wrapper-{self.suffix}"
+		self.create("USERNAME_PASSWORD", {"username": username, "password": f"synthetic-{self.suffix}"})
+		for method in (exact_search, get_result_count):
+			with self.subTest(method=method.__name__):
+				# Frappe's HTTP handler passes the whole form dictionary, with cmd.
+				result = frappe.call(method, query=f"username:{username}", cmd="ignored")
+				self.assertEqual(result["total"], 1)
+
+	def test_state_changing_methods_accept_only_post(self):
+		methods = (
+			bulk_create_entries,
+			create_entry,
+			find_or_create_value,
+			resolve_link,
+			retry_failed_entries,
+			update_entry,
+		)
+		for method in methods:
+			with self.subTest(method=method.__name__):
+				allowed = frappe.allowed_http_methods_for_whitelisted_func[method]
+				self.assertEqual(tuple(allowed), ("POST",))
+
+	def test_limited_export_has_no_repeated_or_missing_rows(self):
+		prefix = f"page-{self.suffix}"
+		for index in range(205):
+			self.create(
+				"USERNAME_PASSWORD",
+				{"username": f"{prefix}-{index}", "password": f"synthetic-{self.suffix}"},
+			)
+		options = {"query": f"username:{prefix}", "columns": ["name"], "file_format": "json"}
+		complete = frappe.parse_json(export_search_results(**options)["content"])
+		limited = export_search_results(max_rows=203, **options)
+		self.assertEqual(len(complete), 205)
+		self.assertEqual(frappe.parse_json(limited["content"]), complete[:203])
+		self.assertTrue(limited["truncated"])
+
+	def test_search_export_is_logged_without_the_query(self):
+		query = f"confidential-{self.suffix}"
+		export_search_results(query=query)
+		log = frappe.get_last_doc("Access Log", filters={"export_from": "Datavault Entry"})
+		self.assertEqual(log.user, frappe.session.user)
+		self.assertNotIn(query, log.as_json())
+
+	def test_native_report_export_keeps_html_like_values(self):
+		from datavault.native_report_export import _export_query
+
+		password = f"a<b>{self.suffix}</b>_*"
+		entry = self.create("USERNAME_PASSWORD", {"username": f"html-{self.suffix}", "password": password})
+		form = {
+			"doctype": "Datavault Entry",
+			"fields": ["name", "password"],
+			"filters": [["name", "=", entry["name"]]],
+			"file_format_type": "Excel",
+			"as_list": True,
+		}
+		_title, extension, content = _export_query(form, {}, populate_response=False)
+		self.assertEqual(extension, "xlsx")
+
+		from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
+
+		rows = read_xlsx_file_from_attached_file(fcontent=content)
+		self.assertIn(password, rows[1])
+
+	def test_password_variant_never_links_another_password(self):
+		password = f"synthetic-{self.suffix}"
+		self.create("USERNAME_PASSWORD", {"username": f"first-{self.suffix}", "password": password})
+		for index, variant in enumerate((password.upper(), f"{password} ")):
+			values = {"username": f"variant-{index}-{self.suffix}", "password": variant}
+			with self.subTest(variant=repr(variant)):
+				if frappe.db.db_type == "mariadb":
+					# Its collation cannot store both, so the Entry must be refused.
+					self.assertIsNone(lookup_value("Password Datavault", variant))
+					with self.assertRaises(frappe.ValidationError):
+						self.create("USERNAME_PASSWORD", values)
+				else:
+					entry = self.create("USERNAME_PASSWORD", values)
+					self.assertEqual(get_entry(entry["name"])["password"], variant)
+
+	def test_background_bulk_job_runs_and_carries_no_plaintext(self):
+		import inspect
+		from unittest.mock import patch
+
+		from datavault.api.bulk import get_bulk_status
+
+		secret = f"synthetic-{self.suffix}"
+		username = f"queued-{self.suffix}"
+		entries = [
+			{"type": "USERNAME_PASSWORD", "username": username, "password": secret},
+			{"type": "USERNAME_PASSWORD", "username": f"incomplete-{self.suffix}"},
+		]
+		options = inspect.signature(frappe.enqueue).parameters
+		with patch.object(frappe, "enqueue") as enqueue:
+			job_id = bulk_create_entries(entries, background=True)["job_id"]
+		(method,), queued = enqueue.call_args
+		self.assertNotIn(secret, str(queued))
+		self.assertNotIn(username, str(queued))
+
+		# Frappe keeps its own options and passes only the rest to the method.
+		arguments = {key: value for key, value in queued.items() if key not in options}
+		with patch.object(frappe.db, "commit"):
+			frappe.get_attr(method)(**arguments)
+		status = get_bulk_status(job_id)
+		self.assertEqual((status["state"], status["processed"]), ("completed_with_errors", 2))
+		self.assertEqual([failure["index"] for failure in status["failures"]], [1])
+		self.assertEqual(global_search(f"username:{username}")["total"], 1)
+
+	def test_user_without_roles_cannot_read_or_probe_values(self):
+		username = f"private-{self.suffix}"
+		entry = self.create(
+			"USERNAME_PASSWORD", {"username": username, "password": f"synthetic-{self.suffix}"}
+		)
+		user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": f"reader-{self.suffix}@example.com",
+				"first_name": "Reader",
+				"send_welcome_email": 0,
+			}
+		).insert()
+		calls = {
+			"get_entry": lambda: get_entry(entry["name"]),
+			"global_search": lambda: global_search(username),
+			"get_result_count": lambda: get_result_count(username),
+			"export_search_results": lambda: export_search_results(query=username),
+			"lookup_value": lambda: lookup_value("Username Datavault", username),
+			"validate_entry": lambda: validate_entry(
+				data={"type": "USERNAME_PASSWORD"},
+				values={"username": username, "password": "guess"},
+			),
+		}
+		with self.set_user(user.name):
+			for name, call in calls.items():
+				with self.subTest(name=name), self.assertRaises(frappe.PermissionError):
+					call()
 
 
 if __name__ == "__main__":

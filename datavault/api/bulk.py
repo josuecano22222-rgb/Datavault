@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
+from functools import partial
 from typing import Any
 
 import frappe
@@ -19,6 +21,8 @@ def _cache_key(job_id: str, suffix: str = "status") -> str:
 
 
 def _set_status(job_id: str, status: dict) -> None:
+	# The timestamp lets a client recognize a job whose worker was killed.
+	status["updated_at"] = int(time.time())
 	frappe.cache().set_value(_cache_key(job_id), status, expires_in_sec=86400)
 
 
@@ -44,6 +48,48 @@ def _normalize_entries(entries: list[dict]) -> list[dict]:
 			item["idempotency_key"] = _idempotency_token(key)
 		normalized.append(item)
 	return normalized
+
+
+def _seal_entries(entries: list[dict]) -> str:
+	"""Encrypt queued entries with the site's key.
+
+	Redis keeps job arguments after the job ends, and Frappe copies them into the
+	Error Log when a job crashes. Neither place may hold the plaintext values. This
+	covers only the copy in transit; stored values are unaffected.
+	"""
+
+	from frappe.utils.password import encrypt
+
+	return encrypt(json.dumps(entries, default=str))
+
+
+def _open_entries(sealed: str | list[dict]) -> list[dict]:
+	# Jobs queued before payloads were encrypted still carry a plain list.
+	if isinstance(sealed, list):
+		return sealed
+
+	from frappe.utils.password import decrypt
+
+	return json.loads(decrypt(sealed))
+
+
+def _is_job_timeout(exc: Exception) -> bool:
+	try:
+		from rq.timeouts import JobTimeoutException
+	except ImportError:
+		return False
+	return isinstance(exc, JobTimeoutException)
+
+
+def _remember_after_commit(cache_key: str, entry_name: str) -> None:
+	"""Record an idempotency key only once its entry is durably stored.
+
+	A key written before the commit would outlive a rolled-back transaction, and a
+	retry would then skip the lost entry.  Frappe discards pending callbacks on
+	rollback, so the key and the entry stay consistent.
+	"""
+
+	frappe.db.after_commit.add(partial(frappe.cache().set_value, cache_key, entry_name, expires_in_sec=86400))
 
 
 def _parse_entries(entries: Any) -> list[dict]:
@@ -85,48 +131,57 @@ def _process_entries(entries: list[dict], batch_size: int, job_id: str | None = 
 				token = idempotency_key
 				cache_key = f"datavault:bulk-entry:{frappe.session.user}:{token}"
 				existing = frappe.cache().get_value(cache_key)
-				if existing:
+				if existing or token in seen_keys:
 					status["processed"] += 1
 					continue
-				if token in seen_keys:
-					status["processed"] += 1
-					continue
-				seen_keys.add(token)
 			try:
 				result = create_entry(entry)
 				if idempotency_key:
-					frappe.cache().set_value(cache_key, result["name"], expires_in_sec=86400)
-			except Exception:
+					seen_keys.add(token)
+					_remember_after_commit(cache_key, result["name"])
+			except Exception as exc:
+				if _is_job_timeout(exc):
+					raise
+				# The exception type is safe to log; its text could contain a value.
+				frappe.logger("datavault.bulk").warning(
+					f"Bulk entry {index} of job {job_id or 'inline'} failed: {type(exc).__name__}"
+				)
 				# Do not store exception text or the entry payload in progress metadata.
 				status["failures"].append({"index": index, "error": "Entry could not be created"})
 			status["processed"] += 1
 		if job_id:
-			_set_status(job_id, status)
+			# Commit first so the reported progress never runs ahead of stored rows.
 			if frappe.flags.get("in_background_job"):
 				frappe.db.commit()
+			_set_status(job_id, status)
 	status["state"] = "completed" if not status["failures"] else "completed_with_errors"
 	if job_id:
 		_set_status(job_id, status)
 	return status
 
 
-def _process_background(entries: list[dict], batch_size: int, user: str, job_id: str) -> dict:
+def _process_background(entries: str | list[dict], batch_size: int, user: str, bulk_job_id: str) -> dict:
 	previous_user = frappe.session.user
 	frappe.set_user(user)
 	try:
 		frappe.flags.in_background_job = True
-		return _process_entries(entries, batch_size, job_id)
+		return _process_entries(_open_entries(entries), batch_size, bulk_job_id)
+	except Exception:
+		status = frappe.cache().get_value(_cache_key(bulk_job_id)) or {"job_id": bulk_job_id}
+		status["state"] = "failed"
+		_set_status(bulk_job_id, status)
+		raise
 	finally:
 		frappe.flags.in_background_job = False
 		frappe.set_user(previous_user)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def bulk_create_entries(entries: Any, batch_size: int = 50, background: bool = False):
 	"""Create entries in bounded batches, optionally through a Frappe long job.
 
 	Clients can supply an ``idempotency_key`` on each entry. Retrying with the same
-	key reuses the cached entry name instead of creating a duplicate.
+	key within 24 hours skips entries that were already stored.
 	"""
 
 	require_authentication()
@@ -139,10 +194,11 @@ def bulk_create_entries(entries: Any, batch_size: int = 50, background: bool = F
 		_set_status(job_id, status)
 		frappe.enqueue(
 			"datavault.api.bulk._process_background",
-			entries=entries,
+			entries=_seal_entries(entries),
 			batch_size=batch_size,
 			user=frappe.session.user,
-			job_id=job_id,
+			# Not ``job_id``: enqueue keeps that name for itself and would drop it.
+			bulk_job_id=job_id,
 			queue="long",
 			timeout=3600,
 		)
@@ -161,7 +217,7 @@ def get_bulk_status(job_id: str):
 	return status
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def retry_failed_entries(entries: Any, batch_size: int = 50):
 	"""Retry failed entries; reuse idempotency keys from the original submission."""
 

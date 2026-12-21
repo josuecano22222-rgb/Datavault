@@ -93,6 +93,22 @@ def _insert_rows(doctype: str, columns: list[str], rows: list[dict]) -> None:
 		)
 
 
+def _refresh_statistics() -> None:
+	"""Give PostgreSQL's planner statistics for the rows inserted above.
+
+	Without them it assumes tiny tables and picks a plan hundreds of times slower
+	than on a real site. MariaDB is skipped: ANALYZE TABLE commits the transaction,
+	so the synthetic rows could no longer be rolled back.
+	"""
+
+	from datavault.api.security import table_name
+
+	if frappe.db.db_type != "postgres":
+		return
+	for doctype in (PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())):
+		frappe.db.sql(f"ANALYZE {table_name(doctype)}")
+
+
 def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 	"""Generate a disposable data set in the current transaction (never commit here)."""
 
@@ -162,6 +178,7 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 		"idx",
 	]
 	_insert_rows(PRIMARY_DOCTYPE, columns, primary_rows)
+	_refresh_statistics()
 	return {"run_id": run_id, "per_field": per_field}
 
 

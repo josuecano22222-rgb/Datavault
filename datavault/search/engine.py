@@ -73,6 +73,29 @@ def _list_value(value: Any) -> list:
 	return list(value)
 
 
+def naming_series_options() -> list[str]:
+	"""Return the installed naming series, with static options as a safe fallback."""
+
+	try:
+		field = frappe.get_meta(PRIMARY_DOCTYPE).get_field("naming_series")
+		options = [option.strip() for option in (field.options or "").splitlines() if option.strip()]
+	except Exception:
+		# Metadata may not be ready during installation.
+		options = []
+	return options or ["DER-.####", "DER-.YY.-.####"]
+
+
+def _fold_case(expression: str) -> str:
+	"""Make a comparison operand case-insensitive without defeating indexes.
+
+	Frappe creates MariaDB tables with a case-insensitive collation, so wrapping the
+	column in LOWER() changes nothing except preventing use of its index.
+	"""
+
+	db_type = getattr(frappe.db, "db_type", None) or getattr(frappe.conf, "db_type", None) or "mariadb"
+	return expression if db_type == "mariadb" else f"LOWER({expression})"
+
+
 def _escape_like(value: str) -> str:
 	return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -175,7 +198,7 @@ class SearchEngine:
 			selected_mode = "partial"
 		if selected_mode == "exact":
 			if case_insensitive:
-				return f"LOWER({column}) = LOWER({params.add(value)})"
+				return f"{_fold_case(column)} = {_fold_case(params.add(value))}"
 			return f"{column} = {params.add(value)}"
 		escaped = _escape_like(value)
 		if selected_mode == "prefix":
@@ -185,7 +208,7 @@ class SearchEngine:
 		else:
 			pattern = f"%{escaped}%"
 		if case_insensitive:
-			return f"LOWER({column}) LIKE LOWER({params.add(pattern)})"
+			return f"{_fold_case(column)} LIKE {_fold_case(params.add(pattern))}"
 		return f"{column} LIKE {params.add(pattern)}"
 
 	@staticmethod
@@ -262,9 +285,9 @@ class SearchEngine:
 		placeholders = []
 		for value in values:
 			placeholder = params.add(value)
-			placeholders.append(f"LOWER({placeholder})" if case_insensitive else placeholder)
+			placeholders.append(_fold_case(placeholder) if case_insensitive else placeholder)
 		if case_insensitive:
-			return f"LOWER({column}) IN ({', '.join(placeholders)})"
+			return f"{_fold_case(column)} IN ({', '.join(placeholders)})"
 		return f"{column} IN ({', '.join(placeholders)})"
 
 	def _structured_specialized_condition(self, condition: FilterCondition, params: _Params) -> str:
@@ -397,9 +420,9 @@ class SearchEngine:
 			placeholders = [params.add(value) for value in self.types]
 			where.append(f"{primary('type')} IN ({', '.join(placeholders)})")
 		naming_series = _list_value(self.filters.get("naming_series"))
-		allowed_series = {"DER-.####", "DER-.YY.-.####"}
 		if naming_series:
 			self._require_primary_read("naming_series")
+			allowed_series = set(naming_series_options())
 			if any(value not in allowed_series for value in naming_series):
 				frappe.throw(_("Invalid naming series filter"), frappe.ValidationError)
 			where.append(f"{primary('naming_series')} IN ({', '.join(params.add(v) for v in naming_series)})")
@@ -530,7 +553,14 @@ class SearchEngine:
 		sql = f"EXPLAIN SELECT {', '.join(self._select_columns())} FROM {table_name(PRIMARY_DOCTYPE)}{where}"
 		return frappe.db.sql(sql, params, as_dict=True)
 
-	def execute(self, page: int = 1, page_size: int = 25, *, count_only: bool = False) -> dict:
+	def execute(
+		self,
+		page: int = 1,
+		page_size: int = 25,
+		*,
+		count_only: bool = False,
+		known_total: int | None = None,
+	) -> dict:
 		page, page_size, offset = validate_pagination(page, page_size)
 		if not self.scopes:
 			return {
@@ -549,8 +579,11 @@ class SearchEngine:
 		timeout = getattr(frappe.db, "execution_timeout", None)
 		context = timeout(30) if callable(timeout) else nullcontext()
 		with context:
-			count_rows = frappe.db.sql(f"SELECT COUNT(*) FROM {primary}{where}", params, as_list=True)
-			total = int(count_rows[0][0]) if count_rows else 0
+			if known_total is None:
+				count_rows = frappe.db.sql(f"SELECT COUNT(*) FROM {primary}{where}", params, as_list=True)
+				total = int(count_rows[0][0]) if count_rows else 0
+			else:
+				total = known_total
 			if count_only:
 				return {"total": total, "page": page, "page_size": page_size, "results": []}
 			page_params = dict(params)
@@ -590,6 +623,7 @@ def execute_search(
 	root: SearchNode | None = None,
 	count_only: bool = False,
 	filter_groups: Any = None,
+	known_total: int | None = None,
 ) -> dict:
 	"""Execute a parsed or text query with the same server-side safeguards."""
 
@@ -616,4 +650,4 @@ def execute_search(
 		sort=sort,
 		filter_groups=filter_groups,
 	)
-	return engine.execute(page, page_size, count_only=count_only)
+	return engine.execute(page, page_size, count_only=count_only, known_total=known_total)
