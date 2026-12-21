@@ -11,7 +11,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 import frappe
 
@@ -57,7 +57,7 @@ def wait_before_retry(attempt: int) -> None:
 	time.sleep(random.uniform(0.02, 0.05) * 2**attempt)
 
 
-def _discard_messages(count: int) -> None:
+def discard_messages(count: int) -> None:
 	"""Drop messages shown by an attempt that was undone and repeated."""
 
 	log = getattr(frappe.local, "message_log", None)
@@ -97,13 +97,15 @@ def run_with_retry(operation: Callable[[], Any]) -> Any:
 			if not owner or attempt == MAX_ATTEMPTS - 1:
 				raise_conflict(exc)
 		frappe.db.rollback()
-		_discard_messages(messages)
+		discard_messages(messages)
 		wait_before_retry(attempt)
 
 
-def raise_conflict(exc: BaseException) -> None:
+def raise_conflict(exc: BaseException) -> NoReturn:
+	"""Report a lost transaction without the database's text, which can quote a value."""
+
 	if isinstance(exc, ConcurrentUpdateError):
 		raise exc
 	raise ConcurrentUpdateError(
 		_("Another user saved related data at the same moment. Nothing was saved; please try again.")
-	) from exc
+	) from None

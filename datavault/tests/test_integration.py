@@ -5,6 +5,7 @@ Datavault code must remain visible instead of being mistaken for a missing bench
 """
 
 import unittest
+from unittest.mock import patch
 
 try:
 	import frappe
@@ -287,9 +288,19 @@ class TestDatavaultIntegration(IntegrationTestCase):
 					entry = self.create("USERNAME_PASSWORD", values)
 					self.assertEqual(get_entry(entry["name"])["password"], variant)
 
+	def test_link_suggestions_escape_stored_html(self):
+		password = f"<img src=x onerror=alert(1)>{self.suffix}"
+		created = find_or_create_value("Password Datavault", password)
+		# Looked up as Frappe's request handler does, so the hook is covered as well.
+		method = frappe.get_attr(frappe.override_whitelisted_method("frappe.desk.search.search_link"))
+		self.assertTrue(method.__module__.startswith("datavault."))
+		rows = frappe.call(method, doctype="Password Datavault", txt=self.suffix, cmd="ignored")
+		self.assertEqual([row["value"] for row in rows], [created["name"]])
+		self.assertIn(self.suffix, rows[0]["description"])
+		self.assertNotIn("<img", rows[0]["description"])
+
 	def test_background_bulk_job_runs_and_carries_no_plaintext(self):
 		import inspect
-		from unittest.mock import patch
 
 		from datavault.api.bulk import get_bulk_status
 

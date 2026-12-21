@@ -2012,3 +2012,27 @@ msgstr "يجب أن يكون {0} كائنًا"
 #: datavault/public/js/datavault_console/DatavaultConsole.vue:207
 msgid "{0} row(s) exported with your current permissions."
 msgstr "تم تصدير {0} صف وفق أذوناتك الحالية."
+
+#: datavault/value_document.py
+msgid "{0} cannot contain HTML tags"
+msgstr "لا يمكن أن يحتوي {0} على وسوم HTML"
+
+#: datavault/maintenance.py
+msgid "The number of days must be at least 1"
+msgstr "يجب ألا يقل عدد الأيام عن 1"
+
+#: datavault/api/bulk.py
+msgid "This bulk job belongs to another user"
+msgstr "تخص مهمة الإنشاء المجمّع هذه مستخدمًا آخر"
+
+#: datavault/api/transactions.py
+msgid "Another user saved related data at the same moment. Nothing was saved; please try again."
+msgstr "حفظ مستخدم آخر بيانات مرتبطة في اللحظة نفسها. لم يُحفظ أي شيء؛ يُرجى المحاولة مرة أخرى."
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py
+msgid "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself."
+msgstr "كلمة المرور هي معرّف سجل كلمة مرور موجود. لنسخ إدخال برمجيًا، استخدم datavault.api.entries.create_entry مع links؛ وإلا فأدخل كلمة المرور نفسها."
+
+#: datavault/datavault/doctype/datavault_entry/datavault_entry.py
+msgid "Restore the deleted {0} record first; this Entry depends on it."
+msgstr "استعد سجل {0} المحذوف أولًا؛ فهذا الإدخال يعتمد عليه."

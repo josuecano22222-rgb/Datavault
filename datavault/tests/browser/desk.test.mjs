@@ -55,7 +55,9 @@ const entry = (name) =>
   );
 
 function assertNotInUrls(text) {
-  const leaked = requests.filter((url) => decodeURIComponent(url).includes(text));
+  const leaked = requests.filter((url) =>
+    decodeURIComponent(url).includes(text)
+  );
   assert.deepEqual(leaked, []);
 }
 
@@ -151,6 +153,16 @@ test("duplicating and editing an entry keeps passwords literal", async () => {
   });
   assert.equal((await entry(name)).password, literal);
   assertNotInUrls(`secret-${run}`);
+
+  // Suggestions list stored passwords; HTML in one must appear as text.
+  await type("password", "<img");
+  await page.evaluate(() =>
+    cur_frm.fields_dict.password.$input.trigger("focus").trigger("input")
+  );
+  await page
+    .locator(".awesomplete li, .awesomplete [role=option]", { hasText: SCRIPT })
+    .first()
+    .waitFor();
   assert.equal(await page.evaluate(() => window.datavaultXss), undefined);
   assert.deepEqual(pageErrors, []);
 });

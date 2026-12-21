@@ -173,9 +173,20 @@ The structured filter API accepts the same tree as `filter_groups`, for example:
 - A value matching an existing one except for case, accents, or trailing spaces is
   refused with an explanation, because the database cannot store both. Domains,
   email addresses, and IPv6 addresses ignore case and reuse the existing record.
-- Methods that create or change data (`create_entry`, `update_entry`,
-  `resolve_link`, `find_or_create_value`, `bulk_create_entries`, and
-  `retry_failed_entries`) accept **POST** only.
+- Methods that change data or receive stored values accept **POST** only, so that
+  no value ends up in a URL, a web server log, or browser history. These are
+  `create_entry`, `update_entry`, `resolve_link`, `validate_entry`,
+  `lookup_value`, `find_or_create_value`, `bulk_create_entries`,
+  `retry_failed_entries`, every search method, and `export_search_results`.
+- When two requests write related data at the same moment, the losing one starts
+  again by itself. If that keeps failing, or if the call is part of a larger
+  transaction, it returns HTTP 409 and saves nothing. Repeat the request.
+- Search ignores case on both databases, except for passwords: PostgreSQL
+  distinguishes case in them, and MariaDB does not.
+- Usernames, URLs, and other non-password values that contain HTML tags are refused.
+  Frappe would otherwise rewrite them without warning. Passwords may contain HTML.
+- To copy an Entry in code, use `create_entry` with `links`. `frappe.copy_doc`
+  followed by `insert` is refused, because it would store the password record's ID.
 - Text in quotes is always literal in a search: `"a:b"` finds `a:b`, while
   `username:"a:b"` limits it to one field. Spaces inside quotes are kept. IPv6
   addresses can be typed without quotes.
@@ -205,7 +216,7 @@ These copies are made by Frappe, not by the field. They remain because removing
 them would also remove a Frappe feature:
 
 - **Deleted Document** keeps the full text of a deleted password so that it can be
-  restored. Purge it from that list, or set a retention period in **Log Settings**.
+  restored. See [Cleaning up stored text](#cleaning-up-stored-text).
 - **Error Log** can include the request data of an API call that crashes. Restrict
   access to it and set a retention period.
 
@@ -213,18 +224,58 @@ Bulk jobs are encrypted while queued, so their values do not reach Redis, worker
 logs, or the Error Log. To limit exposure, restrict the **Password Datavault**
 role permissions, use HTTPS, and encrypt database backups and disks.
 
-### Repairing entries duplicated by older versions
+### Cleaning up stored text
 
-Before this fix, duplicating an Entry in the form stored the password record's
-internal ID as the copy's password. This read-only MariaDB query lists the
-affected entries and the record that holds the intended password:
+Changing or deleting an Entry leaves its value records in place, because other
+entries can share them. Two commands remove text that is no longer needed. Both only
+report counts until `dry_run` is `False`, and neither prints a value. Take a backup
+first: what they remove cannot be restored without one.
 
-```sql
-SELECT e.name AS entry, original.name AS original_password_record
-FROM `tabDatavault Entry` e
-JOIN `tabPassword Datavault` stored ON stored.name = e.password
-JOIN `tabPassword Datavault` original ON original.name = stored.password;
+```bash
+# Value records that nothing links to, unchanged for at least 7 days
+bench --site <site> set-maintenance-mode on
+bench --site <site> execute datavault.maintenance.delete_unused_values
+bench --site <site> execute datavault.maintenance.delete_unused_values --kwargs "{'dry_run': False}"
+bench --site <site> set-maintenance-mode off
+
+# Deleted Document copies of Datavault records older than 30 days
+bench --site <site> execute datavault.maintenance.purge_deleted_records --kwargs "{'older_than_days': 30}"
+bench --site <site> execute datavault.maintenance.purge_deleted_records --kwargs "{'older_than_days': 30, 'dry_run': False}"
 ```
+
+Nothing runs on a schedule, so no data disappears without a decision. For automatic
+removal, add **Deleted Document** to **Log Settings**; that applies to every DocType.
+
+To restore an Entry whose value records were deleted as well, restore those from
+Deleted Document first. They get their old names back, and the Entry then finds them.
+
+### Repairing entries damaged by older versions
+
+Older versions stored the password record's internal ID as the password when an Entry
+was duplicated, or restored after deletion. This command lists the affected entries
+and, with `dry_run` set to `False`, links them to the original password again:
+
+```bash
+bench --site <site> execute datavault.maintenance.repair_duplicated_entries
+bench --site <site> execute datavault.maintenance.repair_duplicated_entries --kwargs "{'dry_run': False}"
+```
+
+### Upgrading
+
+This version changes no DocType, column, or index, so `bench migrate` has nothing to
+convert and the previous version can be reinstalled without converting data back.
+
+1. Back up the site: `bench --site <site> backup --with-files`.
+2. Let queued bulk jobs finish, or keep them: older queued jobs still run.
+3. Change scripts that call the API with GET to POST; see the API notes.
+4. Update the app with the commands under **Usage**, then run `bench restart`. The
+   workers must restart too, because they run the bulk jobs.
+5. Run the repair command above without `dry_run` to see whether entries are affected.
+
+To go back, check out the previous version, run `bench build --app datavault` and
+`bench restart`. Data written in the meantime stays readable. CSV files exported by
+this version should be imported by this version: a value that itself starts with an
+apostrophe and a formula sign, such as `'=x`, is now written as `''=x`.
 
 ### Contributing
 
@@ -259,13 +310,23 @@ bench --site <test-site> set-config allow_tests true
 bench --site <test-site> run-tests --app datavault
 ```
 
+Some of them commit, so use a site without real data. The browser tests drive the
+Desk of a running test site:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+DATAVAULT_URL=http://<test-site>:8000 node --test datavault/tests/browser/*.test.mjs
+```
+
 ### CI
 
 This app can use GitHub Actions for CI. The following workflows are configured:
 
 - CI: Runs on every pull request and every push to `main`. One job runs the
-  stub-based Python tests and the JavaScript tests without Frappe; the other
-  installs the app on Frappe `version-16` with MariaDB and runs the rest.
+  stub-based Python tests and the JavaScript tests without Frappe; the
+  others install the app on Frappe `version-16`, once with MariaDB and once with
+  PostgreSQL, run the integration, concurrency, and browser tests, and report search
+  times for 100,000 entries.
 - Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
 
 

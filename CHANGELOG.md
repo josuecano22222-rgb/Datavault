@@ -7,8 +7,9 @@
 - Refuse a password, username, URL, or unknown value that differs from an existing
   one only in case, accents, or trailing spaces. The entry was previously saved
   with a link to the existing, different value and no warning.
-- Fix duplicating an Entry in the form, which stored the password record's internal
-  ID as the copy's password. See the README for a query that finds affected entries.
+- Fix duplicating an Entry in the form and restoring a deleted Entry, which stored the
+  password record's internal ID as the password. A new command finds and repairs
+  affected entries. Copying an Entry in code with `frappe.copy_doc` is now refused.
 - Fix background bulk creation, which never ran: every job failed on start and
   stayed `queued`.
 - Encrypt queued bulk entries, so values no longer reach Redis, worker logs, or the
@@ -27,11 +28,26 @@
 - Treat quoted search text literally, including colons, parentheses, and spaces,
   and accept unquoted IPv6 addresses.
 - Export from the console exactly the search whose results are shown.
-- **API change:** methods that create or change data accept POST only.
+- **Security:** stop HTML in a stored password from running as script in the
+  suggestions of a Link field.
+- Repeat writes that lose to a simultaneous one. On PostgreSQL most parallel creates
+  failed; on both databases a conflict could undo earlier rows of a bulk request.
+- Refuse HTML tags in non-password values, which Frappe rewrote silently, and accept
+  usernames and other values containing `<` or `>` that are not tags.
+- Ignore case when searching on PostgreSQL, as on MariaDB, except in passwords.
+- Fix date filters with a time zone, end times that excluded themselves, and "is
+  empty" filters that matched values the user may not read.
+- Keep values such as `'=x` intact through a CSV export and import.
+- Show PostgreSQL query plans in `explain_search`, which were redacted entirely.
+- Add commands to delete unused value records and old Deleted Document copies.
+- Extend Frappe's Data Import class instead of replacing it, so other apps can too.
+- **API change:** methods that change data or receive stored values, including search
+  and export, accept POST only.
 - **API change:** `validate_entry` returns `not_checked` for unreadable fields.
 - Record search exports in the Access Log.
 - Let exact and prefix email and domain searches use their MariaDB index.
-- Run CI against Frappe `version-16` on pushes to `main`, and run the stub-based
+- Run CI against Frappe `version-16` with MariaDB and PostgreSQL, including
+  concurrency and browser tests, on pushes to `main`, and run the stub-based
   and JavaScript tests that were previously skipped.
 
 ## 1.1.0 — 2026-12-19

@@ -8,9 +8,9 @@ import frappe
 
 from datavault.api.security import has_permission, require_authentication, require_permission
 from datavault.api.transactions import (
-	ConcurrentUpdateError,
-	_discard_messages,
+	discard_messages,
 	message_count,
+	raise_conflict,
 	rollback_to_savepoint,
 	run_with_retry,
 )
@@ -157,7 +157,7 @@ def _create_value(
 	except (frappe.DuplicateEntryError, frappe.UniqueValidationError) as exc:
 		rollback_to_savepoint(savepoint, exc)
 		# Frappe has already queued a "must be unique" message for the browser.
-		_discard_messages(messages)
+		discard_messages(messages)
 		# Re-read after rollback and reuse only the matching value record. Other
 		# exceptions are deliberately not hidden by this recovery path.
 		existing = _find_by_value(
@@ -169,9 +169,7 @@ def _create_value(
 			return _serialize(fieldname, existing, return_value=return_value)
 		# The database rejected a duplicate that this transaction cannot see: it was
 		# committed after our snapshot was taken. Only a new transaction can use it.
-		raise ConcurrentUpdateError(
-			_("Another user saved related data at the same moment. Nothing was saved; please try again.")
-		) from None
+		raise_conflict(exc)
 	except Exception as exc:
 		rollback_to_savepoint(savepoint, exc)
 		raise

@@ -56,6 +56,7 @@ extend_doctype_class = {
 # endpoint.  Resolve Datavault's Links to their authoritative values while
 # retaining the native exporter and delegating every other DocType unchanged.
 override_whitelisted_methods = {
+	"frappe.desk.search.search_link": "datavault.link_search.search_link",
 	"frappe.core.doctype.data_export.exporter.export_data": "datavault.legacy_export.export_data",
 	"frappe.core.doctype.data_import.data_import.download_template": "datavault.native_export.download_template",
 	"frappe.desk.reportview.export_query": "datavault.native_report_export.export_query",
