@@ -86,7 +86,7 @@ _FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
 def _unescape_csv_formula_marker(value: str) -> str:
 	"""Reverse Frappe's CSV display marker without stripping cell whitespace."""
 
-	if len(value) > 1 and value[0] == "'" and value[1:].startswith(_FORMULA_TRIGGER_CHARS):
+	if value.startswith("'") and value.lstrip("'").startswith(_FORMULA_TRIGGER_CHARS):
 		return value[1:]
 	return value
 

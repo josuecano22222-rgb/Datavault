@@ -6,7 +6,14 @@ from typing import Any
 
 import frappe
 
-from datavault.api.security import require_authentication, require_permission
+from datavault.api.security import has_permission, require_authentication, require_permission
+from datavault.api.transactions import (
+	ConcurrentUpdateError,
+	_discard_messages,
+	message_count,
+	rollback_to_savepoint,
+	run_with_retry,
+)
 from datavault.datavault_config import (
 	FIELD_ALIASES,
 	VALUE_FIELDS,
@@ -143,11 +150,14 @@ def _create_value(
 	# UniqueValidationError can be the unique value-field collision.
 	savepoint = f"datavault_value_{frappe.generate_hash(length=8)}"
 	frappe.db.savepoint(savepoint)
+	messages = message_count()
 	try:
 		doc = frappe.get_doc({"doctype": doctype, value_field: value})
 		doc.insert()
-	except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
-		frappe.db.rollback(save_point=savepoint)
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError) as exc:
+		rollback_to_savepoint(savepoint, exc)
+		# Frappe has already queued a "must be unique" message for the browser.
+		_discard_messages(messages)
 		# Re-read after rollback and reuse only the matching value record. Other
 		# exceptions are deliberately not hidden by this recovery path.
 		existing = _find_by_value(
@@ -157,9 +167,13 @@ def _create_value(
 		)
 		if existing:
 			return _serialize(fieldname, existing, return_value=return_value)
-		raise
-	except Exception:
-		frappe.db.rollback(save_point=savepoint)
+		# The database rejected a duplicate that this transaction cannot see: it was
+		# committed after our snapshot was taken. Only a new transaction can use it.
+		raise ConcurrentUpdateError(
+			_("Another user saved related data at the same moment. Nothing was saved; please try again.")
+		) from None
+	except Exception as exc:
+		rollback_to_savepoint(savepoint, exc)
 		raise
 	else:
 		frappe.db.release_savepoint(savepoint)
@@ -170,7 +184,7 @@ def _create_value(
 	return _serialize(fieldname, row, return_value=return_value)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def lookup_value(doctype: str, value: str, include_password: bool = False, return_value: bool = True):
 	"""Look up a raw authoritative value, returning its plaintext value by default.
 
@@ -251,12 +265,14 @@ def find_or_create_value(
 ):
 	"""Return a specialized record and its stored plaintext value by default."""
 
-	return _find_or_create_value(
-		doctype,
-		value,
-		link_name=link_name,
-		return_value=return_value,
-		include_value=True,
+	return run_with_retry(
+		lambda: _find_or_create_value(
+			doctype,
+			value,
+			link_name=link_name,
+			return_value=return_value,
+			include_value=True,
+		)
 	)
 
 
@@ -315,7 +331,7 @@ def get_value_metadata(doctype: str | None = None):
 				"alias": alias,
 				"label": label,
 				"can_read": can_read_value(fieldname),
-				"can_create": bool(frappe.has_permission(doctype_name, ptype="create")),
+				"can_create": has_permission(doctype_name, "create"),
 			}
 		)
 	return result

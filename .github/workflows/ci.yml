@@ -50,8 +50,16 @@ jobs:
 
   tests:
     runs-on: ubuntu-latest
-    name: Server
-    timeout-minutes: 45
+    name: Server (${{ matrix.db }})
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: mariadb
+            site-options: --db-type mariadb --db-root-password root
+          - db: postgres
+            site-options: --db-type postgres --db-host 127.0.0.1 --db-root-username postgres --db-root-password root
 
     services:
       redis-cache:
@@ -69,6 +77,13 @@ jobs:
         ports:
           - 3306:3306
         options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+      postgres:
+        image: postgres:18.0
+        env:
+          POSTGRES_PASSWORD: root
+        ports:
+          - 5432:5432
+        options: --health-cmd=pg_isready --health-interval=5s --health-timeout=2s --health-retries=10
 
     steps:
       - name: Clone
@@ -121,7 +136,7 @@ jobs:
         run: |
           bench get-app datavault $GITHUB_WORKSPACE
           bench setup requirements --dev
-          bench new-site --db-root-password root --admin-password admin test_site
+          bench new-site ${{ matrix.site-options }} --admin-password admin test_site
           bench --site test_site install-app datavault
           bench build
         env:
@@ -134,3 +149,24 @@ jobs:
           bench --site test_site run-tests --app datavault
         env:
           TYPE: server
+
+      - name: Run Browser Tests
+        working-directory: /home/runner/frappe-bench
+        run: |
+          npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE" playwright@1.56.1
+          "$GITHUB_WORKSPACE/node_modules/.bin/playwright" install --with-deps chromium
+          # A new site opens the setup wizard instead of the Desk.
+          bench --site test_site execute frappe.db.set_value --args "['Installed Application', {'app_name': 'frappe'}, 'is_setup_complete', 1]"
+          bench --site test_site clear-cache
+          bench --site test_site serve --port 8000 --noreload > serve.log 2>&1 &
+          timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'
+          node --test "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs
+
+      # Reported, not enforced: shared runners are too noisy for a pass/fail limit.
+      - name: Measure Search Performance
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench new-site ${{ matrix.site-options }} --admin-password admin benchmark_site
+          bench --site benchmark_site install-app datavault
+          bench --site benchmark_site execute datavault.benchmark.run_benchmark --kwargs "{'size': 100000, 'generate': True}" | tee benchmark.json
+          echo "::notice title=Benchmark (${{ matrix.db }})::$(tr -d '\n' < benchmark.json | tr -s ' ')"

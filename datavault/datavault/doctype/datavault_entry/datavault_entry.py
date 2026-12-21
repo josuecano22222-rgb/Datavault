@@ -39,6 +39,15 @@ class DatavaultEntry(Document):
 			)
 		return value
 
+	def _check_restored_link(self, fieldname: str, value: str) -> str:
+		doctype = get_doctype_for_field(fieldname)
+		if not frappe.db.exists(doctype, value):
+			frappe.throw(
+				_("Restore the deleted {0} record first; this Entry depends on it.").format(_(doctype)),
+				frappe.ValidationError,
+			)
+		return self._check_existing_link(fieldname, value)
+
 	def _resolve_raw_value(self, fieldname: str, value: str) -> str:
 		"""Resolve text as a value, never as an opaque specialized name."""
 
@@ -82,6 +91,15 @@ class DatavaultEntry(Document):
 				# Never leave stale Link values on an irrelevant field.
 				self.set(fieldname, None)
 
+		if self.flags.get("from_restore"):
+			# A deleted Entry was stored with its Links. Reading them as raw text
+			# would save the password record's internal ID as the password.
+			for fieldname in visible:
+				value = self.get(fieldname)
+				if value not in (None, ""):
+					self._check_restored_link(fieldname, value)
+			return
+
 		if api_resolved(self):
 			# The trusted create/update API has already resolved every visible
 			# value.  This state lives in frappe.flags, not in client-doc keys.
@@ -117,6 +135,21 @@ class DatavaultEntry(Document):
 				self._check_existing_link(fieldname, value)
 				continue
 
+			if (
+				fieldname == "password"
+				and self.is_new()
+				and frappe.db.exists(get_doctype_for_field(fieldname), value)
+			):
+				# ``frappe.copy_doc`` carries the record ID over. Saving it as text
+				# would replace the copied password with that ID.
+				frappe.throw(
+					_(
+						"The password is the ID of an existing password record. To copy an Entry in code, "
+						"use datavault.api.entries.create_entry with links; otherwise enter the password itself."
+					),
+					frappe.ValidationError,
+				)
+
 			self.set(fieldname, self._resolve_raw_value(fieldname, value))
 
 	def _validate_links(self):
@@ -127,15 +160,16 @@ class DatavaultEntry(Document):
 			return super()._validate_links()
 
 		from datavault.api.resolution import clear_resolution_state, mark_resolution_complete
+		from datavault.api.transactions import rollback_to_savepoint
 
 		savepoint = "datavault_entry_link_resolution"
 		frappe.db.savepoint(savepoint)
 		try:
 			self._resolve_values_for_save()
 			result = super()._validate_links()
-		except Exception:
+		except Exception as exc:
 			clear_resolution_state(self)
-			frappe.db.rollback(save_point=savepoint)
+			rollback_to_savepoint(savepoint, exc)
 			raise
 		else:
 			mark_resolution_complete(self)
@@ -144,6 +178,7 @@ class DatavaultEntry(Document):
 
 	def validate(self):
 		from datavault.api.resolution import clear_resolution_state, mark_resolution_complete
+		from datavault.api.transactions import rollback_to_savepoint
 
 		savepoint = "datavault_entry_value_resolution"
 		frappe.db.savepoint(savepoint)
@@ -172,13 +207,20 @@ class DatavaultEntry(Document):
 				link = self.get(fieldname)
 				if link:
 					self._check_existing_link(fieldname, link)
-		except Exception:
+		except Exception as exc:
 			clear_resolution_state(self)
-			frappe.db.rollback(save_point=savepoint)
+			rollback_to_savepoint(savepoint, exc)
 			raise
 		else:
 			mark_resolution_complete(self)
 			frappe.db.release_savepoint(savepoint)
+
+	def on_update(self):
+		"""Forget how this save was resolved; later changes are resolved again."""
+
+		from datavault.api.resolution import clear_resolution_state
+
+		clear_resolution_state(self)
 
 	def _resolve_link(self, fieldname: str, value: str) -> str:
 		"""Compatibility helper for callers that already supply an existing Link.

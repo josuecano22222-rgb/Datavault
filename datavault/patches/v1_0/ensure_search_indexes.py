@@ -26,7 +26,8 @@ INDEX_CANDIDATES = [
 
 
 def _mariadb_indexes(doctype: str) -> set[tuple[str, ...]]:
-	rows = frappe.db.sql(f"SHOW INDEX FROM {table_name(doctype)}", as_dict=True)
+	# table_name() quotes a DocType name from Datavault's own configuration.
+	rows = frappe.db.sql(f"SHOW INDEX FROM {table_name(doctype)}", as_dict=True)  # nosemgrep
 	grouped: dict[str, list[tuple[int, str]]] = {}
 	for row in rows:
 		grouped.setdefault(row.get("Key_name"), []).append(

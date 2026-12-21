@@ -112,7 +112,7 @@ def _search(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def global_search(
 	query: str = "",
 	mode: str = "partial",
@@ -145,7 +145,7 @@ def global_search(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def exact_search(
 	query: str = "",
 	scope: Any = "all",
@@ -181,7 +181,7 @@ def exact_search(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def advanced_search(
 	query: str = "",
 	mode: str = "partial",
@@ -214,7 +214,7 @@ def advanced_search(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def combination_search(
 	combination_type: str,
 	values: Any,
@@ -266,7 +266,7 @@ def combination_search(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def get_result_count(
 	query: str = "",
 	mode: str = "partial",
@@ -306,6 +306,9 @@ _SAFE_PLAN_FIELDS = {
 	"index name",
 	"access type",
 	"partition",
+	"plan rows",
+	"total cost",
+	"depth",
 }
 
 
@@ -321,7 +324,7 @@ def _redact_plan_row(row: dict) -> dict:
 	return redacted
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def explain_search(
 	query: str = "",
 	mode: str = "partial",

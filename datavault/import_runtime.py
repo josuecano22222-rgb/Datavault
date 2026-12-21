@@ -33,7 +33,8 @@ class DatavaultImportFile(ImportFile):
 		"""
 
 		if self.console and os.path.isfile(file_path):
-			with open(file_path, "rb") as file:
+			# Console only: the path is typed by an operator who already has a shell.
+			with open(file_path, "rb") as file:  # nosemgrep
 				content = file.read()
 			return content, os.path.splitext(file_path)[1][1:]
 		return super().read_file(file_path)

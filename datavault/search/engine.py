@@ -10,6 +10,7 @@ import json
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import frappe
 
@@ -40,6 +41,10 @@ from datavault.search.filters import (
 )
 from datavault.search_query import SearchNode, parse_query
 from datavault.translation import _
+
+# Passwords differ by case. For the other fields PostgreSQL has to be told to ignore
+# case; MariaDB's collation already does, for every field.
+_CASE_INSENSITIVE_FIELDS = frozenset(VALUE_FIELDS) - {"password"}
 
 
 class _Params:
@@ -113,7 +118,23 @@ def _date_value(value: Any, *, end: bool = False) -> str:
 		parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
 	except ValueError:
 		frappe.throw(_("Invalid date filter"), frappe.ValidationError)
+	if parsed.tzinfo is not None:
+		# Frappe stores naive timestamps in the site's time zone.
+		from frappe.utils import get_system_timezone
+
+		parsed = parsed.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+	if end:
+		# Callers compare with "<", but an exact end time is itself included.
+		parsed += timedelta(microseconds=1)
 	return parsed.isoformat(sep=" ")
+
+
+def _flatten_plan(node: dict, depth: int = 0) -> list[dict]:
+	row = {key: value for key, value in node.items() if not isinstance(value, (list, dict))}
+	rows = [{"depth": depth, **row}]
+	for child in node.get("Plans", ()):
+		rows.extend(_flatten_plan(child, depth + 1))
+	return rows
 
 
 class SearchEngine:
@@ -241,7 +262,9 @@ class SearchEngine:
 			for primary_field in ("name", "type", "naming_series"):
 				if primary_field in self._permitted_primary_fields:
 					conditions.append(
-						self._value_condition(self._primary_column(primary_field), term.value, params)
+						self._value_condition(
+							self._primary_column(primary_field), term.value, params, case_insensitive=True
+						)
 					)
 
 		for fieldname in fields:
@@ -254,7 +277,7 @@ class SearchEngine:
 				value_column,
 				term.value,
 				params,
-				case_insensitive=fieldname in {"domain_name", "email_address"},
+				case_insensitive=fieldname in _CASE_INSENSITIVE_FIELDS,
 			)
 			condition = (
 				f"EXISTS (SELECT 1 FROM {special_table} "
@@ -304,10 +327,11 @@ class SearchEngine:
 		if permission:
 			exists += f" AND ({permission})"
 		if condition.operator in {"is_empty", "is_not_empty"}:
-			exists += ")"
-			return f"NOT {exists}" if condition.operator == "is_empty" else exists
+			# Look at the Link itself: a value the user may not read is not empty.
+			empty = f"({link_column} IS NULL OR {link_column} = '')"
+			return empty if condition.operator == "is_empty" else f"NOT {empty}"
 
-		case_insensitive = fieldname in {"domain_name", "email_address"}
+		case_insensitive = fieldname in _CASE_INSENSITIVE_FIELDS
 		if condition.operator == "in":
 			value_condition = self._in_condition(
 				value_column, condition.value, params, case_insensitive=case_insensitive
@@ -550,8 +574,18 @@ class SearchEngine:
 		"""Return the database plan for the filtered search without executing it."""
 
 		where, params = self._where()
-		sql = f"EXPLAIN SELECT {', '.join(self._select_columns())} FROM {table_name(PRIMARY_DOCTYPE)}{where}"
-		return frappe.db.sql(sql, params, as_dict=True)
+		select = f"SELECT {', '.join(self._select_columns())} FROM {table_name(PRIMARY_DOCTYPE)}{where}"
+		if getattr(frappe.db, "db_type", None) != "postgres":
+			# Identifiers come from Datavault's own field list and values are bound.
+			return frappe.db.sql(f"EXPLAIN {select}", params, as_dict=True)  # nosemgrep
+
+		# PostgreSQL's text plan mixes structure with search values in one string.
+		# The JSON form keeps them apart, so the caller can drop only the values.
+		rows = frappe.db.sql(f"EXPLAIN (FORMAT JSON) {select}", params, as_list=True)  # nosemgrep
+		plan = rows[0][0]
+		if isinstance(plan, str):
+			plan = json.loads(plan)
+		return _flatten_plan(plan[0]["Plan"])
 
 	def execute(
 		self,
@@ -580,7 +614,9 @@ class SearchEngine:
 		context = timeout(30) if callable(timeout) else nullcontext()
 		with context:
 			if known_total is None:
-				count_rows = frappe.db.sql(f"SELECT COUNT(*) FROM {primary}{where}", params, as_list=True)
+				# Identifiers come from Datavault's own field list and values are bound.
+				count_sql = f"SELECT COUNT(*) FROM {primary}{where}"  # nosemgrep
+				count_rows = frappe.db.sql(count_sql, params, as_list=True)
 				total = int(count_rows[0][0]) if count_rows else 0
 			else:
 				total = known_total

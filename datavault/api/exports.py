@@ -195,7 +195,7 @@ def _xlsx_content(rows: list[dict], columns: list[str]) -> str:
 	return base64.b64encode(content).decode("ascii")
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def export_search_results(
 	query: str = "",
 	mode: str = "partial",

@@ -211,8 +211,14 @@ class TestDatavaultIntegration(IntegrationTestCase):
 				result = frappe.call(method, query=f"username:{username}", cmd="ignored")
 				self.assertEqual(result["total"], 1)
 
-	def test_state_changing_methods_accept_only_post(self):
+	def test_methods_that_receive_values_accept_only_post(self):
 		methods = (
+			exact_search,
+			export_search_results,
+			get_result_count,
+			global_search,
+			lookup_value,
+			validate_entry,
 			bulk_create_entries,
 			create_entry,
 			find_or_create_value,

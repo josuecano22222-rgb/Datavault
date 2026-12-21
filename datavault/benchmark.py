@@ -87,10 +87,9 @@ def _insert_rows(doctype: str, columns: list[str], rows: list[dict]) -> None:
 				placeholders.append(f"%({key})s")
 			values.append("(" + ", ".join(placeholders) + ")")
 		names = ", ".join(column_name(column) for column in columns)
-		frappe.db.sql(
-			f"INSERT INTO {table_name(doctype)} ({names}) VALUES {', '.join(values)}",
-			params,
-		)
+		# Identifiers come from this module; every value is a bound parameter.
+		sql = f"INSERT INTO {table_name(doctype)} ({names}) VALUES {', '.join(values)}"  # nosemgrep
+		frappe.db.sql(sql, params)
 
 
 def _refresh_statistics() -> None:
@@ -106,7 +105,7 @@ def _refresh_statistics() -> None:
 	if frappe.db.db_type != "postgres":
 		return
 	for doctype in (PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())):
-		frappe.db.sql(f"ANALYZE {table_name(doctype)}")
+		frappe.db.sql(f"ANALYZE {table_name(doctype)}")  # nosemgrep
 
 
 def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:

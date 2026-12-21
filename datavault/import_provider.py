@@ -11,11 +11,11 @@ from collections.abc import Mapping
 from typing import Any
 
 import frappe
-from frappe import _
 
 from datavault.api.entries import create_import_entry, update_import_entry
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
 from datavault.import_utils import ImportRowAnalysis, analyze_import_row
+from datavault.translation import _
 
 try:
 	from frappe.core.doctype.data_import.import_provider import ImportProvider

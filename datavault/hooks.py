@@ -48,7 +48,7 @@ data_import_providers = {
 # The standard Data Import document owns preview and background import jobs.
 # Use a subclass only to select Datavault's whitespace-preserving CSV reader;
 # DatavaultImporter delegates every other DocType to Frappe's native factory.
-override_doctype_class = {
+extend_doctype_class = {
 	"Data Import": "datavault.import_runtime.DatavaultDataImport",
 }
 

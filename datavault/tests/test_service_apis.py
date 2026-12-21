@@ -19,6 +19,7 @@ _APP_MODULES = (
 	"datavault.api.exports",
 	"datavault.api.search",
 	"datavault.api.security",
+	"datavault.api.transactions",
 	"datavault.api.values",
 	"datavault.native_values",
 	"datavault.search.engine",
@@ -35,6 +36,9 @@ class _Callbacks:
 	def __init__(self):
 		self.pending = []
 
+	def __len__(self):
+		return len(self.pending)
+
 	def add(self, callback):
 		self.pending.append(callback)
 
@@ -47,7 +51,10 @@ class _Database:
 
 	def __init__(self):
 		self.after_commit = _Callbacks()
+		self.before_commit = _Callbacks()
+		self.transaction_writes = 0
 		self.commits = 0
+		self.rollbacks = 0
 
 	def commit(self):
 		self.commits += 1
@@ -56,6 +63,7 @@ class _Database:
 			callback()
 
 	def rollback(self):
+		self.rollbacks += 1
 		self.after_commit.pending = []
 
 
@@ -87,6 +95,8 @@ class ServiceApiTests(unittest.TestCase):
 		frappe.__path__ = []
 		frappe.ValidationError = type("ValidationError", (Exception,), {})
 		frappe.PermissionError = type("PermissionError", (Exception,), {})
+		frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
+		frappe.local = types.SimpleNamespace(message_log=[])
 		frappe.NotFoundError = type("NotFoundError", (Exception,), {})
 		frappe.session = types.SimpleNamespace(user="test@example.com")
 		frappe.flags = _Flags()
@@ -136,7 +146,7 @@ class ServiceApiTests(unittest.TestCase):
 
 	# Search and HTTP contract
 
-	def test_state_changing_endpoints_only_accept_post(self):
+	def test_endpoints_that_receive_values_only_accept_post(self):
 		for name in (
 			"resolve_link",
 			"create_entry",
@@ -144,10 +154,21 @@ class ServiceApiTests(unittest.TestCase):
 			"find_or_create_value",
 			"bulk_create_entries",
 			"retry_failed_entries",
+			# Reads whose arguments can contain a stored value: a GET request would
+			# leave it in web server logs and browser history.
+			"validate_entry",
+			"lookup_value",
+			"global_search",
+			"exact_search",
+			"advanced_search",
+			"combination_search",
+			"get_result_count",
+			"explain_search",
+			"export_search_results",
 		):
 			with self.subTest(name=name):
 				self.assertEqual(self.methods[name], ["POST"])
-		self.assertIsNone(self.methods["global_search"])
+		self.assertIsNone(self.methods["get_entry"])
 
 	def test_wrappers_forward_only_supported_search_arguments(self):
 		calls = []
@@ -285,6 +306,71 @@ class ServiceApiTests(unittest.TestCase):
 		status = self.bulk.get_bulk_status("job")
 		self.assertEqual(status["state"], "completed")
 		self.assertIn("updated_at", status)
+
+	def _deadlock_once_after(self, created, count):
+		"""Fail like a database that discarded the whole transaction, once."""
+
+		create_entry = self.bulk.create_entry
+		remaining = [1]
+
+		def conflicting(entry):
+			if remaining[0] and len(created) == count:
+				remaining[0] = 0
+				raise self.frappe.QueryDeadlockError("lost")
+			return create_entry(entry)
+
+		self.bulk.create_entry = conflicting
+
+	def test_background_batch_is_repeated_after_a_conflict(self):
+		created = self._install_create_entry()
+		self._deadlock_once_after(created, 3)
+		entries = [{"username": name, "idempotency_key": name} for name in ("a", "b", "c", "d")]
+		status = self.bulk._process_background(
+			self.bulk._normalize_entries(entries), 2, "test@example.com", "job"
+		)
+		# "c" was undone with the conflict on "d"; the committed first batch was not.
+		self.assertEqual(created, ["a", "b", "c", "c", "d"])
+		self.assertEqual((status["state"], status["processed"]), ("completed", 4))
+		self.assertEqual((self.db.commits, self.db.rollbacks), (2, 1))
+
+	def test_inline_request_is_repeated_as_a_whole_after_a_conflict(self):
+		created = self._install_create_entry()
+		self._deadlock_once_after(created, 1)
+		status = self.bulk.bulk_create_entries([{"username": "a"}, {"username": "b"}])
+		self.assertEqual(created, ["a", "a", "b"])
+		self.assertEqual((status["processed"], status["failures"]), (2, []))
+
+	def test_conflict_never_discards_work_of_the_caller(self):
+		created = self._install_create_entry()
+		self._deadlock_once_after(created, 0)
+		self.db.transaction_writes = 1
+		with self.assertRaises(self.bulk.run_with_retry.__globals__["ConcurrentUpdateError"]):
+			self.bulk.bulk_create_entries([{"username": "a"}])
+		self.assertEqual((created, self.db.rollbacks), ([], 0))
+
+	def test_background_job_refuses_another_users_payload(self):
+		with self.assertRaises(self.frappe.PermissionError):
+			self.bulk._process_background([{"username": "a"}], 1, "other@example.com", "job")
+
+	def test_date_filters_use_site_time_and_include_the_end(self):
+		engine = importlib.import_module("datavault.search.engine")
+		utils = types.ModuleType("frappe.utils")
+		utils.get_system_timezone = lambda: "Europe/Amsterdam"
+		sys.modules["frappe.utils"] = utils
+		self.assertEqual(engine._date_value("2026-07-01T10:00:00Z"), "2026-07-01 12:00:00")
+		self.assertEqual(engine._date_value("2026-07-01", end=True), "2026-07-02 00:00:00")
+		self.assertEqual(engine._date_value("2026-07-01 10:00:00", end=True), "2026-07-01 10:00:00.000001")
+
+	def test_postgres_plan_is_readable_and_redacted(self):
+		engine = importlib.import_module("datavault.search.engine")
+		plan = {
+			"Node Type": "Nested Loop",
+			"Plans": [{"Node Type": "Seq Scan", "Relation Name": "tabX", "Filter": "a = 'secret'"}],
+		}
+		rows = [self.search._redact_plan_row(row) for row in engine._flatten_plan(plan)]
+		self.assertEqual([row["Node Type"] for row in rows], ["Nested Loop", "Seq Scan"])
+		self.assertEqual((rows[1]["depth"], rows[1]["Relation Name"]), (1, "tabX"))
+		self.assertNotIn("secret", str(rows))
 
 	def test_job_queued_by_an_older_version_is_still_readable(self):
 		entries = [{"username": "alice"}]

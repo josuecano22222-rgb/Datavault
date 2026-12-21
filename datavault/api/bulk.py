@@ -12,6 +12,7 @@ import frappe
 
 from datavault.api.entries import create_entry
 from datavault.api.security import is_true, require_authentication
+from datavault.api.transactions import MAX_ATTEMPTS, is_conflict, run_with_retry, wait_before_retry
 from datavault.datavault_config import MAX_BULK_BATCH_SIZE
 from datavault.translation import _
 
@@ -115,44 +116,81 @@ def _batch_size(value: Any) -> int:
 	return value
 
 
+def _create_batch(
+	entries: list[dict], start: int, stop: int, job_id: str | None, seen_keys: set[str]
+) -> list:
+	"""Create one batch and return its failures.
+
+	A conflict with another transaction is raised instead of being recorded against
+	one row: the database may have discarded the batch's earlier rows as well.
+	"""
+
+	failures = []
+	for index in range(start, stop):
+		entry = dict(entries[index])
+		# _normalize_entries has already hashed the caller's key once.
+		token = entry.pop("idempotency_key", None)
+		cache_key = f"datavault:bulk-entry:{frappe.session.user}:{token}"
+		if token and (token in seen_keys or frappe.cache().get_value(cache_key)):
+			continue
+		try:
+			result = create_entry(entry)
+			if token:
+				seen_keys.add(token)
+				_remember_after_commit(cache_key, result["name"])
+		except Exception as exc:
+			if _is_job_timeout(exc) or is_conflict(exc):
+				raise
+			# The exception type is safe to log; its text could contain a value.
+			frappe.logger("datavault.bulk").warning(
+				f"Bulk entry {index} of job {job_id or 'inline'} failed: {type(exc).__name__}"
+			)
+			# Do not store exception text or the entry payload in progress metadata.
+			failures.append(_failure(index))
+	return failures
+
+
+def _failure(index: int) -> dict:
+	return {"index": index, "error": "Entry could not be created"}
+
+
+def _run_job_batch(entries: list[dict], start: int, stop: int, job_id: str, seen_keys: set[str]) -> list:
+	"""Create and commit one batch of a background job, repeating it after a conflict."""
+
+	for attempt in range(MAX_ATTEMPTS):
+		batch_keys = set(seen_keys)
+		try:
+			failures = _create_batch(entries, start, stop, job_id, batch_keys)
+			# A job owns its transaction. Committing per batch keeps finished work and
+			# means the reported progress never runs ahead of stored rows.
+			frappe.db.commit()  # nosemgrep
+		except Exception as exc:
+			if not is_conflict(exc):
+				raise
+			frappe.db.rollback()
+			wait_before_retry(attempt)
+		else:
+			seen_keys.update(batch_keys)
+			return failures
+	frappe.logger("datavault.bulk").warning(
+		f"Bulk entries {start}-{stop - 1} of job {job_id} failed: repeated transaction conflicts"
+	)
+	return [_failure(index) for index in range(start, stop)]
+
+
 def _process_entries(entries: list[dict], batch_size: int, job_id: str | None = None) -> dict:
 	require_authentication()
 	batch_size = _batch_size(batch_size)
 	status = {"job_id": job_id, "state": "running", "total": len(entries), "processed": 0, "failures": []}
+	seen_keys: set[str] = set()
 	if job_id:
 		_set_status(job_id, status)
-	seen_keys: set[str] = set()
 	for start in range(0, len(entries), batch_size):
-		for index in range(start, min(start + batch_size, len(entries))):
-			entry = dict(entries[index])
-			idempotency_key = entry.pop("idempotency_key", None)
-			if idempotency_key:
-				# _normalize_entries has already hashed the caller's key once.
-				token = idempotency_key
-				cache_key = f"datavault:bulk-entry:{frappe.session.user}:{token}"
-				existing = frappe.cache().get_value(cache_key)
-				if existing or token in seen_keys:
-					status["processed"] += 1
-					continue
-			try:
-				result = create_entry(entry)
-				if idempotency_key:
-					seen_keys.add(token)
-					_remember_after_commit(cache_key, result["name"])
-			except Exception as exc:
-				if _is_job_timeout(exc):
-					raise
-				# The exception type is safe to log; its text could contain a value.
-				frappe.logger("datavault.bulk").warning(
-					f"Bulk entry {index} of job {job_id or 'inline'} failed: {type(exc).__name__}"
-				)
-				# Do not store exception text or the entry payload in progress metadata.
-				status["failures"].append({"index": index, "error": "Entry could not be created"})
-			status["processed"] += 1
+		stop = min(start + batch_size, len(entries))
+		run_batch = _run_job_batch if job_id else _create_batch
+		status["failures"].extend(run_batch(entries, start, stop, job_id, seen_keys))
+		status["processed"] = stop
 		if job_id:
-			# Commit first so the reported progress never runs ahead of stored rows.
-			if frappe.flags.get("in_background_job"):
-				frappe.db.commit()
 			_set_status(job_id, status)
 	status["state"] = "completed" if not status["failures"] else "completed_with_errors"
 	if job_id:
@@ -161,19 +199,16 @@ def _process_entries(entries: list[dict], batch_size: int, job_id: str | None = 
 
 
 def _process_background(entries: str | list[dict], batch_size: int, user: str, bulk_job_id: str) -> dict:
-	previous_user = frappe.session.user
-	frappe.set_user(user)
+	# Frappe's worker has already switched to the user who queued the job.
+	if frappe.session.user != user:
+		frappe.throw(_("This bulk job belongs to another user"), frappe.PermissionError)
 	try:
-		frappe.flags.in_background_job = True
 		return _process_entries(_open_entries(entries), batch_size, bulk_job_id)
 	except Exception:
 		status = frappe.cache().get_value(_cache_key(bulk_job_id)) or {"job_id": bulk_job_id}
 		status["state"] = "failed"
 		_set_status(bulk_job_id, status)
 		raise
-	finally:
-		frappe.flags.in_background_job = False
-		frappe.set_user(previous_user)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -203,7 +238,7 @@ def bulk_create_entries(entries: Any, batch_size: int = 50, background: bool = F
 			timeout=3600,
 		)
 		return status
-	return _process_entries(entries, batch_size)
+	return run_with_retry(lambda: _process_entries(entries, batch_size))
 
 
 @frappe.whitelist()

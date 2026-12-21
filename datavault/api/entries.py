@@ -13,6 +13,7 @@ from datavault.api.security import (
 	require_authentication,
 	require_permission,
 )
+from datavault.api.transactions import rollback_to_savepoint, run_with_retry
 from datavault.api.values import lookup_value_for_entry, resolve_value_for_entry
 from datavault.datavault_config import (
 	OPTIONAL_FIELDS,
@@ -146,6 +147,10 @@ def _resolve_payload(payload: dict, doc: Any = None, *, import_names: bool = Fal
 
 
 def _save_entry(payload: dict, name: str | None = None, *, import_names: bool = False) -> dict:
+	return run_with_retry(lambda: _save_entry_once(payload, name, import_names=import_names))
+
+
+def _save_entry_once(payload: dict, name: str | None = None, *, import_names: bool = False) -> dict:
 	require_authentication()
 	if name:
 		doc = frappe.get_doc(PRIMARY_DOCTYPE, name)
@@ -172,8 +177,8 @@ def _save_entry(payload: dict, name: str | None = None, *, import_names: bool = 
 		else:
 			doc.save()
 		frappe.db.release_savepoint(savepoint)
-	except Exception:
-		frappe.db.rollback(save_point=savepoint)
+	except Exception as exc:
+		rollback_to_savepoint(savepoint, exc)
 		raise
 	return get_entry(doc.name)
 
@@ -329,7 +334,7 @@ def get_entry(name: str, include_password: bool = False):
 	return result
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def validate_entry(data: Any = None, values: Any = None, links: Any = None, include_password: bool = False):
 	"""Validate an entry payload without creating specialized or primary records."""
 

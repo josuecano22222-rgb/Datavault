@@ -16,7 +16,7 @@ from typing import Any
 import frappe
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
-from datavault.export_utils import LITERAL_SHEET_NAME
+from datavault.export_utils import LITERAL_SHEET_NAME, protect_csv_marker
 from datavault.native_values import can_read_entry_value, resolve_link_values
 
 _ALIAS_SPLIT = re.compile(r"\s+as\s+", re.IGNORECASE)
@@ -371,7 +371,7 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 
 	if file_format_type == "CSV":
 		file_extension = "csv"
-		content = get_csv_bytes(data, csv_params)
+		content = get_csv_bytes([[protect_csv_marker(value) for value in row] for row in data], csv_params)
 	elif file_format_type == "Excel":
 		file_extension = "xlsx"
 		styles = get_default_xlsx_styles(
