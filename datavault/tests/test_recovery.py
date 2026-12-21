@@ -110,6 +110,12 @@ class TestDatavaultRecovery(IntegrationTestCase):
 		self.assertEqual(get_entry(second["name"])["password"], doc.password)
 		self.assertFalse(frappe.db.exists("Password Datavault", {"name": ["like", "reserve-%"]}))
 
+	def test_search_does_not_wait_for_query_compilation(self):
+		if frappe.db.db_type != "postgres":
+			self.skipTest("Only PostgreSQL compiles queries")
+		global_search(self.suffix)
+		self.assertEqual(frappe.db.sql("SHOW jit")[0][0], "off")
+
 	def test_global_search_covers_the_entry_type(self):
 		entry = self.create()
 		for query, mode in (

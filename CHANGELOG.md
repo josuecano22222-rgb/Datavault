@@ -37,6 +37,8 @@
 - Refuse HTML tags in non-password values, which Frappe rewrote silently, and accept
   usernames and other values containing `<` or `>` that are not tags.
 - Ignore case when searching on PostgreSQL, as on MariaDB, except in passwords.
+- Turn off PostgreSQL's query compilation (JIT) for searches. With 100,000 entries it
+  made a partial search take seconds instead of about 0.2 seconds.
 - Fix date filters with a time zone, end times that excluded themselves, and "is
   empty" filters that matched values the user may not read.
 - Keep values such as `'=x` intact through a CSV export and import, including the older

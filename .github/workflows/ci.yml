@@ -185,5 +185,3 @@ jobs:
           bench --site benchmark_site install-app datavault
           bench --site benchmark_site execute datavault.benchmark.run_benchmark --kwargs "{'size': 100000, 'generate': True}" | tee benchmark.json
           echo "::notice title=Benchmark (${{ matrix.db }})::$(tr -d '\n' < benchmark.json | tr -s ' ')"
-          PGOPTIONS="-c jit=off" bench --site benchmark_site execute datavault.benchmark.run_benchmark --kwargs "{'size': 100000, 'generate': True}" | tee benchmark2.json
-          echo "::notice title=Benchmark jit off (${{ matrix.db }})::$(tr -d '\n' < benchmark2.json | tr -s ' ')"

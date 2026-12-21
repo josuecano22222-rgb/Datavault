@@ -643,6 +643,10 @@ class SearchEngine:
 		timeout = getattr(frappe.db, "execution_timeout", None)
 		context = timeout(30) if callable(timeout) else nullcontext()
 		with context:
+			if frappe.db.db_type == "postgres":
+				# On large tables PostgreSQL compiles these queries first, which takes far
+				# longer than running them. This ends with the current transaction.
+				frappe.db.sql("SET LOCAL jit = off")
 			if known_total is None:
 				# Identifiers come from Datavault's own field list and values are bound.
 				count_sql = f"SELECT COUNT(*) FROM {primary}{where}"  # nosemgrep
