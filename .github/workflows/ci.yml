@@ -153,14 +153,18 @@ jobs:
       - name: Run Browser Tests
         working-directory: /home/runner/frappe-bench
         run: |
-          npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE" playwright@1.56.1
-          "$GITHUB_WORKSPACE/node_modules/.bin/playwright" install --with-deps chromium
-          # A new site opens the setup wizard instead of the Desk.
-          bench --site test_site execute frappe.db.set_value --args "['Installed Application', {'app_name': 'frappe'}, 'is_setup_complete', 1]"
-          bench --site test_site clear-cache
-          bench --site test_site serve --port 8000 --noreload > serve.log 2>&1 &
-          timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'
-          node --test --test-reporter=tap "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs | tee browser.log
+          {
+            # The runner's own Chrome is used, so no browser is downloaded.
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE" playwright@1.56.1
+            export CHROMIUM_PATH="$(command -v google-chrome)"
+            "$CHROMIUM_PATH" --version
+            # A new site opens the setup wizard instead of the Desk.
+            bench --site test_site execute frappe.db.set_value --args "['Installed Application', {'app_name': 'frappe'}, 'is_setup_complete', 1]"
+            bench --site test_site clear-cache
+            bench --site test_site serve --port 8000 --noreload > serve.log 2>&1 &
+            timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'
+            node --test --test-reporter=tap "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs
+          } 2>&1 | tee browser.log
         shell: bash
 
       - name: Summarize Browser Failures
