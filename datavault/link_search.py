@@ -35,7 +35,8 @@ def search_link(
 
 	# Frappe's handler passes request metadata to functions that accept any keyword.
 	options.pop("cmd", None)
-	rows = frappe.call(
+	# The callee is fixed. ``frappe.call`` only drops options this Frappe version lacks.
+	rows = frappe.call(  # nosemgrep
 		native_search_link,
 		doctype=doctype,
 		txt=txt,

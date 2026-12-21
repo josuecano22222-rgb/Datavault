@@ -30,6 +30,8 @@
 - Export from the console exactly the search whose results are shown.
 - **Security:** stop HTML in a stored password from running as script in the
   suggestions of a Link field.
+- **Security:** on PostgreSQL, stop two simultaneous saves of the same new password
+  from writing it to bench's web and worker logs.
 - Repeat writes that lose to a simultaneous one. On PostgreSQL most parallel creates
   failed; on both databases a conflict could undo earlier rows of a bulk request.
 - Refuse HTML tags in non-password values, which Frappe rewrote silently, and accept
@@ -37,7 +39,9 @@
 - Ignore case when searching on PostgreSQL, as on MariaDB, except in passwords.
 - Fix date filters with a time zone, end times that excluded themselves, and "is
   empty" filters that matched values the user may not read.
-- Keep values such as `'=x` intact through a CSV export and import.
+- Keep values such as `'=x` intact through a CSV export and import, including the older
+  Data Export tool, whose Excel files also changed values starting with `=` or
+  containing HTML.
 - Show PostgreSQL query plans in `explain_search`, which were redacted entirely.
 - Add commands to delete unused value records and old Deleted Document copies.
 - Extend Frappe's Data Import class instead of replacing it, so other apps can too.

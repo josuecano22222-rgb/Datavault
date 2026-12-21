@@ -6,6 +6,7 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils.html_utils import has_html_tags
 
+from datavault.api.transactions import is_conflict, raise_conflict
 from datavault.datavault_config import (
 	DatavaultValidationError,
 	get_field_label,
@@ -71,6 +72,45 @@ class DatavaultValueDocument(Document):
 		self._reject_html()
 		self._validate_unique_value()
 
+	def db_insert(self, *args, **kwargs):
+		self._reserve_value()
+		return super().db_insert(*args, **kwargs)
+
+	def db_update(self, *args, **kwargs):
+		if self.has_value_changed(self.value_field):
+			self._reserve_value()
+		return super().db_update(*args, **kwargs)
+
+	def _reserve_value(self):
+		"""Detect a simultaneous write of the same value without quoting the value.
+
+		PostgreSQL's unique-key error contains the duplicate text, and Frappe prints
+		every PostgreSQL error to the server log. ``ON CONFLICT`` waits for the other
+		transaction like the real write would, but its error does not name the value.
+		"""
+
+		if frappe.db.db_type != "postgres":
+			return
+		reserved = f"reserve-{frappe.generate_hash(length=32)}"
+		# The DocType and field names come from the subclass, not from the request.
+		insert = f'INSERT INTO "tab{self.doctype}" ("name", "{self.value_field}")'  # nosemgrep
+		query = insert + ' VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING "name"'
+		try:
+			inserted = frappe.db.sql(query, (reserved, self.get(self.value_field)))
+		except Exception as exc:
+			if is_conflict(exc):
+				raise_conflict(exc)
+			raise
+		if not inserted:
+			self._throw_duplicate()
+		frappe.db.delete(self.doctype, {"name": reserved})
+
+	def _throw_duplicate(self):
+		frappe.throw(
+			_("A matching {0} record already exists").format(get_field_label(self.value_field)),
+			frappe.DuplicateEntryError,
+		)
+
 	def _reject_html(self):
 		"""Refuse text that Frappe's XSS filter would silently rewrite on save."""
 
@@ -100,7 +140,4 @@ class DatavaultValueDocument(Document):
 			order_by="name asc",
 		)
 		if existing:
-			frappe.throw(
-				_("A matching {0} record already exists").format(get_field_label(self.value_field)),
-				frappe.DuplicateEntryError,
-			)
+			self._throw_duplicate()

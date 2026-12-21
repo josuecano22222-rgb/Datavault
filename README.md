@@ -219,6 +219,9 @@ them would also remove a Frappe feature:
   restored. See [Cleaning up stored text](#cleaning-up-stored-text).
 - **Error Log** can include the request data of an API call that crashes. Restrict
   access to it and set a retention period.
+- **PostgreSQL's own log** contains the full text of a failed statement, including the
+  value being saved. Set `log_min_error_statement = panic` in `postgresql.conf` to
+  keep statements out of it. Bench's web and worker logs do not contain the value.
 
 Bulk jobs are encrypted while queued, so their values do not reach Redis, worker
 logs, or the Error Log. To limit exposure, restrict the **Password Datavault**
@@ -268,7 +271,8 @@ convert and the previous version can be reinstalled without converting data back
 1. Back up the site: `bench --site <site> backup --with-files`.
 2. Let queued bulk jobs finish, or keep them: older queued jobs still run.
 3. Change scripts that call the API with GET to POST; see the API notes.
-4. Update the app with the commands under **Usage**, then run `bench restart`. The
+4. Update the app with the commands under
+   [Translation](#translation) for an existing checkout, then run `bench restart`. The
    workers must restart too, because they run the bulk jobs.
 5. Run the repair command above without `dry_run` to see whether entries are affected.
 

@@ -160,15 +160,16 @@ jobs:
           bench --site test_site clear-cache
           bench --site test_site serve --port 8000 --noreload > serve.log 2>&1 &
           timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'
-          node --test "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs | tee browser.log
+          node --test --test-reporter=tap "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs | tee browser.log
         shell: bash
 
       - name: Summarize Browser Failures
         if: failure()
         working-directory: /home/runner/frappe-bench
         run: |
-          test -f browser.log || exit 0
-          details=$(grep -A 25 '^not ok' browser.log | head -c 3000)
+          details=$(grep -A 25 '^not ok' browser.log | head -c 3000 || true)
+          # Nothing failed inside a test, so the server or the setup did.
+          details="${details:-$(tail -n 20 browser.log serve.log 2>&1 | head -c 3000)}"
           details="${details//'%'/'%25'}"
           echo "::error title=Browser tests (${{ matrix.db }})::${details//$'\n'/'%0A'}"
 

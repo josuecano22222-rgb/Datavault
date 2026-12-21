@@ -4,6 +4,8 @@ The concurrent tests commit, because separate connections cannot see each other'
 uncommitted rows. They remove what they created.
 """
 
+import contextlib
+import io
 import threading
 import unittest
 
@@ -87,6 +89,35 @@ class TestDatavaultRecovery(IntegrationTestCase):
 		entry = self.create(name="MixedCase")
 		self.assertEqual(global_search(f"username:mixedcase-{self.suffix}")["total"], 1)
 		self.assertEqual(global_search(entry["name"].lower(), mode="exact")["total"], 1)
+
+	def test_search_ignores_case_in_a_renamed_entry_id(self):
+		entry = self.create()
+		name = f"ÉTÉ-{self.suffix}"
+		frappe.rename_doc(PRIMARY_DOCTYPE, entry["name"], name)
+		self.assertEqual(global_search(name.lower())["total"], 1)
+
+	def test_changing_a_value_to_an_existing_one_is_refused(self):
+		first, second = self.create(password="first"), self.create(name="other", password="second")
+		doc = frappe.get_doc("Password Datavault", second["password_name"])
+		doc.password = first["password"]
+		with self.assertRaises(frappe.DuplicateEntryError):
+			doc.save()
+		doc.reload()
+		doc.password = f"third-{self.suffix}"
+		doc.save()
+		self.assertEqual(get_entry(second["name"])["password"], doc.password)
+		self.assertFalse(frappe.db.exists("Password Datavault", {"name": ["like", "reserve-%"]}))
+
+	def test_global_search_covers_the_entry_type(self):
+		entry = self.create()
+		for query, mode in (
+			("username_pass", "prefix"),
+			("e_password", "suffix"),
+			("username_password", "exact"),
+		):
+			with self.subTest(mode=mode):
+				rows = global_search(query, mode=mode, page_size=200)["results"]
+				self.assertIn(entry["name"], [row["name"] for row in rows])
 
 	def test_empty_filter_does_not_match_an_unreadable_value(self):
 		entry = self.create()
@@ -213,12 +244,16 @@ class TestDatavaultConcurrency(IntegrationTestCase):
 
 	def test_parallel_entries_with_the_same_password_share_one_record(self):
 		password = f"shared-{self.suffix}"
-		entries = self.run_parallel(
-			lambda index: create_entry(
-				data={"type": "USERNAME_PASSWORD"},
-				values={"username": f"same-{index}-{self.suffix}", "password": password},
+		output = io.StringIO()
+		with contextlib.redirect_stderr(output):
+			entries = self.run_parallel(
+				lambda index: create_entry(
+					data={"type": "USERNAME_PASSWORD"},
+					values={"username": f"same-{index}-{self.suffix}", "password": password},
+				)
 			)
-		)
+		# Frappe prints failed PostgreSQL queries to stderr, which bench writes to a file.
+		self.assertNotIn(password, output.getvalue())
 		self.assertEqual(len({entry["name"] for entry in entries}), WORKERS)
 		self.assertEqual({entry["password"] for entry in entries}, {password})
 		self.assertEqual(frappe.db.count("Password Datavault", {"password": password}), 1)

@@ -101,6 +101,32 @@ def _fold_case(expression: str) -> str:
 	return expression if db_type == "mariadb" else f"LOWER({expression})"
 
 
+def _fold_ascii_case(expression: str) -> str:
+	"""Like ``_fold_case`` for an ASCII search term, compared with the Entry's own columns.
+
+	PostgreSQL's locale-aware LOWER() is several times slower, and every global search
+	runs it on every Entry.
+	"""
+
+	db_type = getattr(frappe.db, "db_type", None) or getattr(frappe.conf, "db_type", None) or "mariadb"
+	return expression if db_type == "mariadb" else f'LOWER({expression} COLLATE "C")'
+
+
+def _matching_types(term: str, mode: str) -> list[str]:
+	"""Return the combination types a search term matches.
+
+	There are only a few, all known here, so no Entry has to be read to compare them.
+	"""
+
+	term = term.lower()
+	test = {
+		"exact": lambda name: name == term,
+		"prefix": lambda name: name.startswith(term),
+		"suffix": lambda name: name.endswith(term),
+	}.get(mode, lambda name: term in name)
+	return [name for name in TYPE_FIELDS if test(name.lower())]
+
+
 def _escape_like(value: str) -> str:
 	return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -211,6 +237,7 @@ class SearchEngine:
 		*,
 		case_insensitive: bool = False,
 		mode: str | None = None,
+		fold=_fold_case,
 	) -> str:
 		selected_mode = mode or self.mode
 		if selected_mode not in SEARCH_MODES:
@@ -219,7 +246,7 @@ class SearchEngine:
 			selected_mode = "partial"
 		if selected_mode == "exact":
 			if case_insensitive:
-				return f"{_fold_case(column)} = {_fold_case(params.add(value))}"
+				return f"{fold(column)} = {fold(params.add(value))}"
 			return f"{column} = {params.add(value)}"
 		escaped = _escape_like(value)
 		if selected_mode == "prefix":
@@ -229,7 +256,7 @@ class SearchEngine:
 		else:
 			pattern = f"%{escaped}%"
 		if case_insensitive:
-			return f"{_fold_case(column)} LIKE {_fold_case(params.add(pattern))}"
+			return f"{fold(column)} LIKE {fold(params.add(pattern))}"
 		return f"{column} LIKE {params.add(pattern)}"
 
 	@staticmethod
@@ -259,11 +286,19 @@ class SearchEngine:
 		# A global all-type search also covers the primary entry's own searchable
 		# system fields. A field/scope-restricted search does not do so.
 		if not term.field and len(self.scopes) == len(VALUE_FIELDS):
-			for primary_field in ("name", "type", "naming_series"):
+			if "type" in self._permitted_primary_fields:
+				types = [params.add(name) for name in _matching_types(term.value, self.mode)]
+				if types:
+					conditions.append(f"{self._primary_column('type')} IN ({', '.join(types)})")
+			for primary_field in ("name", "naming_series"):
 				if primary_field in self._permitted_primary_fields:
 					conditions.append(
 						self._value_condition(
-							self._primary_column(primary_field), term.value, params, case_insensitive=True
+							self._primary_column(primary_field),
+							term.value,
+							params,
+							case_insensitive=True,
+							fold=_fold_ascii_case if term.value.isascii() else _fold_case,
 						)
 					)
 

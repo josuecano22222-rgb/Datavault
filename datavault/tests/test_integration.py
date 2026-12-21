@@ -273,6 +273,82 @@ class TestDatavaultIntegration(IntegrationTestCase):
 		rows = read_xlsx_file_from_attached_file(fcontent=content)
 		self.assertIn(password, rows[1])
 
+	def test_legacy_data_export_keeps_every_value(self):
+		from frappe.utils.xlsxutils import read_xlsx_file_from_attached_file
+
+		from datavault.import_utils import read_csv_rows
+		from datavault.legacy_export import export_data
+
+		passwords = {}
+		for index, start in enumerate(("=x", "'=x", " a<b>c</b> ", 'q",')):
+			password = f"{start}{self.suffix}"
+			values = {"username": f"legacy-{index}-{self.suffix}", "password": password}
+			passwords[self.create("USERNAME_PASSWORD", values)["name"]] = password
+		readers = {
+			"CSV": lambda: read_csv_rows(frappe.response["result"]),
+			"Excel": lambda: read_xlsx_file_from_attached_file(fcontent=frappe.response["filecontent"]),
+		}
+		for file_type, read in readers.items():
+			for template in (True, False):
+				with self.subTest(file_type=file_type, template=template):
+					export_data(
+						doctype="Datavault Entry",
+						all_doctypes=False,
+						with_data=True,
+						select_columns=frappe.as_json({"Datavault Entry": ["name", "password"]}),
+						file_type=file_type,
+						template=template,
+						filters=frappe.as_json({"name": ["in", list(passwords)]}),
+					)
+					rows = [row for row in read() if any(cell in passwords for cell in row)]
+					self.assertEqual({row[1]: row[2] for row in rows}, passwords)
+
+	def test_data_import_document_keeps_every_value(self):
+		from frappe.utils.file_manager import save_file
+
+		from datavault.export_utils import csv_content
+
+		# The importer commits every row, so this test removes what it created.
+		passwords = {
+			f"import-{index}-{self.suffix}": f"{start}{self.suffix}"
+			for index, start in enumerate(("=x", "'=x", " a", "a<b>c</b>"))
+		}
+		rows = [{"username": username, "password": password} for username, password in passwords.items()]
+		content = csv_content(
+			rows, ["username", "password"], {"username": "Username", "password": "Password"}
+		)
+		file = save_file(f"datavault-{self.suffix}.csv", content.encode(), None, None, is_private=1)
+		data_import = frappe.new_doc("Data Import")
+		data_import.update(
+			{
+				"reference_doctype": "Datavault Entry",
+				"import_type": "Insert New Records",
+				"import_file": file.file_url,
+			}
+		)
+		data_import.insert()
+		names = []
+		try:
+			data_import.get_importer().import_data()
+			for username, password in passwords.items():
+				name = frappe.db.get_value(
+					"Datavault Entry", {"username": lookup_value("Username Datavault", username)["name"]}
+				)
+				names.append(name)
+				self.assertEqual(get_entry(name)["password"], password)
+		finally:
+			for name in names:
+				frappe.delete_doc("Datavault Entry", name, force=True)
+			for doctype, field, values in (
+				("Username Datavault", "username", list(passwords)),
+				("Password Datavault", "password", list(passwords.values())),
+			):
+				for name in frappe.get_all(doctype, {field: ["in", values]}, pluck="name"):
+					frappe.delete_doc(doctype, name, force=True)
+			frappe.delete_doc("Data Import", data_import.name, force=True)
+			frappe.delete_doc("File", file.name, force=True)
+			frappe.db.commit()  # nosemgrep
+
 	def test_password_variant_never_links_another_password(self):
 		password = f"synthetic-{self.suffix}"
 		self.create("USERNAME_PASSWORD", {"username": f"first-{self.suffix}", "password": password})

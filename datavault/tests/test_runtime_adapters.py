@@ -114,7 +114,7 @@ class RuntimeAdapterTests(unittest.TestCase):
 				except (TypeError, ValueError):
 					return 0
 
-		_module("frappe.utils", cint=cint)
+		_module("frappe.utils", cint=cint, cstr=str)
 		_module("frappe.core", package=True)
 		_module("frappe.core.doctype", package=True)
 		_module("frappe.core.doctype.data_import", package=True)
@@ -235,8 +235,11 @@ class RuntimeAdapterTests(unittest.TestCase):
 		exporter.docs_to_export = {}
 		exporter.columns = ["name", "username", "password"]
 		exporter.column_start_end = {(PRIMARY_DOCTYPE, None): _Dict(start=0, end=3)}
-		writer = types.SimpleNamespace(rows=[], writerow=lambda row: writer.rows.append(row))
+		writer = types.SimpleNamespace(
+			rows=[], writerow=lambda row: writer.rows.append(row), getvalue=lambda: ""
+		)
 		exporter.writer = writer
+		exporter.file_type = "CSV"
 
 		def add_data_row(self, rows, doctype, parentfield, doc, row_index):
 			rows.append([doc.get("name"), doc.get("username"), doc.get("password")])

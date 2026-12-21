@@ -9,14 +9,18 @@ in one batch per export.  Every other DocType is delegated to Frappe.
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 from typing import Any
 
 import frappe
 from frappe.core.doctype.data_export.exporter import DataExporter as NativeDataExporter
 from frappe.model.utils import is_virtual_doctype
+from frappe.utils import cstr
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
+from datavault.export_utils import LITERAL_SHEET_NAME, protect_csv_marker
 from datavault.native_values import resolve_entry_rows
 
 _REFLAGS = {
@@ -40,11 +44,14 @@ class DatavaultLegacyExporter(NativeDataExporter):
 		return [fieldname for fieldname in self.columns[span.start : span.end] if fieldname in VALUE_FIELDS]
 
 	def add_data(self):
-		# This is the v16 native method with one intentional insertion after the
-		# permitted parent query: resolve selected Entry Links before any row is
-		# formatted.  Keep the native owner, selection, ordering, and child logic.
+		# This is the v16 native method with two intentional changes: selected Entry
+		# Links are resolved after the permitted parent query, and rows are written so
+		# that every value can be read back unchanged.  Keep the native owner,
+		# selection, ordering, and child logic.
 		from frappe.query_builder import DocType
 
+		self.heading_text = self.writer.getvalue()
+		self.value_rows = []
 		if self.template and not self.with_data:
 			return
 
@@ -116,7 +123,24 @@ class DatavaultLegacyExporter(NativeDataExporter):
 							rows, child["doctype"], child["parentfield"], child_doc, child_index
 						)
 			for row in rows:
-				self.writer.writerow(row)
+				if self.file_type == "Excel":
+					self.value_rows.append([cstr(value) for value in row])
+				else:
+					self.writer.writerow([protect_csv_marker(value) for value in row])
+
+	def build_response_as_excel(self):
+		"""Write the values themselves instead of converting the escaped CSV text.
+
+		Frappe's version keeps the apostrophe that CSV puts before a formula sign and
+		converts HTML-looking text to Markdown.
+		"""
+
+		from frappe.desk.utils import provide_binary_file
+		from frappe.utils.xlsxutils import make_xlsx
+
+		headings = csv.reader(io.StringIO(self.heading_text, newline=""))
+		content = make_xlsx([*headings, *self.value_rows], LITERAL_SHEET_NAME).getvalue()
+		provide_binary_file(self.doctype, "xlsx", content)
 
 
 def _native_export_data():
