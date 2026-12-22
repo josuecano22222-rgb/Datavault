@@ -27,6 +27,7 @@ class _Document:
 		self.values = {}
 		self.db_values = {}
 		self.new = True
+		self.flags = {}
 		self.name = None
 
 	def get(self, key, default=None):
@@ -59,6 +60,7 @@ class EntrySaveTests(unittest.TestCase):
 			"frappe.model.document",
 			"datavault.api.values",
 			"datavault.api.resolution",
+			"datavault.api.transactions",
 			_CONTROLLER,
 		):
 			self.old_modules[name] = sys.modules.get(name)
@@ -66,6 +68,7 @@ class EntrySaveTests(unittest.TestCase):
 		frappe = types.ModuleType("frappe")
 		frappe.ValidationError = type("ValidationError", (Exception,), {})
 		frappe.PermissionError = type("PermissionError", (Exception,), {})
+		frappe.QueryDeadlockError = type("QueryDeadlockError", (Exception,), {})
 		frappe.flags = {}
 		frappe.session = types.SimpleNamespace(user="test@example.com")
 
@@ -97,6 +100,7 @@ class EntrySaveTests(unittest.TestCase):
 		values.resolve_value_for_entry = self.resolve_value
 		sys.modules["datavault.api.values"] = values
 		sys.modules.pop(_RESOLUTION, None)
+		sys.modules.pop("datavault.api.transactions", None)
 		sys.modules.pop(_CONTROLLER, None)
 		self.resolution = importlib.import_module(_RESOLUTION)
 		self.controller = importlib.import_module(_CONTROLLER)
@@ -150,6 +154,22 @@ class EntrySaveTests(unittest.TestCase):
 		doc.validate()
 		self.assertEqual(doc.get("password"), "PASS-NEW")
 		self.assertEqual(self.resolved[-1][1], "raw-password")
+
+	def test_new_entry_never_stores_a_password_record_id_as_text(self):
+		# ``frappe.copy_doc`` produces exactly this document.
+		doc = self.entry(password="PASS-OPAQUE")
+		doc.new = True
+		with self.assertRaises(self.controller.frappe.ValidationError):
+			doc.validate()
+		self.assertNotIn("PASS-OPAQUE", [value for _doctype, value, _options in self.resolved])
+
+	def test_restored_entry_keeps_its_links(self):
+		doc = self.entry()
+		doc.new = True
+		doc.flags = {"from_restore": True}
+		doc.validate()
+		self.assertEqual(doc.get("password"), "PASS-OPAQUE")
+		self.assertEqual(self.resolved, [])
 
 	def test_forged_legacy_mode_key_does_not_select_a_link(self):
 		doc = self.entry(

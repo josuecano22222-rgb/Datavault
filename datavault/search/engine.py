@@ -8,19 +8,30 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from functools import partial
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import frappe
 
 from datavault.api.security import (
-	column_name,
 	permission_query_conditions,
-	qualified_column,
 	require_permission,
-	table_name,
 	validate_pagination,
 	validate_sort,
+)
+from datavault.database import (
+	column_name,
+	distinct_source,
+	fold_case,
+	folds_as_ascii,
+	memory_for_counting,
+	prepare_search,
+	qualified_column,
+	query_plan,
+	search_statement,
+	table_name,
 )
 from datavault.datavault_config import (
 	FIELD_ALIASES,
@@ -40,6 +51,33 @@ from datavault.search.filters import (
 )
 from datavault.search_query import SearchNode, parse_query
 from datavault.translation import _
+
+# A condition matching up to this many values is turned into a list of their names, so
+# the Entry Link indexes find the entries. Beyond it, scanning the entries is cheaper.
+_MAX_LISTED_NAMES = 1000
+# Bounds the size of one query, whatever the number of terms and filters.
+_MAX_LISTED_NAMES_PER_SEARCH = 5000
+
+# Callers that do not need an exact total stop counting here.
+_COUNT_LIMIT = 1000
+
+
+class _Selective(str):
+	"""An SQL condition whose few matching entries can be found through indexes."""
+
+
+def _join(parts: list[str], operator: str) -> str:
+	"""Combine conditions, keeping track of whether indexes can find the matches.
+
+	One selective part is enough for AND. For OR, a single part that is not makes the
+	database read every Entry.
+	"""
+
+	if len(parts) == 1:
+		return parts[0]
+	combined = "(" + f" {operator} ".join(parts) + ")"
+	selective = (any if operator == "AND" else all)(isinstance(part, _Selective) for part in parts)
+	return _Selective(combined) if selective else combined
 
 
 class _Params:
@@ -73,6 +111,33 @@ def _list_value(value: Any) -> list:
 	return list(value)
 
 
+def naming_series_options() -> list[str]:
+	"""Return the installed naming series, with static options as a safe fallback."""
+
+	try:
+		field = frappe.get_meta(PRIMARY_DOCTYPE).get_field("naming_series")
+		options = [option.strip() for option in (field.options or "").splitlines() if option.strip()]
+	except Exception:
+		# Metadata may not be ready during installation.
+		options = []
+	return options or ["DER-.####", "DER-.YY.-.####"]
+
+
+def _matching_types(term: str, mode: str) -> list[str]:
+	"""Return the combination types a search term matches.
+
+	There are only a few, all known here, so no Entry has to be read to compare them.
+	"""
+
+	term = term.lower()
+	test = {
+		"exact": lambda name: name == term,
+		"prefix": lambda name: name.startswith(term),
+		"suffix": lambda name: name.endswith(term),
+	}.get(mode, lambda name: term in name)
+	return [name for name in TYPE_FIELDS if test(name.lower())]
+
+
 def _escape_like(value: str) -> str:
 	return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -84,12 +149,24 @@ def _date_value(value: Any, *, end: bool = False) -> str:
 	try:
 		if len(text) == 10:
 			parsed = datetime.strptime(text, "%Y-%m-%d")
-			if end:
+			if end and parsed.date() < date.max:
 				parsed += timedelta(days=1)
-			return parsed.strftime("%Y-%m-%d %H:%M:%S")
+			return parsed.isoformat(sep=" ")
 		parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
 	except ValueError:
 		frappe.throw(_("Invalid date filter"), frappe.ValidationError)
+	if parsed.tzinfo is not None:
+		# Frappe stores naive timestamps in the site's time zone.
+		from frappe.utils import get_system_timezone
+
+		try:
+			parsed = parsed.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+		except OverflowError:
+			# Before the year 1 or after 9999 in the site's time zone.
+			frappe.throw(_("Invalid date filter"), frappe.ValidationError)
+	if end and parsed < datetime.max:
+		# Callers compare with "<", but an exact end time is itself included.
+		parsed += timedelta(microseconds=1)
 	return parsed.isoformat(sep=" ")
 
 
@@ -165,18 +242,18 @@ class SearchEngine:
 		value: str,
 		params: _Params,
 		*,
-		case_insensitive: bool = False,
 		mode: str | None = None,
 	) -> str:
+		"""Compare text, ignoring case on both databases, passwords included."""
+
+		fold = partial(fold_case, ascii_only=folds_as_ascii(value))
 		selected_mode = mode or self.mode
 		if selected_mode not in SEARCH_MODES:
 			frappe.throw(_("Invalid search mode"), frappe.ValidationError)
 		if selected_mode in {"multi", "boolean"}:
 			selected_mode = "partial"
 		if selected_mode == "exact":
-			if case_insensitive:
-				return f"LOWER({column}) = LOWER({params.add(value)})"
-			return f"{column} = {params.add(value)}"
+			return f"{fold(column)} = {fold(params.add(value))}"
 		escaped = _escape_like(value)
 		if selected_mode == "prefix":
 			pattern = f"{escaped}%"
@@ -184,9 +261,7 @@ class SearchEngine:
 			pattern = f"%{escaped}"
 		else:
 			pattern = f"%{escaped}%"
-		if case_insensitive:
-			return f"LOWER({column}) LIKE LOWER({params.add(pattern)})"
-		return f"{column} LIKE {params.add(pattern)}"
+		return f"{fold(column)} LIKE {fold(params.add(pattern))}"
 
 	@staticmethod
 	def _primary_column(fieldname: str) -> str:
@@ -215,80 +290,110 @@ class SearchEngine:
 		# A global all-type search also covers the primary entry's own searchable
 		# system fields. A field/scope-restricted search does not do so.
 		if not term.field and len(self.scopes) == len(VALUE_FIELDS):
-			for primary_field in ("name", "type", "naming_series"):
+			if "type" in self._permitted_primary_fields:
+				types = [params.add(name) for name in _matching_types(term.value, self.mode)]
+				if types:
+					conditions.append(f"{self._primary_column('type')} IN ({', '.join(types)})")
+			for primary_field in ("name", "naming_series"):
 				if primary_field in self._permitted_primary_fields:
-					conditions.append(
-						self._value_condition(self._primary_column(primary_field), term.value, params)
-					)
+					conditions.append(self._primary_term_condition(primary_field, term.value, params))
 
 		for fieldname in fields:
 			doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 			if fieldname not in self._readable_value_fields:
 				continue
-			special_table = table_name(doctype)
 			value_column = qualified_column(doctype, value_field)
 			value_condition = self._value_condition(
 				value_column,
 				term.value,
 				params,
-				case_insensitive=fieldname in {"domain_name", "email_address"},
 			)
-			condition = (
-				f"EXISTS (SELECT 1 FROM {special_table} "
-				f"WHERE {qualified_column(doctype, 'name')} = {self._primary_column(fieldname)} "
-				f"AND {value_condition}"
-			)
-			permission = self._permission(doctype)
-			if permission:
-				condition += f" AND ({permission})"
-			condition += ")"
-			conditions.append(condition)
-		if not conditions:
-			return "1=0"
-		if len(conditions) == 1:
-			return conditions[0]
-		return "(" + " OR ".join(conditions) + ")"
+			conditions.append(self._linked_condition(fieldname, value_condition, params))
+		return _join(conditions, "OR") if conditions else _Selective("1=0")
+
+	def _primary_term_condition(self, fieldname: str, value: str, params: _Params) -> str:
+		"""Match an Entry's own ID or naming series in a search over all fields.
+
+		These are resolved first as well: a single condition without an index makes the
+		database read every Entry, whatever the other conditions of the OR could use.
+		"""
+
+		column = self._primary_column(fieldname)
+		condition = self._value_condition(column, value, params)
+		if fieldname == "name":
+			return self._listed_condition(column, column, PRIMARY_DOCTYPE, condition, params) or condition
+		source = distinct_source(PRIMARY_DOCTYPE, fieldname)
+		probe = f"SELECT {column} FROM {source} WHERE {condition} LIMIT 1"  # nosemgrep
+		if frappe.db.sql(probe, params.values, as_list=True):
+			return condition
+		return _Selective("1=0")
+
+	def _listed_condition(
+		self, column: str, name_column: str, doctype: str, condition: str, params: _Params
+	) -> str | None:
+		"""Compare ``column`` with the names meeting ``condition``, or None if there are many."""
+
+		limit = min(_MAX_LISTED_NAMES, self._listed_names_left)
+		if limit <= 0:
+			return None
+		# Identifiers come from Datavault's own field list and values are bound.
+		probe = f"SELECT {name_column} FROM {table_name(doctype)} WHERE {condition} LIMIT {limit + 1}"  # nosemgrep
+		names = [row[0] for row in frappe.db.sql(probe, params.values, as_list=True)]
+		if not names:
+			return _Selective("1=0")
+		if len(names) > limit:
+			return None
+		self._listed_names_left -= len(names)
+		placeholders = ", ".join(params.add(name) for name in names)
+		# Without the NULL check, NOT would drop entries where the Link is unset.
+		return _Selective(f"({column} IS NOT NULL AND {column} IN ({placeholders}))")
+
+	def _linked_condition(self, fieldname: str, value_condition: str, params: _Params) -> str:
+		"""Match entries whose Link points to a readable value meeting the condition.
+
+		Selective conditions are resolved to value names first. An OR of subqueries over
+		several value tables cannot use any index on the Entry and reads all of them,
+		while an OR of name lists can use one index per Link.
+		"""
+
+		doctype = VALUE_FIELDS[fieldname][0]
+		name_column = qualified_column(doctype, "name")
+		link_column = self._primary_column(fieldname)
+		condition = f"({value_condition})"
+		permission = self._permission(doctype)
+		if permission:
+			condition += f" AND ({permission})"
+		return self._listed_condition(link_column, name_column, doctype, condition, params) or (
+			f"EXISTS (SELECT 1 FROM {table_name(doctype)} "
+			f"WHERE {name_column} = {link_column} AND {condition})"
+		)
 
 	def _in_condition(
 		self,
 		column: str,
 		values: tuple[Any, ...],
 		params: _Params,
-		*,
-		case_insensitive: bool = False,
 	) -> str:
 		if not values:
 			return "1=0"
-		placeholders = []
-		for value in values:
-			placeholder = params.add(value)
-			placeholders.append(f"LOWER({placeholder})" if case_insensitive else placeholder)
-		if case_insensitive:
-			return f"LOWER({column}) IN ({', '.join(placeholders)})"
-		return f"{column} IN ({', '.join(placeholders)})"
+		fold = partial(fold_case, ascii_only=all(folds_as_ascii(str(value)) for value in values))
+		placeholders = [fold(params.add(value)) for value in values]
+		return f"{fold(column)} IN ({', '.join(placeholders)})"
 
 	def _structured_specialized_condition(self, condition: FilterCondition, params: _Params) -> str:
 		fieldname = condition.field
 		if fieldname not in self._readable_value_fields:
 			frappe.throw(_("You do not have permission to filter this field"), frappe.PermissionError)
 		doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
-		special_table = table_name(doctype)
-		name_column = qualified_column(doctype, "name")
 		value_column = qualified_column(doctype, value_field)
 		link_column = self._primary_column(fieldname)
-		exists = f"EXISTS (SELECT 1 FROM {special_table} WHERE {name_column} = {link_column}"
-		permission = self._permission(doctype)
-		if permission:
-			exists += f" AND ({permission})"
 		if condition.operator in {"is_empty", "is_not_empty"}:
-			exists += ")"
-			return f"NOT {exists}" if condition.operator == "is_empty" else exists
+			# Look at the Link itself: a value the user may not read is not empty.
+			empty = f"({link_column} IS NULL OR {link_column} = '')"
+			return empty if condition.operator == "is_empty" else f"NOT {empty}"
 
-		case_insensitive = fieldname in {"domain_name", "email_address"}
 		if condition.operator == "in":
-			value_condition = self._in_condition(
-				value_column, condition.value, params, case_insensitive=case_insensitive
-			)
+			value_condition = self._in_condition(value_column, condition.value, params)
 		else:
 			mode = {
 				"contains": "partial",
@@ -300,10 +405,9 @@ class SearchEngine:
 				value_column,
 				condition.value,
 				params,
-				case_insensitive=case_insensitive,
 				mode=mode,
 			)
-		return f"{exists} AND ({value_condition}))"
+		return self._linked_condition(fieldname, value_condition, params)
 
 	def _structured_primary_condition(self, condition: FilterCondition, params: _Params) -> str:
 		fieldname = condition.field
@@ -333,12 +437,11 @@ class SearchEngine:
 			if operator == "on_or_before":
 				return f"{column} < {params.add(_date_value(condition.value, end=True))}"
 
-		case_insensitive = fieldname in {"name", "type", "naming_series"}
 		if operator == "in":
-			values = condition.value
 			if fieldname == "docstatus":
-				values = tuple(int(value) for value in values)
-			return self._in_condition(column, values, params, case_insensitive=case_insensitive)
+				placeholders = ", ".join(params.add(int(value)) for value in condition.value)
+				return f"{column} IN ({placeholders})"
+			return self._in_condition(column, condition.value, params)
 		if fieldname == "docstatus":
 			return f"{column} = {params.add(int(condition.value))}"
 		mode = {
@@ -351,7 +454,6 @@ class SearchEngine:
 			column,
 			condition.value,
 			params,
-			case_insensitive=case_insensitive,
 			mode=mode,
 		)
 
@@ -372,17 +474,16 @@ class SearchEngine:
 		parts = [part for part in parts if part]
 		if not parts:
 			return None
-		joiner = " AND " if group.match == "all" else " OR "
-		condition_sql = f"({joiner.join(parts)})"
-		return f"NOT {condition_sql}" if group.negate else condition_sql
+		condition_sql = _join(parts, "AND" if group.match == "all" else "OR")
+		return f"NOT ({condition_sql})" if group.negate else condition_sql
 
 	def _node_condition(self, node: SearchNode, params: _Params) -> str:
 		if node.kind == "term":
 			return self._term_condition(node, params)
 		if node.kind == "not":
 			return f"NOT ({self._node_condition(node.children[0], params)})"
-		operator = " AND " if node.kind == "and" else " OR "
-		return "(" + operator.join(self._node_condition(child, params) for child in node.children) + ")"
+		parts = [self._node_condition(child, params) for child in node.children]
+		return _join(parts, "AND" if node.kind == "and" else "OR")
 
 	def _advanced_conditions(self, where: list[str], params: _Params) -> None:
 		primary = self._primary_column
@@ -397,9 +498,9 @@ class SearchEngine:
 			placeholders = [params.add(value) for value in self.types]
 			where.append(f"{primary('type')} IN ({', '.join(placeholders)})")
 		naming_series = _list_value(self.filters.get("naming_series"))
-		allowed_series = {"DER-.####", "DER-.YY.-.####"}
 		if naming_series:
 			self._require_primary_read("naming_series")
+			allowed_series = set(naming_series_options())
 			if any(value not in allowed_series for value in naming_series):
 				frappe.throw(_("Invalid naming series filter"), frappe.ValidationError)
 			where.append(f"{primary('naming_series')} IN ({', '.join(params.add(v) for v in naming_series)})")
@@ -423,6 +524,16 @@ class SearchEngine:
 			where.append(f"{primary('docstatus')} = {params.add(docstatus)}")
 
 	def _where(self) -> tuple[str, dict[str, Any]]:
+		self._listed_names_left = _MAX_LISTED_NAMES_PER_SEARCH
+		clause, params, selective = self._build_where()
+		if not selective and self._listed_names_left < _MAX_LISTED_NAMES_PER_SEARCH:
+			# Every Entry is read anyway. PostgreSQL compares several lists name by
+			# name in that case, while it can hash the subqueries.
+			self._listed_names_left = 0
+			clause, params, _selective = self._build_where()
+		return clause, params
+
+	def _build_where(self) -> tuple[str, dict[str, Any], bool]:
 		params = _Params()
 		where: list[str] = []
 		if self.root is not None:
@@ -436,7 +547,7 @@ class SearchEngine:
 		if permission:
 			where.append(f"({permission})")
 		clause = " WHERE " + " AND ".join(f"({condition})" for condition in where) if where else ""
-		return clause, params.values
+		return clause, params.values, any(isinstance(condition, _Selective) for condition in where)
 
 	def _select_columns(self) -> list[str]:
 		primary = table_name(PRIMARY_DOCTYPE)
@@ -524,17 +635,45 @@ class SearchEngine:
 		return result
 
 	def explain(self) -> list[dict]:
-		"""Return the database plan for the filtered search without executing it."""
+		"""Return the database plan of the Entry query without executing that query."""
 
 		where, params = self._where()
-		sql = f"EXPLAIN SELECT {', '.join(self._select_columns())} FROM {table_name(PRIMARY_DOCTYPE)}{where}"
-		return frappe.db.sql(sql, params, as_dict=True)
+		select = f"SELECT {', '.join(self._select_columns())} FROM {table_name(PRIMARY_DOCTYPE)}{where}"
+		return query_plan(select, params)
 
-	def execute(self, page: int = 1, page_size: int = 25, *, count_only: bool = False) -> dict:
-		page, page_size, offset = validate_pagination(page, page_size)
+	def _count(self, where: str, params: dict, limit: int | None) -> tuple[int, bool]:
+		"""Count the matches, stopping after ``limit``. Also return whether it is exact."""
+
+		primary = table_name(PRIMARY_DOCTYPE)
+		if limit is not None:
+			# Identifiers come from Datavault's own field list and values are bound.
+			sql = f"SELECT COUNT(*) FROM (SELECT 1 FROM {primary}{where} LIMIT {limit + 1}) AS matches"  # nosemgrep
+			total = int(frappe.db.sql(search_statement(sql), params, as_list=True)[0][0])
+			return min(total, limit), total <= limit
+
+		sql = f"SELECT COUNT(*) FROM {primary}{where}"  # nosemgrep
+		with memory_for_counting():
+			rows = frappe.db.sql(search_statement(sql), params, as_list=True)
+		return (int(rows[0][0]) if rows else 0), True
+
+	def execute(
+		self,
+		page: int = 1,
+		page_size: int = 25,
+		*,
+		count_only: bool = False,
+		exact_total: bool = True,
+		first_rows: int | None = None,
+	) -> dict:
+		if first_rows is None:
+			page, page_size, offset = validate_pagination(page, page_size)
+		else:
+			# Exports read all their rows at once: every further page repeats the search.
+			page, page_size, offset = 1, first_rows, 0
 		if not self.scopes:
 			return {
 				"total": 0,
+				"total_is_exact": True,
 				"page": page,
 				"page_size": page_size,
 				"pages": 0,
@@ -544,15 +683,23 @@ class SearchEngine:
 				"types": self.types,
 				"password_included": True,
 			}
-		where, params = self._where()
 		primary = table_name(PRIMARY_DOCTYPE)
 		timeout = getattr(frappe.db, "execution_timeout", None)
 		context = timeout(30) if callable(timeout) else nullcontext()
 		with context:
-			count_rows = frappe.db.sql(f"SELECT COUNT(*) FROM {primary}{where}", params, as_list=True)
-			total = int(count_rows[0][0]) if count_rows else 0
+			prepare_search()
+			where, params = self._where()
+			# Keep the limit ahead of the requested page, so paging can continue.
+			limit = None if exact_total else max(_COUNT_LIMIT, offset + 10 * page_size)
+			total, total_is_exact = self._count(where, params, limit)
 			if count_only:
-				return {"total": total, "page": page, "page_size": page_size, "results": []}
+				return {
+					"total": total,
+					"total_is_exact": total_is_exact,
+					"page": page,
+					"page_size": page_size,
+					"results": [],
+				}
 			page_params = dict(params)
 			page_params["datavault_limit"] = page_size
 			page_params["datavault_offset"] = offset
@@ -560,10 +707,11 @@ class SearchEngine:
 				f"SELECT {', '.join(self._select_columns())} FROM {primary}{where} "
 				f"ORDER BY {self._order_by()} LIMIT %(datavault_limit)s OFFSET %(datavault_offset)s"
 			)
-			rows = frappe.db.sql(sql, page_params, as_dict=True)
+			rows = frappe.db.sql(search_statement(sql), page_params, as_dict=True)
 			attached_rows = self._attach_values(rows)
 		return {
 			"total": total,
+			"total_is_exact": total_is_exact,
 			"page": page,
 			"page_size": page_size,
 			"pages": (total + page_size - 1) // page_size if total else 0,
@@ -590,6 +738,8 @@ def execute_search(
 	root: SearchNode | None = None,
 	count_only: bool = False,
 	filter_groups: Any = None,
+	exact_total: bool = True,
+	first_rows: int | None = None,
 ) -> dict:
 	"""Execute a parsed or text query with the same server-side safeguards."""
 
@@ -616,4 +766,6 @@ def execute_search(
 		sort=sort,
 		filter_groups=filter_groups,
 	)
-	return engine.execute(page, page_size, count_only=count_only)
+	return engine.execute(
+		page, page_size, count_only=count_only, exact_total=exact_total, first_rows=first_rows
+	)

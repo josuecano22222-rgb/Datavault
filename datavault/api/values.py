@@ -6,12 +6,22 @@ from typing import Any
 
 import frappe
 
-from datavault.api.security import require_authentication, require_permission
+from datavault.api.security import has_permission, require_authentication, require_permission
+from datavault.api.transactions import (
+	discard_messages,
+	message_count,
+	raise_conflict,
+	rollback_to_savepoint,
+	run_with_retry,
+)
+from datavault.database import equal_ignoring_case
 from datavault.datavault_config import (
+	CASE_INSENSITIVE_VALUES,
 	FIELD_ALIASES,
 	VALUE_FIELDS,
 	DatavaultValidationError,
 	get_field_label,
+	lookup_value_key,
 	normalize_value,
 )
 from datavault.native_values import can_read_value
@@ -29,10 +39,6 @@ def _resolve_field(doctype: str) -> str:
 	frappe.throw(_("Unknown specialized Datavault DocType"), frappe.ValidationError)
 
 
-def _escape_like(value: str) -> str:
-	return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
-
 def _normalize(fieldname: str, value: Any) -> str:
 	try:
 		return normalize_value(fieldname, value)
@@ -46,6 +52,7 @@ def _find_by_value(
 	*,
 	include_value: bool = True,
 	check_value_permission: bool | None = None,
+	reject_variant: bool = True,
 ):
 	doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
 	require_permission(doctype, "read")
@@ -58,20 +65,53 @@ def _find_by_value(
 	value = _normalize(fieldname, value)
 	if not value:
 		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
-	operator = "like" if fieldname in {"domain_name", "email_address"} else "="
-	filters = [[value_field, operator, _escape_like(value) if operator == "like" else value]]
+	if fieldname in CASE_INSENSITIVE_VALUES:
+		filters = [equal_ignoring_case(doctype, value_field, value)]
+	else:
+		filters = [[value_field, "=", value]]
 	rows = frappe.get_list(
 		doctype,
 		fields=["name"] + ([value_field] if include_value else []),
 		filters=filters,
 		order_by="name asc",
-		limit_page_length=2,
+		limit_page_length=20,
 	)
+	if len(rows) > 1:
+		# Older versions, and direct writes on PostgreSQL, could store one address in
+		# several cases. The one written exactly like the request is then meant.
+		stored_values = dict(
+			frappe.get_all(
+				doctype,
+				filters={"name": ["in", [row.get("name") for row in rows]]},
+				fields=["name", value_field],
+				as_list=True,
+			)
+		)
+		exact = [row for row in rows if stored_values.get(row.get("name")) == value]
+		rows = exact or rows
 	if len(rows) > 1:
 		frappe.throw(
 			_("Multiple matching specialized records exist; contact an administrator"), frappe.ValidationError
 		)
-	return rows[0] if rows else None
+	if not rows:
+		return None
+	# The database collation also matches values that differ in case, accents, or
+	# trailing spaces. Linking one of those would silently store another password.
+	# The stored value is read only for this comparison and never returned.
+	stored = rows[0].get(value_field) if include_value else None
+	if stored is None:
+		stored = frappe.db.get_value(doctype, rows[0].get("name"), value_field)
+	if lookup_value_key(fieldname, stored) == lookup_value_key(fieldname, value):
+		return rows[0]
+	if reject_variant:
+		frappe.throw(
+			_(
+				"A {0} that differs only in letter case, accents, or trailing spaces already exists. "
+				"The new value was not saved because it cannot be stored separately."
+			).format(get_field_label(fieldname)),
+			frappe.ValidationError,
+		)
+	return None
 
 
 def _find_by_name(fieldname: str, name: str, *, include_value: bool = True):
@@ -123,11 +163,14 @@ def _create_value(
 	# UniqueValidationError can be the unique value-field collision.
 	savepoint = f"datavault_value_{frappe.generate_hash(length=8)}"
 	frappe.db.savepoint(savepoint)
+	messages = message_count()
 	try:
 		doc = frappe.get_doc({"doctype": doctype, value_field: value})
 		doc.insert()
-	except (frappe.DuplicateEntryError, frappe.UniqueValidationError):
-		frappe.db.rollback(save_point=savepoint)
+	except (frappe.DuplicateEntryError, frappe.UniqueValidationError) as exc:
+		rollback_to_savepoint(savepoint, exc)
+		# Frappe has already queued a "must be unique" message for the browser.
+		discard_messages(messages)
 		# Re-read after rollback and reuse only the matching value record. Other
 		# exceptions are deliberately not hidden by this recovery path.
 		existing = _find_by_value(
@@ -137,9 +180,11 @@ def _create_value(
 		)
 		if existing:
 			return _serialize(fieldname, existing, return_value=return_value)
-		raise
-	except Exception:
-		frappe.db.rollback(save_point=savepoint)
+		# The database rejected a duplicate that this transaction cannot see: it was
+		# committed after our snapshot was taken. Only a new transaction can use it.
+		raise_conflict(exc)
+	except Exception as exc:
+		rollback_to_savepoint(savepoint, exc)
 		raise
 	else:
 		frappe.db.release_savepoint(savepoint)
@@ -150,7 +195,7 @@ def _create_value(
 	return _serialize(fieldname, row, return_value=return_value)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def lookup_value(doctype: str, value: str, include_password: bool = False, return_value: bool = True):
 	"""Look up a raw authoritative value, returning its plaintext value by default.
 
@@ -162,7 +207,13 @@ def lookup_value(doctype: str, value: str, include_password: bool = False, retur
 	require_authentication()
 	fieldname = _resolve_field(doctype)
 	value = _normalize(fieldname, value)
-	row = _find_by_value(fieldname, value, include_value=return_value, check_value_permission=True)
+	row = _find_by_value(
+		fieldname,
+		value,
+		include_value=return_value,
+		check_value_permission=True,
+		reject_variant=False,
+	)
 	if not row:
 		return None
 	return _serialize(fieldname, row, return_value=return_value)
@@ -215,7 +266,7 @@ def _find_or_create_value(
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def find_or_create_value(
 	doctype: str,
 	value: str,
@@ -225,12 +276,14 @@ def find_or_create_value(
 ):
 	"""Return a specialized record and its stored plaintext value by default."""
 
-	return _find_or_create_value(
-		doctype,
-		value,
-		link_name=link_name,
-		return_value=return_value,
-		include_value=True,
+	return run_with_retry(
+		lambda: _find_or_create_value(
+			doctype,
+			value,
+			link_name=link_name,
+			return_value=return_value,
+			include_value=True,
+		)
 	)
 
 
@@ -268,6 +321,22 @@ def lookup_value_for_entry(doctype: str, value: str):
 	return _find_by_value(fieldname, value, include_value=False, check_value_permission=False)
 
 
+def lookup_import_link(doctype: str, value: str) -> str | None:
+	"""Return the record a spreadsheet cell refers to, without creating one.
+
+	This follows the import's rules: the stored value decides, and a non-password cell
+	may otherwise be the name of an existing record.
+	"""
+
+	fieldname = _resolve_field(doctype)
+	row = _find_by_value(
+		fieldname, value, include_value=False, check_value_permission=False, reject_variant=False
+	)
+	if not row and fieldname != "password":
+		row = _find_by_name(fieldname, value, include_value=False)
+	return row.get("name") if row else None
+
+
 @frappe.whitelist()
 def get_value_metadata(doctype: str | None = None):
 	"""Return non-sensitive metadata for the value services and form controls."""
@@ -289,7 +358,7 @@ def get_value_metadata(doctype: str | None = None):
 				"alias": alias,
 				"label": label,
 				"can_read": can_read_value(fieldname),
-				"can_create": bool(frappe.has_permission(doctype_name, ptype="create")),
+				"can_create": has_permission(doctype_name, "create"),
 			}
 		)
 	return result

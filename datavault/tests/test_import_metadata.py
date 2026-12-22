@@ -15,7 +15,7 @@ class ImportMetadataTests(unittest.TestCase):
 
 	def test_datavault_runtime_overrides_are_registered(self):
 		self.assertEqual(
-			hooks.override_doctype_class["Data Import"],
+			hooks.extend_doctype_class["Data Import"],
 			"datavault.import_runtime.DatavaultDataImport",
 		)
 		# Frappe v16's import_file is an internal CLI function, not an HTTP

@@ -3,19 +3,75 @@ name: CI
 on:
   push:
     branches:
-      - version-16
+      - main
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: version-16-datavault-${{ github.event.number }}
+  group: ci-datavault-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+env:
+  # The Frappe release line this app supports. Without it, bench installs develop.
+  FRAPPE_BRANCH: version-16
+  # The version that the upgrade test starts from. Set it to each new release.
+  PREVIOUS_VERSION: 4789c0f17c68c84d09d94bd0d0f9fa84709d8857
+
 jobs:
+  # Tests that replace Frappe with stubs. They skip themselves when Frappe is
+  # installed, so the Server job below cannot run them.
+  source-tests:
+    runs-on: ubuntu-latest
+    name: Source and JavaScript
+    timeout-minutes: 10
+
+    steps:
+      - name: Clone
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Run source-only Python tests
+        run: |
+          pip install pytest openpyxl xlrd jinja2
+          python -m pytest datavault/tests -ra
+
+      - name: Run JavaScript tests
+        run: node --test datavault/tests/js/*.test.mjs
+
   tests:
     runs-on: ubuntu-latest
+    name: Server (${{ matrix.db }} ${{ matrix.version }})
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-    name: Server
+      matrix:
+        # Every version runs the same tests. The one that Frappe itself tests with also
+        # runs the browser tests and the benchmark.
+        include:
+          - { db: mariadb, version: '11.8', main: true }
+          - { db: mariadb, version: '11.4' }
+          - { db: mariadb, version: '10.11' }
+          - { db: postgres, version: '18', main: true }
+          - { db: postgres, version: '16' }
+          - { db: postgres, version: '14' }
+
+    env:
+      SITE_OPTIONS: >-
+        ${{ matrix.db == 'mariadb'
+        && '--db-type mariadb --db-root-password root'
+        || '--db-type postgres --db-host 127.0.0.1 --db-root-username postgres --db-root-password root' }}
 
     services:
       redis-cache:
@@ -27,21 +83,26 @@ jobs:
         ports:
           - 11000:6379
       mariadb:
-        image: mariadb:11.8
+        image: mariadb:${{ matrix.db == 'mariadb' && matrix.version || '11.8' }}
         env:
           MYSQL_ROOT_PASSWORD: root
         ports:
           - 3306:3306
         options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+      postgres:
+        image: postgres:${{ matrix.db == 'postgres' && matrix.version || '18' }}
+        env:
+          POSTGRES_PASSWORD: root
+        ports:
+          - 5432:5432
+        options: --health-cmd=pg_isready --health-interval=5s --health-timeout=2s --health-retries=10
 
     steps:
       - name: Clone
         uses: actions/checkout@v6
-
-      - name: Find tests
-        run: |
-          echo "Finding tests"
-          grep -rn "def test" > /dev/null
+        with:
+          # The upgrade test needs the previous version.
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -75,24 +136,36 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-yarn-
 
-      - name: Install MariaDB Client
+      # pg_dump refuses to back up a server that is newer than itself.
+      - name: Install Database Client
         run: |
-          sudo apt update
-          sudo apt-get install mariadb-client
+          sudo apt-get update
+          if [ "${{ matrix.db }}" = mariadb ]; then
+            sudo apt-get install -y mariadb-client
+            # Recent clients insist on TLS, which servers before 11.4 do not offer by default.
+            printf '[client]\nskip-ssl\n' | sudo tee /etc/mysql/conf.d/no-tls.cnf
+          else
+            sudo apt-get install -y postgresql-common
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y postgresql-client-${{ matrix.version }}
+          fi
 
       - name: Setup
         run: |
           pip install frappe-bench
-          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" ~/frappe-bench
+          bench init --skip-redis-config-generation --skip-assets --frappe-branch "$FRAPPE_BRANCH" --python "$(which python)" ~/frappe-bench
 
       - name: Install
         working-directory: /home/runner/frappe-bench
         run: |
-          bench get-app datavault $GITHUB_WORKSPACE
-          bench setup requirements --dev
-          bench new-site --db-root-password root --admin-password admin test_site
-          bench --site test_site install-app datavault
-          bench build
+          {
+            bench get-app datavault $GITHUB_WORKSPACE
+            bench setup requirements --dev
+            bench new-site $SITE_OPTIONS --admin-password admin test_site
+            bench --site test_site install-app datavault
+            bench build
+          } 2>&1 | tee install.log
+        shell: bash
         env:
           CI: 'Yes'
 
@@ -100,6 +173,77 @@ jobs:
         working-directory: /home/runner/frappe-bench
         run: |
           bench --site test_site set-config allow_tests true
-          bench --site test_site run-tests --app datavault
+          bench --site test_site run-tests --app datavault 2>&1 | tee tests.log
+        shell: bash
         env:
           TYPE: server
+
+      - name: Upgrade, Restore, and Uninstall
+        working-directory: /home/runner/frappe-bench
+        run: $GITHUB_WORKSPACE/.github/scripts/lifecycle.sh "$PREVIOUS_VERSION" $SITE_OPTIONS 2>&1 | tee lifecycle.log
+        shell: bash
+
+      - name: Summarize Failures
+        if: failure()
+        working-directory: /home/runner/frappe-bench
+        run: |
+          details=$(grep -hE '^ (FAIL|ERROR) |^[A-Za-z_.]*(Error|Exception):' tests.log 2>/dev/null | head -c 2000 || true)
+          # The last log is the one of the step that failed.
+          log=$(ls -t install.log tests.log lifecycle.log 2>/dev/null | head -n 1 || true)
+          details="$details"$'\n'"$(tr '\r' '\n' < "${log:-/dev/null}" | grep -v '^Updating DocTypes' | tail -n 25 | head -c 2000 || true)"
+          details="${details//'%'/'%25'}"
+          echo "::error title=Server (${{ matrix.db }} ${{ matrix.version }})::${details//$'\n'/'%0A'}"
+        shell: bash
+
+      - name: Run Browser Tests
+        if: matrix.main
+        working-directory: /home/runner/frappe-bench
+        run: |
+          {
+            # The runner's own Chrome is used, so no browser is downloaded.
+            PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE" playwright@1.56.1
+            export CHROMIUM_PATH="$(command -v google-chrome)"
+            "$CHROMIUM_PATH" --version
+            # A new site opens the setup wizard instead of the Desk.
+            bench --site test_site execute frappe.db.set_value --args "['Installed Application', {'app_name': 'frappe'}, 'is_setup_complete', 1]"
+            bench --site test_site clear-cache
+            bench --site test_site serve --port 8000 --noreload > serve.log 2>&1 &
+            timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'
+            node --test --test-reporter=tap "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs
+          } 2>&1 | tee browser.log
+        shell: bash
+
+      - name: Summarize Browser Failures
+        if: failure() && matrix.main
+        working-directory: /home/runner/frappe-bench
+        run: |
+          details=$(grep -A 25 '^not ok' browser.log | head -c 3000 || true)
+          # Nothing failed inside a test, so the server or the setup did.
+          details="${details:-$(tail -n 20 browser.log serve.log 2>&1 | head -c 3000)}"
+          details="${details//'%'/'%25'}"
+          echo "::error title=Browser tests (${{ matrix.db }})::${details//$'\n'/'%0A'}"
+
+      # Reported, not enforced: shared runners are too noisy for a pass/fail limit.
+      - name: Measure Search Performance
+        if: matrix.main
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench new-site $SITE_OPTIONS --admin-password admin benchmark_site
+          bench --site benchmark_site install-app datavault
+          bench --site benchmark_site execute datavault.benchmark.run_benchmark --kwargs "{'size': 100000, 'generate': True}" | tee benchmark.json
+          echo "::notice title=Benchmark (${{ matrix.db }})::$(tr -d '\n' < benchmark.json | tr -s ' ')"
+
+  # Make this the required check of the main branch: it fails unless everything above
+  # succeeded on every database, however the matrix changes.
+  database-compatibility:
+    runs-on: ubuntu-latest
+    name: Database compatibility
+    if: always()
+    needs:
+      - source-tests
+      - tests
+    steps:
+      - name: Require success on MariaDB and PostgreSQL
+        run: |
+          echo '${{ toJSON(needs) }}'
+          ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}

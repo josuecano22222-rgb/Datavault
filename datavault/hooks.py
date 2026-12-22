@@ -48,7 +48,7 @@ data_import_providers = {
 # The standard Data Import document owns preview and background import jobs.
 # Use a subclass only to select Datavault's whitespace-preserving CSV reader;
 # DatavaultImporter delegates every other DocType to Frappe's native factory.
-override_doctype_class = {
+extend_doctype_class = {
 	"Data Import": "datavault.import_runtime.DatavaultDataImport",
 }
 
@@ -56,6 +56,7 @@ override_doctype_class = {
 # endpoint.  Resolve Datavault's Links to their authoritative values while
 # retaining the native exporter and delegating every other DocType unchanged.
 override_whitelisted_methods = {
+	"frappe.desk.search.search_link": "datavault.link_search.search_link",
 	"frappe.core.doctype.data_export.exporter.export_data": "datavault.legacy_export.export_data",
 	"frappe.core.doctype.data_import.data_import.download_template": "datavault.native_export.download_template",
 	"frappe.desk.reportview.export_query": "datavault.native_report_export.export_query",
@@ -124,7 +125,9 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # ------------
 
 # before_install = "datavault.install.before_install"
-# after_install = "datavault.install.after_install"
+before_install = "datavault.database.require_supported_engine"
+after_install = "datavault.search.indexes.ensure_search_indexes"
+after_migrate = "datavault.search.indexes.ensure_search_indexes"
 
 # Uninstallation
 # ------------

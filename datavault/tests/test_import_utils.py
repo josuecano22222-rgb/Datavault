@@ -3,7 +3,7 @@ import unittest
 
 from datavault.datavault_config import TYPE_FIELDS, VALUE_FIELDS
 from datavault.export_utils import csv_content, xlsx_bytes
-from datavault.import_utils import analyze_import_row, canonical_header, read_csv_rows
+from datavault.import_utils import analyze_import_row, canonical_header, complete_import_row, read_csv_rows
 
 
 class ImportAnalysisTests(unittest.TestCase):
@@ -153,10 +153,31 @@ class ImportAnalysisTests(unittest.TestCase):
 		self.assertEqual(analysis.entry_name, "DER-0001")
 		self.assertEqual(analysis.combination_type, "USERNAME_PASSWORD")
 
-	def test_generic_id_is_not_an_explicit_entry_id(self):
+	def test_frappes_own_id_column_is_an_entry_id(self):
 		analysis = analyze_import_row({"ID": "DER-0001", "Username": "alice", "Password": "secret"})
-		self.assertIsNone(analysis.entry_name)
-		self.assertIn("Generic ID is not supported; use Entry ID", analysis.errors)
+		self.assertEqual(analysis.entry_name, "DER-0001")
+		self.assertEqual(analysis.errors, [])
+
+	def test_partial_row_is_completed_from_the_stored_entry(self):
+		stored = {"username", "password"}
+		cases = (
+			({"Password": "new"}, "USERNAME_PASSWORD", []),
+			({"Phone": "+31"}, "USERNAME_PHONE_PASSWORD", []),
+			({"Type": "PHONE_PASSWORD", "Phone": "+31"}, "PHONE_PASSWORD", []),
+			({"Type": "PHONE_PASSWORD"}, "PHONE_PASSWORD", ["Phone is required"]),
+			(
+				{"Type": "USERNAME_PASSWORD", "Phone": "+31"},
+				"USERNAME_PASSWORD",
+				["Phone is not valid for this type"],
+			),
+		)
+		for row, expected_type, errors in cases:
+			with self.subTest(row=sorted(row)):
+				analysis = analyze_import_row(row, partial=True)
+				self.assertEqual(analysis.errors, [])
+				complete_import_row(analysis, "USERNAME_PASSWORD", stored)
+				self.assertEqual(analysis.combination_type, expected_type)
+				self.assertEqual(analysis.errors, errors)
 
 	def test_matching_generic_id_and_entry_id_are_allowed(self):
 		analysis = analyze_import_row(

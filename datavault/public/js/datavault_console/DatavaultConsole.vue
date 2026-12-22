@@ -10,6 +10,8 @@ const state = reactive({
 	error: "",
 	query: "",
 	mode: "partial",
+	// The query behind the visible rows; the draft above may have been edited since.
+	applied: { query: "", mode: "partial" },
 	exporting: false,
 	exportMessage: "",
 });
@@ -36,7 +38,7 @@ const specifications = [
 	{
 		title: __("Entry ID and row validation"),
 		body: __(
-			"Entry ID is required only for Update Existing Records and Insert or Update Records. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
+			"Updates find their entry by ID or, without one, by the other identifying values in the row; an ambiguous row is refused. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
 		),
 	},
 	{
@@ -72,7 +74,9 @@ const typeCounts = computed(() => {
 const maximumTypeCount = computed(() =>
 	Math.max(1, ...typeCounts.value.map((item) => item.count))
 );
-const resultLabel = computed(() => (state.query ? __("Search results") : __("Recent entries")));
+const resultLabel = computed(() =>
+	state.applied.query ? __("Search results") : __("Recent entries")
+);
 
 function call(method, args = {}) {
 	return new Promise((resolve, reject) => {
@@ -89,7 +93,11 @@ function sortArgument() {
 	return JSON.stringify([{ field: "modified", direction: "desc" }]);
 }
 
+// Only the latest request may update the page, whichever order they finish in.
+let requestSequence = 0;
+
 async function loadConsole() {
+	const sequence = ++requestSequence;
 	state.loading = true;
 	state.error = "";
 	try {
@@ -105,36 +113,43 @@ async function loadConsole() {
 			}),
 		]);
 		state.metadata = metadata || {};
+		if (sequence !== requestSequence) return;
+		state.applied = { query: "", mode: "partial" };
 		state.rows = Array.isArray(result?.results) ? result.results : [];
 		state.total = Number(result?.total || 0);
 	} catch (error) {
+		if (sequence !== requestSequence) return;
 		state.error = __(
 			"Datavault status could not be loaded. Check your permissions and try again."
 		);
 	} finally {
-		state.loading = false;
+		if (sequence === requestSequence) state.loading = false;
 	}
 }
 
 async function runSearch() {
+	const sequence = ++requestSequence;
+	const applied = { query: state.query, mode: state.mode };
 	state.loading = true;
 	state.error = "";
 	state.exportMessage = "";
 	try {
 		const result = await call("datavault.api.search.advanced_search", {
-			query: state.query,
-			mode: state.mode,
+			...applied,
 			page: 1,
 			page_size: 50,
 			sort: sortArgument(),
 			include_password: 0,
 		});
+		if (sequence !== requestSequence) return;
+		state.applied = applied;
 		state.rows = Array.isArray(result?.results) ? result.results : [];
 		state.total = Number(result?.total || 0);
 	} catch (error) {
+		if (sequence !== requestSequence) return;
 		state.error = __("Search failed. Check the query and your permissions, then try again.");
 	} finally {
-		state.loading = false;
+		if (sequence === requestSequence) state.loading = false;
 	}
 }
 
@@ -210,8 +225,7 @@ async function exportCsv() {
 	state.exportMessage = "";
 	try {
 		const result = await call("datavault.api.exports.export_search_results", {
-			query: state.query,
-			mode: state.mode,
+			...state.applied,
 			include_password: 1,
 			max_rows: 10000,
 			file_format: "csv",

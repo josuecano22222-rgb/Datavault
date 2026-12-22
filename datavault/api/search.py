@@ -7,13 +7,14 @@ from typing import Any
 
 import frappe
 
-from datavault.api.security import require_authentication, require_permission
+from datavault.api.security import is_true, require_authentication, require_permission
 from datavault.datavault_config import (
 	FIELD_ALIASES,
 	PRIMARY_DOCTYPE,
 	SEARCH_MODES,
 	TYPE_FIELDS,
 	VALUE_FIELDS,
+	DatavaultValidationError,
 	get_required_fields,
 	get_type_mapping,
 	public_value_metadata,
@@ -23,7 +24,7 @@ from datavault.native_values import (
 	permitted_entry_fields,
 	readable_entry_value_fields,
 )
-from datavault.search.engine import SearchEngine, execute_search
+from datavault.search.engine import SearchEngine, execute_search, naming_series_options
 from datavault.search.filters import (
 	MAX_FILTER_CONDITIONS,
 	MAX_FILTER_DEPTH,
@@ -92,6 +93,7 @@ def _search(
 	root: SearchNode | None = None,
 	count_only: bool = False,
 	filter_groups: Any = None,
+	exact_total: Any = True,
 ) -> dict:
 	require_authentication()
 	return execute_search(
@@ -108,10 +110,11 @@ def _search(
 		root=root,
 		count_only=count_only,
 		filter_groups=filter_groups,
+		exact_total=is_true(exact_total),
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def global_search(
 	query: str = "",
 	mode: str = "partial",
@@ -125,6 +128,7 @@ def global_search(
 	page_size: int = 25,
 	exclude_query: str = "",
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
 	"""Search all authorized information types with server-side pagination."""
 
@@ -141,18 +145,49 @@ def global_search(
 		page_size=page_size,
 		exclude_query=exclude_query,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 
-@frappe.whitelist()
-def exact_search(query: str = "", **kwargs):
-	"""Exact-match variant of :func:`global_search`."""
+@frappe.whitelist(methods=["POST"])
+def exact_search(
+	query: str = "",
+	scope: Any = "all",
+	scopes: Any = None,
+	types: Any = None,
+	filters: Any = None,
+	include_password: bool = False,
+	sort: Any = None,
+	page: int = 1,
+	page_size: int = 25,
+	exclude_query: str = "",
+	filter_groups: Any = None,
+	exact_total: bool = True,
+):
+	"""Exact-match variant of :func:`global_search`.
 
-	kwargs["mode"] = "exact"
-	return global_search(query, **kwargs)
+	Parameters are explicit because Frappe passes request metadata such as ``cmd``
+	to any whitelisted function that accepts ``**kwargs``.
+	"""
+
+	return _search(
+		query,
+		mode="exact",
+		scope=scope,
+		scopes=scopes,
+		types=types,
+		filters=filters,
+		include_password=include_password,
+		sort=sort,
+		page=page,
+		page_size=page_size,
+		exclude_query=exclude_query,
+		filter_groups=filter_groups,
+		exact_total=exact_total,
+	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def advanced_search(
 	query: str = "",
 	mode: str = "partial",
@@ -166,8 +201,13 @@ def advanced_search(
 	page_size: int = 25,
 	exclude_query: str = "",
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
-	"""Search with advanced filters and an optional exclusion expression."""
+	"""Search with advanced filters and an optional exclusion expression.
+
+	With ``exact_total=0`` counting stops at 1,000 matches, or later on deep pages. ``total_is_exact`` is then
+	false and ``total`` is a minimum. Exact totals take long for very common terms.
+	"""
 
 	return _search(
 		query,
@@ -182,10 +222,11 @@ def advanced_search(
 		page_size=page_size,
 		exclude_query=exclude_query,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def combination_search(
 	combination_type: str,
 	values: Any,
@@ -199,6 +240,7 @@ def combination_search(
 	page: int = 1,
 	page_size: int = 25,
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
 	"""Search for a complete existing combination type using structured values."""
 
@@ -234,15 +276,34 @@ def combination_search(
 		page_size=page_size,
 		root=root,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 
-@frappe.whitelist()
-def get_result_count(query: str = "", **kwargs):
+@frappe.whitelist(methods=["POST"])
+def get_result_count(
+	query: str = "",
+	mode: str = "partial",
+	scope: Any = "all",
+	scopes: Any = None,
+	types: Any = None,
+	filters: Any = None,
+	exclude_query: str = "",
+	filter_groups: Any = None,
+):
 	"""Return an accurate filtered count without loading a result page."""
 
-	kwargs["count_only"] = True
-	return _search(query, **kwargs)
+	return _search(
+		query,
+		mode=mode,
+		scope=scope,
+		scopes=scopes,
+		types=types,
+		filters=filters,
+		exclude_query=exclude_query,
+		filter_groups=filter_groups,
+		count_only=True,
+	)
 
 
 _SAFE_PLAN_FIELDS = {
@@ -259,6 +320,9 @@ _SAFE_PLAN_FIELDS = {
 	"index name",
 	"access type",
 	"partition",
+	"plan rows",
+	"total cost",
+	"depth",
 }
 
 
@@ -274,7 +338,7 @@ def _redact_plan_row(row: dict) -> dict:
 	return redacted
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def explain_search(
 	query: str = "",
 	mode: str = "partial",
@@ -290,7 +354,10 @@ def explain_search(
 	require_authentication()
 	if "System Manager" not in frappe.get_roles():
 		frappe.throw(_("Query plan inspection requires System Manager"), frappe.PermissionError)
-	root = parse_query(query) if query and query.strip() else None
+	try:
+		root = parse_query(query) if query and query.strip() else None
+	except DatavaultValidationError as exc:
+		frappe.throw(str(exc), frappe.ValidationError)
 	engine = SearchEngine(
 		root,
 		mode=mode,
@@ -309,14 +376,7 @@ def get_search_metadata():
 
 	require_authentication()
 	require_permission(PRIMARY_DOCTYPE, "read")
-	naming_series = ["DER-.####", "DER-.YY.-.####"]
-	try:
-		field = frappe.get_meta(PRIMARY_DOCTYPE).get_field("naming_series")
-		if field and field.options:
-			naming_series = [option for option in field.options.splitlines() if option]
-	except Exception:
-		# Static options are a safe fallback if metadata is not ready during install.
-		pass
+	naming_series = naming_series_options()
 	fields = public_value_metadata()
 	for field in fields:
 		field["can_read"] = can_read_entry_value(field["fieldname"])

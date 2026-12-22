@@ -214,7 +214,39 @@ function datavaultCurrentValue(frm, fieldname) {
 		}
 	}
 
-	return { value: controlValue ?? inputValue ?? modelValue, intent: "raw" };
+	// Nobody typed this value: it came from Duplicate, "Create a new …", or a prefill.
+	return { value: controlValue ?? inputValue ?? modelValue, intent: "unknown" };
+}
+
+// A value set by code is normally a Link name.  Reading it as text would, for a
+// duplicated Entry, store the password's internal ID as a new password.
+function datavaultDetectIntent(field, current) {
+	if (current.intent !== "unknown") return Promise.resolve(current);
+	return frappe.db
+		.get_value(field.doctype, { name: current.value }, "name")
+		.then((response) => ({
+			value: current.value,
+			intent: response?.message?.name === current.value ? "link" : "raw",
+		}));
+}
+
+// The server treats an unchanged model value as the stored Link.  Text that happens
+// to equal that Link name needs an explicit resolution to be read as a raw value.
+function datavaultMatchesStoredLink(frm, fieldname, current) {
+	const isNew = frm.is_new && frm.is_new();
+	const original = datavaultState(frm).originalValues[fieldname];
+	return !isNew && Boolean(original) && String(current.value) === String(original);
+}
+
+function datavaultPrepareField(frm, field, current) {
+	const fieldname = field.fieldname;
+	if (current.intent === "raw" && !datavaultMatchesStoredLink(frm, fieldname, current)) {
+		// The server resolves typed text in the same transaction as the Entry, so a
+		// rejected save leaves no unused value record behind.
+		datavaultSetIntent(frm, fieldname, "raw");
+		return Promise.resolve(frm.set_value(fieldname, current.value));
+	}
+	return datavaultResolveField(frm, field, current.value, current.intent);
 }
 
 function datavaultResolveField(frm, field, requested, intent) {
@@ -280,7 +312,11 @@ function datavaultBeforeSave(frm) {
 					tasks.push(Promise.resolve(frm.set_value(fieldname, "")));
 					return;
 				}
-				tasks.push(datavaultResolveField(frm, field, current.value, current.intent));
+				tasks.push(
+					datavaultDetectIntent(field, current).then((detected) =>
+						datavaultPrepareField(frm, field, detected)
+					)
+				);
 			});
 			return Promise.all(tasks);
 		})

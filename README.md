@@ -8,9 +8,13 @@ You can install this app using the [bench](https://github.com/frappe/bench) CLI:
 
 ```bash
 cd $PATH_TO_YOUR_BENCH
-bench get-app $URL_OF_THIS_REPO --branch version-16
+bench get-app $URL_OF_THIS_REPO --branch main
 bench install-app datavault
 ```
+
+Datavault runs on MariaDB and PostgreSQL. The choice is made when the site is created and
+cannot be changed in its configuration later. See
+[MariaDB and PostgreSQL](docs/DATABASES.md).
 
 ### Frappe Desk navigation
 
@@ -53,8 +57,31 @@ authoritative, and all record selections use explicit API `links`/`link_name`
 mappings. Password values remain plaintext (including whitespace), and password
 document names remain opaque; they never gain implicit name-based selection.
 
-For **Update Existing Records** or **Insert or Update Records**, include an
-**Entry ID** column. New-record imports do not require it.
+#### Updating by import
+
+**Update Existing Records** and **Insert or Update Records** need no Entry ID. Each row
+finds its entry like this:
+
+1. An **Entry ID** or **ID** column decides by itself.
+2. Otherwise the entry must have every URL, domain, email address, username, phone, and
+   IP address given in the row. **Unknown** is used only if none of those is given.
+   An entry with exactly these fields goes before entries that have more.
+3. If several entries still match, the one that already has the row's password is used.
+
+A row that matches several entries is refused and the message lists their IDs, because
+guessing could overwrite the wrong password. The same goes for a row with only a password.
+
+An update row needs only the values that identify the entry and those that change.
+Empty cells keep what is stored. To add or change a value that identifies the entry, such
+as its phone number, use the ID: without it, the row describes an entry that does not
+exist. New kinds of values extend the entry's type; to remove a value, state a **Type**
+without it.
+
+| Import type | No entry matches | Notes |
+| --- | --- | --- |
+| Insert New Records | A new entry is created | An ID in the file is not used, unless that entry exists: then the row is refused |
+| Update Existing Records | The row is refused | |
+| Insert or Update Records | A new entry is created | A complete row only updates an entry with the same fields. Use Insert New Records to store several passwords for one login |
 
 ### Native list, export, and print
 
@@ -68,8 +95,9 @@ unauthorized specialized values are omitted rather than exposed as Link IDs.
 **Datavault Entry Values** is the default Entry Print Format. Printing uses the
 same permission checks and omits values the current user cannot read. The form
 resolves manual input as raw text and autocomplete selections as explicit Links.
-Save waits for server-issued, short-lived resolution grants; a browser-supplied
-raw/Link mode or grant token is never treated as authority by itself. In
+Typed text is sent with the Entry and resolved in the same transaction, so a
+rejected save creates no value records. Selected Links use server-issued,
+short-lived resolution grants; a browser-supplied raw/Link mode or grant token is never treated as authority by itself. In
 particular, an opaque password document name is never inferred from raw password
 text.
 
@@ -125,13 +153,13 @@ applies to other locales; create a new catalog with `bench create-po-file <local
 --app datavault`. After adding or changing translatable source text, regenerate
 the POT and sync PO files before compiling.
 
-To update an existing bench checkout from the Datavault feature branch, run
-these commands from its app directory (with no uncommitted local changes):
+To update an existing bench checkout, run these commands from its app directory (with no uncommitted local changes):
 
 ```bash
 cd <frappe-bench>/apps/datavault
-git pull --ff-only origin arena/11568444-datavault
+git pull --ff-only origin main
 cd ../..
+bench --site <site-name> migrate
 bench build --app datavault
 bench --site <site-name> clear-cache
 ```
@@ -141,7 +169,9 @@ bench --site <site-name> clear-cache
 pages. CSV remains the default. Exports contain the original plaintext values,
 including passwords, when the authenticated user has the ordinary DocType read
 permissions; there is no password-specific export restriction. Unauthorized
-specialized values are not returned. XLSX export requires `openpyxl` in the
+specialized values are not returned. Every export is recorded in Frappe's Access
+Log with its format, columns, and row count, but never its search text. XLSX
+export requires `openpyxl` in the
 Frappe environment.
 
 The structured filter API accepts the same tree as `filter_groups`, for example:
@@ -165,6 +195,158 @@ The structured filter API accepts the same tree as `filter_groups`, for example:
 }
 ```
 
+### API notes
+
+- A value matching an existing one except for case, accents, or trailing spaces is
+  refused with an explanation, because the database cannot store both. Domains,
+  email addresses, and IPv6 addresses ignore case and reuse the existing record.
+- Methods that change data or receive stored values accept **POST** only, so that
+  no value ends up in a URL, a web server log, or browser history. These are
+  `create_entry`, `update_entry`, `resolve_link`, `validate_entry`,
+  `lookup_value`, `find_or_create_value`, `bulk_create_entries`,
+  `retry_failed_entries`, every search method, and `export_search_results`.
+- When two requests write related data at the same moment, the losing one starts
+  again by itself. If that keeps failing, or if the call is part of a larger
+  transaction, it returns HTTP 409 and saves nothing. Repeat the request.
+- Search methods accept `exact_total=0`. Counting then stops at 1,000 matches (later on
+  deep pages), and `total_is_exact` is false. The search page uses this and shows
+  `1000+`. Without it, totals are exact, which takes about a second per million entries
+  for very common terms.
+- Search ignores case on both databases, also in passwords. The remaining differences
+  are listed in [MariaDB and PostgreSQL](docs/DATABASES.md#differences-that-remain).
+- Usernames, URLs, and other non-password values that contain HTML tags are refused.
+  Frappe would otherwise rewrite them without warning. Passwords may contain HTML.
+- To copy an Entry in code, use `create_entry` with `links`. `frappe.copy_doc`
+  followed by `insert` is refused, because it would store the password record's ID.
+- Text in quotes is always literal in a search: `"a:b"` finds `a:b`, while
+  `username:"a:b"` limits it to one field. Spaces inside quotes are kept. IPv6
+  addresses can be typed without quotes.
+- An `idempotency_key` is remembered for 24 hours, starting when its entry is
+  committed. Retrying after a timeout or rollback therefore creates the missing
+  entries. Do not submit the same keys from two requests at the same time.
+- `get_bulk_status` returns `queued`, `running`, `completed`,
+  `completed_with_errors`, or `failed`, with an `updated_at` Unix timestamp. A
+  `running` job whose timestamp stops changing has lost its worker.
+- `validate_entry` lists fields the user may not read in `not_checked` instead of
+  reporting whether their value exists.
+
+### Large sites
+
+`bench migrate` and installation create indexes on the links, type, series, and dates
+of entries. On PostgreSQL they also create text indexes for partial searches, which need
+the `pg_trgm` extension that ships with PostgreSQL. If the site's database user may not
+enable it, migration prints a message and continues. Then run this once as a database
+administrator, in the site's database, and migrate again:
+
+```sql
+CREATE EXTENSION pg_trgm;
+```
+
+The indexes can be checked or completed at any time:
+
+```bash
+bench --site <site> execute datavault.search.indexes.ensure_search_indexes
+```
+
+- The text index on passwords holds fragments of them in plain text, in the same
+  database as the passwords themselves. The password field is not changed.
+- MariaDB has no comparable text index. A partial search there reads all values of the
+  searched fields, though no longer all entries. With 1,000,000 entries a search in all
+  fields took 2 to 4 seconds, and about 7 with 8 simultaneous users. Searching in one
+  field, such as `email:name`, took 0.2 seconds, and `exact` or `prefix` about 0.01. See
+  [Performance](docs/DATABASES.md#performance) before choosing a database.
+- Terms of one or two characters cannot use the text indexes.
+- The indexes take space: about 770 MB for 1,000,000 entries on PostgreSQL, out of a
+  1.8 GB database. Creating them took about 35 seconds there, and saving is blocked
+  during that time, so migrate outside working hours. On MariaDB it took 40 seconds, and
+  saving continued.
+- Many simultaneous searches need enough web workers (`gunicorn_workers`) and database
+  connections. Each running search occupies one of both.
+
+### Known security limits
+
+Passwords are stored and shown as plain text by design. The **Password Datavault**
+`password` field and its definition are fixed and must not be changed. The
+following improvements were left out because they need a change to that field:
+
+| Not changed | Consequence | Would require |
+| --- | --- | --- |
+| Encryption, hashing, or masking | Anyone who can read the table, a backup, or the record can read the password. | A different field type or stored format |
+| `in_global_search` | Frappe can copy passwords into its global search table. Results still respect read permission. | Clearing the flag |
+| `in_preview`, `in_list_view`, `in_filter`, and `search_fields` | Passwords appear in previews, lists, and filters for permitted users. | Changing the flags |
+| Column collation and unique index | On MariaDB, `Hunter2` and `hunter2` cannot both be stored. The second is refused with an explanation. | A case-sensitive column |
+
+These copies are made by Frappe, not by the field. They remain because removing
+them would also remove a Frappe feature:
+
+- **Deleted Document** keeps the full text of a deleted password so that it can be
+  restored. See [Cleaning up stored text](#cleaning-up-stored-text).
+- **Error Log** can include the request data of an API call that crashes. Restrict
+  access to it and set a retention period.
+- **PostgreSQL's own log** contains the full text of a failed statement, including the
+  value being saved. Set `log_min_error_statement = panic` in `postgresql.conf` to
+  keep statements out of it. Bench's web and worker logs do not contain the value.
+
+Bulk jobs are encrypted while queued, so their values do not reach Redis, worker
+logs, or the Error Log. To limit exposure, restrict the **Password Datavault**
+role permissions, use HTTPS, and encrypt database backups and disks.
+
+### Cleaning up stored text
+
+Changing or deleting an Entry leaves its value records in place, because other
+entries can share them. Two commands remove text that is no longer needed. Both only
+report counts until `dry_run` is `False`, and neither prints a value. Take a backup
+first: what they remove cannot be restored without one.
+
+```bash
+# Value records that nothing links to, unchanged for at least 7 days
+bench --site <site> set-maintenance-mode on
+bench --site <site> execute datavault.maintenance.delete_unused_values
+bench --site <site> execute datavault.maintenance.delete_unused_values --kwargs "{'dry_run': False}"
+bench --site <site> set-maintenance-mode off
+
+# Deleted Document copies of Datavault records older than 30 days
+bench --site <site> execute datavault.maintenance.purge_deleted_records --kwargs "{'older_than_days': 30}"
+bench --site <site> execute datavault.maintenance.purge_deleted_records --kwargs "{'older_than_days': 30, 'dry_run': False}"
+```
+
+Nothing runs on a schedule, so no data disappears without a decision. For automatic
+removal, add **Deleted Document** to **Log Settings**; that applies to every DocType.
+
+To restore an Entry whose value records were deleted as well, restore those from
+Deleted Document first. They get their old names back, and the Entry then finds them.
+
+### Repairing entries damaged by older versions
+
+Older versions stored the password record's internal ID as the password when an Entry
+was duplicated, or restored after deletion. This command lists the affected entries
+and, with `dry_run` set to `False`, links them to the original password again:
+
+```bash
+bench --site <site> execute datavault.maintenance.repair_duplicated_entries
+bench --site <site> execute datavault.maintenance.repair_duplicated_entries --kwargs "{'dry_run': False}"
+```
+
+### Upgrading
+
+This version changes no DocType or column. `bench migrate` adds the search indexes
+described below, so run it in a quiet moment: PostgreSQL blocks writes to a table while
+its index is built. The previous version can be reinstalled without converting data back
+and ignores the indexes.
+
+1. Back up the site: `bench --site <site> backup --with-files`.
+2. Let queued bulk jobs finish, or keep them: older queued jobs still run.
+3. Change scripts that call the API with GET to POST; see the API notes.
+4. Update the app with the commands under
+   [Translation](#translation) for an existing checkout, then run `bench restart`. The
+   workers must restart too, because they run the bulk jobs.
+5. Run the repair command above without `dry_run` to see whether entries are affected.
+
+To go back, check out the previous version, run `bench build --app datavault` and
+`bench restart`. Data written in the meantime stays readable. CSV files exported by
+this version should be imported by this version: a value that itself starts with an
+apostrophe and a formula sign, such as `'=x`, is now written as `''=x`.
+
 ### Contributing
 
 This app uses `pre-commit` for code formatting and linting. Please [install pre-commit](https://pre-commit.com/#installation) and enable it for this repository:
@@ -180,11 +362,44 @@ Pre-commit is configured to use the following tools for checking and formatting 
 - eslint
 - prettier
 - pyupgrade
+
+### Tests
+
+The tests that use stubs need no bench:
+
+```bash
+pip install pytest openpyxl xlrd jinja2
+python -m pytest datavault/tests
+node --test datavault/tests/js/*.test.mjs
+```
+
+The integration tests need a Frappe v16 site:
+
+```bash
+bench --site <test-site> set-config allow_tests true
+bench --site <test-site> run-tests --app datavault
+```
+
+Some of them commit, so use a site without real data. The browser tests drive the
+Desk of a running test site:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+DATAVAULT_URL=http://<test-site>:8000 node --test datavault/tests/browser/*.test.mjs
+```
+
 ### CI
 
 This app can use GitHub Actions for CI. The following workflows are configured:
 
-- CI: Installs this app and runs unit tests on every push to `develop` branch.
+- CI: Runs on every pull request and every push to `main`. One job runs the
+  stub-based Python tests and the JavaScript tests without Frappe; the
+  others install the app on Frappe `version-16` with MariaDB 11.8, 11.4, and 10.11 and
+  PostgreSQL 18, 16, and 14. Each runs all bench tests, then an upgrade from an earlier
+  version, backup, restore, uninstallation, and reinstallation. The newest version of
+  each database also runs the browser tests and reports search times for 100,000 entries.
+  **Database compatibility** passes only if all of them do. Make it a required status
+  check for `main` in the GitHub settings to block merging otherwise.
 - Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
 
 

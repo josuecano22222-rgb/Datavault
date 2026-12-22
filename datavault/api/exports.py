@@ -123,33 +123,37 @@ def _filtered_rows(
 	filter_groups: Any,
 	max_rows: int,
 ) -> tuple[list[dict], int]:
-	collected = []
-	page = 1
-	total = 0
-	while len(collected) < max_rows:
-		page_size = min(200, max_rows - len(collected))
-		result = execute_search(
-			query or "",
-			mode=mode,
-			scopes=scopes if scopes is not None else scope,
-			types=types,
-			filters=_filters(filters),
-			include_password=True,
-			sort=_sort(sort),
-			page=page,
-			page_size=page_size,
-			exclude_query=exclude_query or "",
-			filter_groups=filter_groups,
-		)
-		total = result["total"]
-		rows = result["results"]
-		if not rows:
-			break
-		collected.extend(rows)
-		if len(rows) < page_size:
-			break
-		page += 1
-	return collected[:max_rows], total
+	result = execute_search(
+		query or "",
+		mode=mode,
+		scopes=scopes if scopes is not None else scope,
+		types=types,
+		filters=_filters(filters),
+		include_password=True,
+		sort=_sort(sort),
+		exclude_query=exclude_query or "",
+		filter_groups=filter_groups,
+		first_rows=max_rows,
+	)
+	return result["results"], result["total"]
+
+
+def _log_export(file_format: str, columns: list[str], *, rows: int, selected: bool) -> None:
+	"""Record who exported what, as Frappe's native exporters do.
+
+	The search text and filters are deliberately left out because either can
+	contain a stored value.
+	"""
+
+	from frappe.core.doctype.access_log.access_log import make_access_log
+
+	make_access_log(
+		doctype=PRIMARY_DOCTYPE,
+		file_type=file_format.upper(),
+		method="datavault.api.exports.export_search_results",
+		filters={"scope": "selected" if selected else "filtered", "rows": rows},
+		columns=", ".join(columns),
+	)
 
 
 def _csv_content(rows: list[dict], columns: list[str]) -> str:
@@ -172,7 +176,7 @@ def _xlsx_content(rows: list[dict], columns: list[str]) -> str:
 	return base64.b64encode(content).decode("ascii")
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def export_search_results(
 	query: str = "",
 	mode: str = "partial",
@@ -244,6 +248,7 @@ def export_search_results(
 		content = _csv_content(rows, columns)
 		content_type = "text/csv; charset=utf-8"
 		encoding = None
+	_log_export(file_format, columns, rows=len(rows), selected=names is not None)
 	extension = {"csv": "csv", "xlsx": "xlsx", "json": "json"}[file_format]
 	return {
 		"filename": f"datavault-search.{extension}",

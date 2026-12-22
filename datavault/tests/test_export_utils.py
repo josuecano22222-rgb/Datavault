@@ -7,6 +7,7 @@ import io
 import unittest
 
 from datavault.export_utils import csv_content, xlsx_bytes
+from datavault.import_utils import read_csv_rows
 
 
 class ExportUtilityTests(unittest.TestCase):
@@ -28,15 +29,22 @@ class ExportUtilityTests(unittest.TestCase):
 		)
 		self.assertEqual(parsed[-1][0], "  secret  ")
 
-	def test_csv_leading_apostrophe_is_not_duplicated(self):
+	def test_every_value_survives_a_csv_round_trip(self):
+		values = ["=x", "'=x", "''=x", "'x", "''", " a ", "-1", "'\t", "'"]
 		content = csv_content(
-			[{"password": "'=already-text"}, {"password": "plain"}],
+			[{"password": value} for value in values], ["password"], {"password": "Password"}
+		)
+		self.assertEqual([row[0] for row in read_csv_rows(content)[1:]], values)
+
+	def test_csv_apostrophe_is_doubled_only_before_a_formula(self):
+		content = csv_content(
+			[{"password": "'=already-text"}, {"password": "'plain"}],
 			["password"],
 			{"password": "Password"},
 		)
 		parsed = list(csv.reader(io.StringIO(content)))
-		self.assertEqual(parsed[1][0], "'=already-text")
-		self.assertEqual(parsed[2][0], "plain")
+		self.assertEqual(parsed[1][0], "''=already-text")
+		self.assertEqual(parsed[2][0], "'plain")
 
 	def test_xlsx_writes_formula_like_values_and_whitespace_as_literal_text(self):
 		try:

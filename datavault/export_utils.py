@@ -13,6 +13,10 @@ import re
 import zipfile
 from typing import Any
 
+# Frappe's ``make_xlsx`` converts HTML-looking cells to Markdown unless the sheet has
+# this name.  Datavault values are literal text and must not be converted.
+LITERAL_SHEET_NAME = "Data Export"
+
 FORMULA_TRIGGER_CHARS = ("=", "+", "-", "@", "\t", "\r")
 ILLEGAL_CHARACTERS_RE = re.compile(
 	r"[\000-\010]|[\013-\014]|[\016-\037]|\uFEFF|\uFFFE|\uFFFF|[\uD800-\uDFFF]"
@@ -22,7 +26,24 @@ ILLEGAL_CHARACTERS_RE = re.compile(
 def escape_formula_injection(value: Any) -> Any:
 	"""Prefix formula-like text with a literal apostrophe, as Frappe CSV does."""
 
+	value = protect_csv_marker(value)
 	if isinstance(value, str) and value.startswith(FORMULA_TRIGGER_CHARS):
+		return "'" + value
+	return value
+
+
+def protect_csv_marker(value: Any) -> Any:
+	"""Double an apostrophe that the importer would mistake for an escape marker.
+
+	``=x`` is written as ``'=x``. A stored value that really is ``'=x`` must therefore be
+	written as ``''=x``, or importing the file would change it to ``=x``.
+	"""
+
+	if (
+		isinstance(value, str)
+		and value.startswith("'")
+		and value.lstrip("'").startswith(FORMULA_TRIGGER_CHARS)
+	):
 		return "'" + value
 	return value
 

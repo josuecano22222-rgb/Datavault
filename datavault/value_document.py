@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import frappe
 from frappe.model.document import Document
+from frappe.utils.html_utils import has_html_tags
 
+from datavault.api.transactions import is_conflict, raise_conflict
+from datavault.database import equal_ignoring_case, value_is_free
 from datavault.datavault_config import (
 	DatavaultValidationError,
 	get_field_label,
@@ -13,11 +16,23 @@ from datavault.datavault_config import (
 from datavault.translation import _
 
 
+def _is_usable_name(doctype: str, value: str) -> bool:
+	"""Return whether Frappe accepts this value as a document name."""
+
+	return not ("<" in value or ">" in value or value == doctype or value.startswith(f"New {doctype}"))
+
+
 class DatavaultValueDocument(Document):
 	"""Shared behavior; subclasses declare the existing authoritative field."""
 
 	value_field: str
 	case_insensitive = False
+
+	def before_insert(self):
+		if self.flags.get("from_restore"):
+			# Deleted Entries refer to this record by name, so a restored record
+			# must get its old name back.
+			self.flags.restored_name = self.name
 
 	def before_naming(self):
 		self._normalize_value_field()
@@ -36,12 +51,15 @@ class DatavaultValueDocument(Document):
 
 	def autoname(self):
 		value = self.get(self.value_field)
-		if self.value_field == "password":
+		restored_name = self.flags.get("restored_name")
+		if restored_name and not frappe.db.exists(self.doctype, restored_name):
+			self.name = restored_name
+		elif self.value_field == "password":
 			# Keep the internal Link identifier independent of the password text.
 			# Frappe rejects some characters in document names; the Data field and
 			# exports still contain the original plaintext password.
 			self.name = frappe.generate_hash(length=32)
-		elif frappe.db.exists(self.doctype, value):
+		elif not _is_usable_name(self.doctype, value) or frappe.db.exists(self.doctype, value):
 			# A renamed legacy record can own a name equal to a new raw value but
 			# have a different authoritative value.  Do not overwrite or reuse
 			# that record: use an opaque name and let the unique-value check/recovery
@@ -52,14 +70,54 @@ class DatavaultValueDocument(Document):
 
 	def validate(self):
 		self._normalize_value_field()
+		self._reject_html()
 		self._validate_unique_value()
+
+	def db_insert(self, *args, **kwargs):
+		self._reserve_value()
+		return super().db_insert(*args, **kwargs)
+
+	def db_update(self, *args, **kwargs):
+		if self.has_value_changed(self.value_field):
+			self._reserve_value()
+		return super().db_update(*args, **kwargs)
+
+	def _reserve_value(self):
+		"""Detect a simultaneous write of the same value without quoting the value."""
+
+		try:
+			free = value_is_free(self.doctype, self.value_field, self.get(self.value_field))
+		except Exception as exc:
+			if is_conflict(exc):
+				raise_conflict(exc)
+			raise
+		if not free:
+			self._throw_duplicate()
+
+	def _throw_duplicate(self):
+		frappe.throw(
+			_("A matching {0} record already exists").format(get_field_label(self.value_field)),
+			frappe.DuplicateEntryError,
+		)
+
+	def _reject_html(self):
+		"""Refuse text that Frappe's XSS filter would silently rewrite on save."""
+
+		if self.meta.get_field(self.value_field).get("ignore_xss_filter"):
+			return
+		value = self.get(self.value_field)
+		if "<" in value and has_html_tags(value):
+			frappe.throw(
+				_("{0} cannot contain HTML tags").format(get_field_label(self.value_field)),
+				frappe.ValidationError,
+			)
 
 	def _validate_unique_value(self):
 		value = self.get(self.value_field)
-		lookup = value
 		if self.case_insensitive:
-			lookup = lookup.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-		filters = [[self.value_field, "like" if self.case_insensitive else "=", lookup]]
+			filters = [equal_ignoring_case(self.doctype, self.value_field, value)]
+		else:
+			filters = [[self.value_field, "=", value]]
 		# Only an already-persisted document should exclude itself on update.
 		if self.name and not self.is_new():
 			filters.append(["name", "!=", self.name])
@@ -71,7 +129,4 @@ class DatavaultValueDocument(Document):
 			order_by="name asc",
 		)
 		if existing:
-			frappe.throw(
-				_("A matching {0} record already exists").format(get_field_label(self.value_field)),
-				frappe.DuplicateEntryError,
-			)
+			self._throw_duplicate()

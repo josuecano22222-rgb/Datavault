@@ -19,7 +19,9 @@ class ValueApiPermissionTests(unittest.TestCase):
 		self.names = (
 			"frappe",
 			"datavault.api.values",
+			"datavault.database",
 			"datavault.api.security",
+			"datavault.api.transactions",
 			"datavault.native_values",
 		)
 		self.old_modules = {name: sys.modules.get(name) for name in self.names}
@@ -34,6 +36,8 @@ class ValueApiPermissionTests(unittest.TestCase):
 		frappe.whitelist = lambda *args, **kwargs: (lambda function: function)
 		frappe.has_permission = lambda *args, **kwargs: True
 		frappe.get_list = lambda *args, **kwargs: []
+		self.stored = "secret"
+		frappe.db = types.SimpleNamespace(db_type="mariadb", get_value=lambda *args, **kwargs: self.stored)
 
 		def throw(message, exception=frappe.ValidationError, *args, **kwargs):
 			raise exception(message)
@@ -44,7 +48,9 @@ class ValueApiPermissionTests(unittest.TestCase):
 
 		security = types.ModuleType("datavault.api.security")
 		security.require_authentication = lambda: "test@example.com"
+		security.has_permission = lambda *args, **kwargs: True
 		security.require_permission = lambda *args, **kwargs: None
+		security.column_name = security.table_name = lambda name: f"`{name}`"
 		sys.modules["datavault.api.security"] = security
 
 		native_values = types.ModuleType("datavault.native_values")
@@ -119,6 +125,37 @@ class ValueApiPermissionTests(unittest.TestCase):
 		self.assertEqual(row["name"], "PASS-1")
 		self.assertNotIn("value", row)
 		self.assertEqual(calls, [["name"]])
+
+	def test_collation_variant_is_never_linked_as_the_requested_value(self):
+		self.frappe.get_list = lambda *args, **kwargs: [{"name": "VALUE-1"}]
+		for fieldname, stored, requested in (
+			("password", "hunter2", "Hunter2"),
+			("password", "secret", "secret "),
+			("password", "cafe", "café"),
+			("username", "alice", "Alice"),
+			("url_name", "https://example.test/a", "https://example.test/A"),
+			("email_address", "jose@example.test", "josé@example.test"),
+		):
+			with self.subTest(fieldname=fieldname, requested=requested):
+				self.stored = stored
+				with self.assertRaises(self.frappe.ValidationError) as raised:
+					self.values.resolve_value_for_entry(fieldname, requested)
+				self.assertNotIn(stored, str(raised.exception))
+				self.assertNotIn(requested, str(raised.exception))
+				# A read-only lookup simply has no exact match.
+				self.assertIsNone(self.values.lookup_value(fieldname, requested, return_value=False))
+
+	def test_case_insensitive_identifiers_are_still_reused(self):
+		self.frappe.get_list = lambda *args, **kwargs: [{"name": "VALUE-1"}]
+		for fieldname, stored, requested in (
+			("email_address", "User@Example.test", "user@example.test"),
+			("domain_name", "Example.test", "example.TEST"),
+			("ipv4_or_ipv6", "fe80::1", "FE80::1"),
+		):
+			with self.subTest(fieldname=fieldname):
+				self.stored = stored
+				row = self.values.resolve_value_for_entry(fieldname, requested)
+				self.assertEqual(row["name"], "VALUE-1")
 
 	def test_metadata_reports_field_level_read_access(self):
 		self.readable = False

@@ -16,6 +16,7 @@ from typing import Any
 import frappe
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
+from datavault.export_utils import LITERAL_SHEET_NAME, protect_csv_marker
 from datavault.native_values import can_read_entry_value, resolve_link_values
 
 _ALIAS_SPLIT = re.compile(r"\s+as\s+", re.IGNORECASE)
@@ -357,12 +358,20 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 	# an ordinary Duration field retains its native query notation and hide_days.
 	data = handle_duration_fieldtype_values(doctype, data, label_fields)
 
+	# Frappe converts HTML-looking text to Markdown on export.  Datavault values are
+	# literal text, so ``a<b>c`` must not be rewritten.  Column 0 is the row number.
+	literal_columns = {index + 1 for index, _fieldname in value_columns}
+	data = [
+		[
+			handle_html(value) if isinstance(value, str) and column not in literal_columns else value
+			for column, value in enumerate(row)
+		]
+		for row in data
+	]
+
 	if file_format_type == "CSV":
 		file_extension = "csv"
-		content = get_csv_bytes(
-			[[handle_html(value) if isinstance(value, str) else value for value in row] for row in data],
-			csv_params,
-		)
+		content = get_csv_bytes([[protect_csv_marker(value) for value in row] for row in data], csv_params)
 	elif file_format_type == "Excel":
 		file_extension = "xlsx"
 		styles = get_default_xlsx_styles(
@@ -373,7 +382,7 @@ def _export_query(form_params: Any, csv_params: Any, populate_response: bool = T
 			data=data[1:],
 			has_total_row=bool(add_totals_row),
 		)
-		content = make_xlsx(data, doctype, styles=styles).getvalue()
+		content = make_xlsx(data, LITERAL_SHEET_NAME, styles=styles).getvalue()
 	else:
 		frappe.throw(frappe._("Unsupported export format"), frappe.ValidationError)
 

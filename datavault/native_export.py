@@ -19,6 +19,7 @@ from frappe.core.doctype.data_import.exporter import Exporter, get_export_filter
 from frappe.model.utils.user_settings import get_user_settings
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
+from datavault.export_utils import LITERAL_SHEET_NAME, protect_csv_marker
 from datavault.native_values import permitted_export_fields, resolve_entry_rows
 from datavault.translation import _
 
@@ -93,6 +94,30 @@ class DatavaultEntryExporter(Exporter):
 		# it with the raw value only after frappe.get_list has applied target
 		# record permissions.  A SQL join alone is not an authorization check.
 		return _format_column_name(df)
+
+	def get_csv_array_for_export(self):
+		rows = super().get_csv_array_for_export()
+		if self.file_type != "CSV":
+			return rows
+		return [[protect_csv_marker(value) for value in row] for row in rows]
+
+	def build_response(self):
+		"""Write Excel cells literally; every other format stays native.
+
+		Frappe's builder converts HTML-looking text to Markdown, which would alter a
+		value such as ``a<b>c`` in a file that is meant to be edited and re-imported.
+		"""
+
+		if self.file_type != "Excel":
+			return super().build_response()
+
+		from frappe.desk.utils import provide_binary_file
+		from frappe.utils.xlsxutils import get_default_xlsx_styles, make_xlsx
+
+		data = self.get_csv_array_for_export()
+		styles = get_default_xlsx_styles(columns=self.fields, data=data[1:], currency_formatting=False)
+		content = make_xlsx(data, LITERAL_SHEET_NAME, styles=styles).getvalue()
+		provide_binary_file(frappe._(self.doctype), "xlsx", content)
 
 	def get_data_as_docs(self):
 		"""Use Frappe's native parent/child/provider export flow.

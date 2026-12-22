@@ -17,6 +17,7 @@ from datavault.datavault_config import (
 	TYPE_FIELDS,
 	VALUE_FIELDS,
 	DatavaultValidationError,
+	is_storable,
 )
 from datavault.translation import _
 
@@ -149,6 +150,8 @@ def _scalar(value: Any, fieldname: str) -> str:
 		text = text.strip()
 	if not text.strip():
 		raise FilterValidationError(_("Filter values cannot be empty"))
+	if not is_storable(text):
+		raise FilterValidationError(_("The search text contains a character that cannot be stored"))
 	if len(text) > MAX_FILTER_VALUE_LENGTH:
 		raise FilterValidationError(_("A filter value is too long"))
 	return text

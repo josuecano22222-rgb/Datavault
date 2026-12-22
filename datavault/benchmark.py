@@ -18,6 +18,7 @@ from typing import Any
 
 import frappe
 
+from datavault.database import column_name, engine, is_postgres, refresh_statistics, table_name
 from datavault.datavault_config import PRIMARY_DOCTYPE, TYPE_FIELDS, VALUE_FIELDS
 from datavault.search.engine import execute_search
 from datavault.search_query import SearchNode
@@ -73,8 +74,6 @@ def _measure(operation, iterations: int) -> dict[str, Any]:
 
 
 def _insert_rows(doctype: str, columns: list[str], rows: list[dict]) -> None:
-	from datavault.api.security import column_name, table_name
-
 	for start in range(0, len(rows), 500):
 		batch = rows[start : start + 500]
 		params = {}
@@ -87,10 +86,21 @@ def _insert_rows(doctype: str, columns: list[str], rows: list[dict]) -> None:
 				placeholders.append(f"%({key})s")
 			values.append("(" + ", ".join(placeholders) + ")")
 		names = ", ".join(column_name(column) for column in columns)
-		frappe.db.sql(
-			f"INSERT INTO {table_name(doctype)} ({names}) VALUES {', '.join(values)}",
-			params,
-		)
+		# Identifiers come from this module; every value is a bound parameter.
+		sql = f"INSERT INTO {table_name(doctype)} ({names}) VALUES {', '.join(values)}"  # nosemgrep
+		frappe.db.sql(sql, params)
+
+
+def _refresh_statistics() -> None:
+	"""Give PostgreSQL's planner statistics for the rows inserted above.
+
+	Without them it assumes tiny tables and picks a plan hundreds of times slower
+	than on a real site. MariaDB is skipped: ANALYZE TABLE commits the transaction,
+	so the synthetic rows could no longer be rolled back.
+	"""
+
+	if is_postgres():
+		refresh_statistics((PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())))
 
 
 def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
@@ -99,7 +109,8 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 	now = frappe.utils.now()
 	names: dict[str, list[str]] = {field: [] for field in VALUE_FIELDS}
 	specialized_rows: dict[str, list[dict]] = {field: [] for field in VALUE_FIELDS}
-	per_field = min(1000, max(100, target // 10))
+	# Values are mostly distinct on a real site, and searches have to go through them.
+	per_field = max(100, target // 2)
 	for field_index, (fieldname, (doctype, value_field, _search_alias, _field_label)) in enumerate(
 		VALUE_FIELDS.items()
 	):
@@ -162,6 +173,7 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 		"idx",
 	]
 	_insert_rows(PRIMARY_DOCTYPE, columns, primary_rows)
+	_refresh_statistics()
 	return {"run_id": run_id, "per_field": per_field}
 
 
@@ -204,6 +216,8 @@ def run_benchmark(
 		),
 		"prefix": lambda: execute_search(f"username:{username}", mode="prefix", page_size=25),
 		"partial": lambda: execute_search("example", mode="partial", page_size=25),
+		# What the search page sends: counting stops early.
+		"partial_page": lambda: execute_search("example", mode="partial", page_size=25, exact_total=False),
 		"cross_type": lambda: execute_search(
 			"example",
 			mode="partial",
@@ -214,6 +228,8 @@ def run_benchmark(
 		"pagination": lambda: execute_search("example", mode="partial", page=2, page_size=25),
 	}
 	if run_id:
+		rare = f"name-{run_id}-{size // 2 - 1}"
+		operations["partial_rare"] = lambda: execute_search(rare, mode="partial", exact_total=False)
 		root = SearchNode(
 			"and",
 			children=(
@@ -238,7 +254,7 @@ def run_benchmark(
 		"status": "completed" if run_id or actual_size >= size else "not_run",
 		"dataset_entries": actual_size,
 		"requested_entries": size,
-		"database": getattr(frappe.db, "db_type", "unknown"),
+		"database": engine(),
 		"frappe_version": frappe.__version__,
 		"python": platform.python_version(),
 		"platform": platform.platform(),
@@ -249,7 +265,8 @@ def run_benchmark(
 		"run_id": run_id,
 		"results": results,
 		"notes": [
-			"Partial and suffix searches may require trigram/full-text indexing after query-plan review.",
+			"Partial searches use text indexes on PostgreSQL with pg_trgm; MariaDB reads all values.",
+			"MariaDB reads rows of an open transaction several times slower; real sites have committed rows.",
 			"Concurrent and frontend-rendering benchmarks require a bench/browser environment.",
 		],
 	}

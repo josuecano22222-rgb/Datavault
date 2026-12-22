@@ -2,8 +2,83 @@
 
 ## Unreleased
 
+- Test MariaDB 11.8, 11.4, and 10.11 and PostgreSQL 18, 16, and 14 with the same suite,
+  including upgrade, backup, restore, and uninstallation. `docs/DATABASES.md` explains
+  how to choose a database, what differs, and how to move entries to the other one.
+- Speed up partial searches with very many matches on MariaDB. With 1,000,000 entries,
+  one took 21 seconds and now takes 1.8.
+- Refuse text with NUL characters or broken Unicode on both databases. MariaDB stored
+  the former, and PostgreSQL failed with an unclear error.
+- Treat IPv6 addresses that differ only in case as one address on PostgreSQL too.
+- Fix errors for very high page numbers and for date filters at the limits of the calendar.
+- Explain why an address such as `strasse@` is refused beside `straße@` on MariaDB. The
+  message asked to try again, which could not succeed.
+- Update and upsert imports no longer need an Entry ID. Rows find their entry by ID or
+  by their other values, may list only the values that change, and are refused if they
+  match several entries. Insert imports accept files with an ID column.
+- Omitted values are now kept in an update import. Previously a row without a type had to
+  repeat every value, and leaving one out could remove it from the entry.
+- Add search indexes, created by `bench migrate`, and resolve search terms to values
+  first. With 1,000,000 entries on PostgreSQL, a partial search took about 1.6 seconds
+  and now takes about 10 ms.
+- Read all rows of a search export with one search instead of one per 200 rows. A
+  10,000-row export of a common term took 77 seconds with 1,000,000 entries, now 3.
+- The search page stops counting at 1,000 results and shows `1000+`.
+- Fix saving entries on large PostgreSQL sites. Each new email address or domain was
+  compared with every stored one, 1.7 seconds per entry with 500,000 email addresses.
 - Support all 56 credential combinations, including any non-empty combination
   of email, username, and phone identifiers with optional URL, domain, and IP.
+- Refuse a password, username, URL, or unknown value that differs from an existing
+  one only in case, accents, or trailing spaces. The entry was previously saved
+  with a link to the existing, different value and no warning.
+- Fix duplicating an Entry in the form and restoring a deleted Entry, which stored the
+  password record's internal ID as the password. A new command finds and repairs
+  affected entries. Copying an Entry in code with `frappe.copy_doc` is now refused.
+- Fix background bulk creation, which never ran: every job failed on start and
+  stayed `queued`.
+- Encrypt queued bulk entries, so values no longer reach Redis, worker logs, or the
+  Error Log in plain text.
+- Stop rejected form saves from leaving unused value records behind, and keep the
+  typed text in the form.
+- Refresh PostgreSQL statistics in the benchmark, whose results were far too slow.
+- Document the security limits that follow from the fixed plain-text password field.
+- Fix exports with a row limit above 200 that is not a multiple of 200; they
+  repeated some rows and left out others.
+- Fix native report and Data Import Excel exports, and report CSV exports, that
+  rewrote values containing `<` and `>`.
+- Fix bulk retries that skipped entries whose original transaction was rolled
+  back. Bulk status now reports `failed` jobs and an `updated_at` timestamp.
+- Fix `exact_search` and `get_result_count`, which failed when called over HTTP.
+- Treat quoted search text literally, including colons, parentheses, and spaces,
+  and accept unquoted IPv6 addresses.
+- Export from the console exactly the search whose results are shown.
+- **Security:** stop HTML in a stored password from running as script in the
+  suggestions of a Link field.
+- **Security:** on PostgreSQL, stop two simultaneous saves of the same new password
+  from writing it to bench's web and worker logs.
+- Repeat writes that lose to a simultaneous one. On PostgreSQL most parallel creates
+  failed; on both databases a conflict could undo earlier rows of a bulk request.
+- Refuse HTML tags in non-password values, which Frappe rewrote silently, and accept
+  usernames and other values containing `<` or `>` that are not tags.
+- Ignore case when searching on PostgreSQL, as on MariaDB, now also in passwords.
+- Turn off PostgreSQL's query compilation (JIT) for searches. With 100,000 entries it
+  made a partial search take seconds instead of about 0.2 seconds.
+- Fix date filters with a time zone, end times that excluded themselves, and "is
+  empty" filters that matched values the user may not read.
+- Keep values such as `'=x` intact through a CSV export and import, including the older
+  Data Export tool, whose Excel files also changed values starting with `=` or
+  containing HTML.
+- Show PostgreSQL query plans in `explain_search`, which were redacted entirely.
+- Add commands to delete unused value records and old Deleted Document copies.
+- Extend Frappe's Data Import class instead of replacing it, so other apps can too.
+- **API change:** methods that change data or receive stored values, including search
+  and export, accept POST only.
+- **API change:** `validate_entry` returns `not_checked` for unreadable fields.
+- Record search exports in the Access Log.
+- Let exact and prefix email and domain searches use their MariaDB index.
+- Run CI against Frappe `version-16` with MariaDB and PostgreSQL, including
+  concurrency and browser tests, on pushes to `main`, and run the stub-based
+  and JavaScript tests that were previously skipped.
 
 ## 1.1.0 — 2026-12-19
 

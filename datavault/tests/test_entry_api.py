@@ -52,6 +52,7 @@ class EntryApiTests(unittest.TestCase):
 
 		values.resolve_value_for_entry = resolve_value_for_entry
 		values.lookup_value_for_entry = lambda *args, **kwargs: None
+		values.lookup_import_link = lambda *args, **kwargs: None
 		sys.modules["datavault.api.values"] = values
 
 		security = types.ModuleType("datavault.api.security")
@@ -121,6 +122,21 @@ class EntryApiTests(unittest.TestCase):
 		self.entries._resolve_payload(payload)
 		self.assertTrue(self.resolved)
 		self.assertTrue(all(not kwargs["allow_link_name"] for _, _, kwargs in self.resolved))
+
+	def test_validate_entry_does_not_reveal_unreadable_values(self):
+		looked_up = []
+
+		def lookup(doctype, value):
+			looked_up.append(doctype)
+
+		self.entries.lookup_value_for_entry = lookup
+		self.native_values.can_read_entry_value = lambda fieldname: fieldname != "password"
+		result = self.entries.validate_entry(
+			data={"type": "USERNAME_PASSWORD"}, values={"username": "raw-user", "password": "guess"}
+		)
+		self.assertEqual(looked_up, ["Username Datavault"])
+		self.assertEqual(result["would_create"], ["username"])
+		self.assertEqual(result["not_checked"], ["password"])
 
 	def test_get_entry_checks_field_permission_before_loading_target_values(self):
 		class Doc(dict):
