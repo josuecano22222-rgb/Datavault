@@ -55,7 +55,7 @@ and other apps have to be set up again. Datavault's entries can be moved with Ex
    lists every refused row.
 6. Delete the file. It contains all passwords as plain text.
 
-This was tested from MariaDB to PostgreSQL with 18 entries that contain Arabic, emoji,
+This was tested in both directions with 18 entries that contain Arabic, emoji,
 combining characters, quotes, backslashes, and leading and trailing spaces: every value
 arrived unchanged. Split large exports into several files.
 
@@ -174,6 +174,8 @@ bench --site <test-site> run-tests --app datavault                     # on eith
 bench --site <test-site> run-tests --module datavault.tests.test_databases
 .github/scripts/lifecycle.sh <previous commit> <options for bench new-site>  # in the bench
 ```
+
+Findings and evidence are in [the audit](../bench-evidence/DATABASES.md).
 
 `test_databases.py` never takes an expected result from the database. For searches it
 compares the SQL with a simple implementation in Python, for about 180 generated queries.

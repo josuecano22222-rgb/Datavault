@@ -258,7 +258,8 @@ bench --site <site> execute datavault.search.indexes.ensure_search_indexes
 - Terms of one or two characters cannot use the text indexes.
 - The indexes take space: about 770 MB for 1,000,000 entries on PostgreSQL, out of a
   1.8 GB database. Creating them took about 35 seconds there, and saving is blocked
-  during that time, so migrate outside working hours.
+  during that time, so migrate outside working hours. On MariaDB it took 40 seconds, and
+  saving continued.
 - Many simultaneous searches need enough web workers (`gunicorn_workers`) and database
   connections. Each running search occupies one of both.
 
