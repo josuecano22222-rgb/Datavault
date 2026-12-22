@@ -27,7 +27,7 @@ else:
 @unittest.skipIf(frappe is None, "Frappe bench is not available")
 class TestDatavaultIntegration(IntegrationTestCase):
 	def setUp(self):
-		self.suffix = frappe.generate_hash(length=6)
+		self.suffix = frappe.generate_hash(length=12)
 
 	def create(self, combination_type, values):
 		return create_entry(data={"type": combination_type}, values=values)
@@ -116,6 +116,40 @@ class TestDatavaultIntegration(IntegrationTestCase):
 		self.assertGreaterEqual(partial["total"], 1)
 		with self.assertRaises(frappe.ValidationError):
 			global_search("email:foo AND", mode="partial")
+
+	def test_search_indexes_exist_and_survive_a_schema_sync(self):
+		from datavault.search.indexes import ensure_search_indexes
+
+		report = ensure_search_indexes()
+		self.assertEqual(report["created"], [], "installation should have created every index")
+		self.assertIn("datavault_entry_password_name_idx", report["already_present"])
+		self.assertEqual(report["partial_search_indexed"], frappe.db.db_type == "postgres")
+		for doctype in ("Datavault Entry", "Password Datavault", "Email Datavault"):
+			frappe.db.updatedb(doctype)
+		self.assertEqual(ensure_search_indexes()["created"], [])
+
+	def test_negated_and_combined_searches_keep_entries_without_the_field(self):
+		values = {"username": f"user-{self.suffix}", "password": f"secret-{self.suffix}"}
+		without_email = self.create("USERNAME_PASSWORD", values)["name"]
+		with_email = self.create(
+			"EMAIL_USERNAME_PASSWORD", {**values, "email_address": f"Mail-{self.suffix}@example.invalid"}
+		)["name"]
+		cases = {
+			self.suffix: {without_email, with_email},
+			f"mail-{self.suffix}": {with_email},
+			f"username:{self.suffix} AND NOT email:{self.suffix}": {without_email},
+			f"username:{self.suffix} AND NOT (email:{self.suffix} OR phone:{self.suffix})": {without_email},
+			f"{without_email} AND username:{self.suffix}": {without_email},
+			f"email:{self.suffix} AND NOT password:{self.suffix}": set(),
+		}
+		for query, expected in cases.items():
+			for limit in (1000, 0):
+				# The result must not depend on how the names are looked up.
+				with self.subTest(query=query, limit=limit):
+					with patch("datavault.search.engine._MAX_LISTED_NAMES", limit):
+						result = global_search(query, mode="boolean", exact_total=False)
+					self.assertEqual({row["name"] for row in result["results"]}, expected)
+					self.assertEqual((result["total"], result["total_is_exact"]), (len(expected), True))
 
 	def test_type_change_clears_irrelevant_link(self):
 		entry = self.create(

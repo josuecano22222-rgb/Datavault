@@ -7,6 +7,7 @@ from frappe.model.document import Document
 from frappe.utils.html_utils import has_html_tags
 
 from datavault.api.transactions import is_conflict, raise_conflict
+from datavault.case_folding import equal_ignoring_case
 from datavault.datavault_config import (
 	DatavaultValidationError,
 	get_field_label,
@@ -125,10 +126,10 @@ class DatavaultValueDocument(Document):
 
 	def _validate_unique_value(self):
 		value = self.get(self.value_field)
-		lookup = value
 		if self.case_insensitive:
-			lookup = lookup.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-		filters = [[self.value_field, "like" if self.case_insensitive else "=", lookup]]
+			filters = [equal_ignoring_case(self.doctype, self.value_field, value)]
+		else:
+			filters = [[self.value_field, "=", value]]
 		# Only an already-persisted document should exclude itself on update.
 		if self.name and not self.is_new():
 			filters.append(["name", "!=", self.name])

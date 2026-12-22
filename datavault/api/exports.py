@@ -34,7 +34,6 @@ _EXPORT_COLUMNS = [
 _EXPORT_FIELDNAMES = {fieldname for fieldname, _ in _EXPORT_COLUMNS}
 _EXPORT_LABELS = dict(_EXPORT_COLUMNS)
 _MAX_EXPORT_ROWS = 10000
-_EXPORT_PAGE_SIZE = 200
 
 
 def _json_value(value: Any, label: str) -> Any:
@@ -124,37 +123,19 @@ def _filtered_rows(
 	filter_groups: Any,
 	max_rows: int,
 ) -> tuple[list[dict], int]:
-	collected = []
-	page = 1
-	total = None
-	# The page size must stay constant: the offset is derived from it, so shrinking
-	# the last page would re-read earlier rows and skip the remaining ones.
-	page_size = min(_EXPORT_PAGE_SIZE, max_rows)
-	while len(collected) < max_rows:
-		result = execute_search(
-			query or "",
-			mode=mode,
-			scopes=scopes if scopes is not None else scope,
-			types=types,
-			filters=_filters(filters),
-			include_password=True,
-			sort=_sort(sort),
-			page=page,
-			page_size=page_size,
-			exclude_query=exclude_query or "",
-			filter_groups=filter_groups,
-			# Count once; the remaining pages reuse the first page's total.
-			known_total=total,
-		)
-		total = result["total"]
-		rows = result["results"]
-		if not rows:
-			break
-		collected.extend(rows)
-		if len(rows) < page_size:
-			break
-		page += 1
-	return collected[:max_rows], total or 0
+	result = execute_search(
+		query or "",
+		mode=mode,
+		scopes=scopes if scopes is not None else scope,
+		types=types,
+		filters=_filters(filters),
+		include_password=True,
+		sort=_sort(sort),
+		exclude_query=exclude_query or "",
+		filter_groups=filter_groups,
+		first_rows=max_rows,
+	)
+	return result["results"], result["total"]
 
 
 def _log_export(file_format: str, columns: list[str], *, rows: int, selected: bool) -> None:

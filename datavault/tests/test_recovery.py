@@ -138,7 +138,9 @@ class TestDatavaultRecovery(IntegrationTestCase):
 		self.assertEqual(global_search(filter_groups=filters)["total"], 1)
 
 	def test_query_plan_shows_structure_without_the_search_text(self):
-		plan = explain_search(f"password:secret-{self.suffix}")["plan"]
+		# The search has to match something, or no Entry needs to be read at all.
+		self.create()
+		plan = explain_search(self.suffix)["plan"]
 		self.assertNotIn(self.suffix, str(plan))
 		self.assertIn("Datavault Entry", str(plan))
 

@@ -114,7 +114,8 @@ def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
 	now = frappe.utils.now()
 	names: dict[str, list[str]] = {field: [] for field in VALUE_FIELDS}
 	specialized_rows: dict[str, list[dict]] = {field: [] for field in VALUE_FIELDS}
-	per_field = min(1000, max(100, target // 10))
+	# Values are mostly distinct on a real site, and searches have to go through them.
+	per_field = max(100, target // 2)
 	for field_index, (fieldname, (doctype, value_field, _search_alias, _field_label)) in enumerate(
 		VALUE_FIELDS.items()
 	):
@@ -220,6 +221,8 @@ def run_benchmark(
 		),
 		"prefix": lambda: execute_search(f"username:{username}", mode="prefix", page_size=25),
 		"partial": lambda: execute_search("example", mode="partial", page_size=25),
+		# What the search page sends: counting stops early.
+		"partial_page": lambda: execute_search("example", mode="partial", page_size=25, exact_total=False),
 		"cross_type": lambda: execute_search(
 			"example",
 			mode="partial",
@@ -230,6 +233,8 @@ def run_benchmark(
 		"pagination": lambda: execute_search("example", mode="partial", page=2, page_size=25),
 	}
 	if run_id:
+		rare = f"name-{run_id}-{size // 2 - 1}"
+		operations["partial_rare"] = lambda: execute_search(rare, mode="partial", exact_total=False)
 		root = SearchNode(
 			"and",
 			children=(
@@ -265,7 +270,7 @@ def run_benchmark(
 		"run_id": run_id,
 		"results": results,
 		"notes": [
-			"Partial and suffix searches may require trigram/full-text indexing after query-plan review.",
+			"Partial searches use text indexes on PostgreSQL with pg_trgm; MariaDB reads all values.",
 			"Concurrent and frontend-rendering benchmarks require a bench/browser environment.",
 		],
 	}

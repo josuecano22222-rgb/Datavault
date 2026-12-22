@@ -267,8 +267,30 @@ def _infer_combination_type(present_fields: set[str]) -> tuple[str | None, list[
 	return None, [item[3] for item in best]
 
 
-def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
+def complete_import_row(analysis: ImportRowAnalysis, entry_type: str | None, stored_fields: set[str]) -> None:
+	"""Settle the type of a partial row, given the Entry that it updates.
+
+	Values missing from the row are kept, so without an explicit type the result covers
+	the stored fields and the new ones together.
+	"""
+
+	if analysis.type_provided:
+		if analysis.combination_type:
+			visible = set(get_visible_fields(analysis.combination_type))
+			present = analysis.present_fields | (stored_fields & visible)
+			analysis.errors.extend(_combination_errors(analysis.combination_type, present))
+		return
+	if entry_type in TYPE_FIELDS and analysis.present_fields <= set(get_visible_fields(entry_type)):
+		analysis.combination_type = entry_type
+		return
+	analysis.combination_type, _candidates = _infer_combination_type(stored_fields | analysis.present_fields)
+
+
+def analyze_import_row(raw: Mapping[str, Any], *, partial: bool = False) -> ImportRowAnalysis:
 	"""Analyze one row without performing database writes.
+
+	``partial`` accepts a row that lists only some values of an existing Entry. Its type
+	is then left open unless stated, and completeness is not checked.
 
 	Errors contain field labels and type names only, never cell values. This is
 	important because a cell may contain a password.
@@ -319,16 +341,15 @@ def analyze_import_row(raw: Mapping[str, Any]) -> ImportRowAnalysis:
 			analysis.errors.append(_("Select a valid Datavault combination type"))
 
 	analysis.entry_name = str(coerce_excel_value(canonical.get("entry_name")) or "").strip() or None
-	# Frappe v16 auto-maps its generic ID header to ``name`` even for a custom
-	# provider. Do not confuse that column with Datavault's explicit Entry ID.
-	# Native templates contain both columns; matching values are harmless, while
-	# a generic-only or conflicting ID must not select an update target.
+	# Frappe maps its own ID header to ``name``. Native templates contain both columns.
 	generic_id = str(coerce_excel_value(canonical.get("name")) or "").strip() or None
-	if generic_id and not analysis.entry_name:
-		analysis.errors.append(_("Generic ID is not supported; use Entry ID"))
-	elif generic_id and analysis.entry_name and generic_id != analysis.entry_name:
+	if generic_id and analysis.entry_name and generic_id != analysis.entry_name:
 		analysis.errors.append(_("Generic ID and Entry ID must match"))
+	analysis.entry_name = analysis.entry_name or generic_id
 	analysis.naming_series = str(coerce_excel_value(canonical.get("naming_series")) or "").strip() or None
+
+	if partial:
+		return analysis
 
 	if not analysis.type_provided:
 		analysis.combination_type, candidates = _infer_combination_type(analysis.present_fields)

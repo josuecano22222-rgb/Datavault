@@ -19,6 +19,7 @@ class ValueApiPermissionTests(unittest.TestCase):
 		self.names = (
 			"frappe",
 			"datavault.api.values",
+			"datavault.case_folding",
 			"datavault.api.security",
 			"datavault.api.transactions",
 			"datavault.native_values",
@@ -49,6 +50,7 @@ class ValueApiPermissionTests(unittest.TestCase):
 		security.require_authentication = lambda: "test@example.com"
 		security.has_permission = lambda *args, **kwargs: True
 		security.require_permission = lambda *args, **kwargs: None
+		security.column_name = security.table_name = lambda name: f"`{name}`"
 		sys.modules["datavault.api.security"] = security
 
 		native_values = types.ModuleType("datavault.native_values")

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Update and upsert imports no longer need an Entry ID. Rows find their entry by ID or
+  by their other values, may list only the values that change, and are refused if they
+  match several entries. Insert imports accept files with an ID column.
+- Omitted values are now kept in an update import. Previously a row without a type had to
+  repeat every value, and leaving one out could remove it from the entry.
+- Add search indexes, created by `bench migrate`, and resolve search terms to values
+  first. With 1,000,000 entries on PostgreSQL, a partial search took about 1.6 seconds
+  and now takes about 10 ms.
+- Read all rows of a search export with one search instead of one per 200 rows. A
+  10,000-row export of a common term took 77 seconds with 1,000,000 entries, now 3.
+- The search page stops counting at 1,000 results and shows `1000+`.
+- Fix saving entries on large PostgreSQL sites. Each new email address or domain was
+  compared with every stored one, 1.7 seconds per entry with 500,000 email addresses.
 - Support all 56 credential combinations, including any non-empty combination
   of email, username, and phone identifiers with optional URL, domain, and IP.
 - Refuse a password, username, URL, or unknown value that differs from an existing

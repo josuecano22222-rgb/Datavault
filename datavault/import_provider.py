@@ -12,9 +12,9 @@ from typing import Any
 
 import frappe
 
-from datavault.api.entries import create_import_entry, update_import_entry
+from datavault.api.entries import create_import_entry, find_import_entry, update_import_entry
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
-from datavault.import_utils import ImportRowAnalysis, analyze_import_row
+from datavault.import_utils import ImportRowAnalysis, analyze_import_row, complete_import_row
 from datavault.translation import _
 
 try:
@@ -44,6 +44,10 @@ _IMPORT_HEADER_ALIASES = {" Ipv4 OR Ipv6": "ipv4_or_ipv6"}
 _IMPORT_FIELDNAMES = {*VALUE_FIELDS, "type", "naming_series", "entry_name", "name", *_IMPORT_HEADER_ALIASES}
 
 
+_UPDATE = "Update Existing Records"
+_UPSERT = "Insert or Update Records"
+
+
 def _field(fieldname: str, label: str) -> dict[str, Any]:
 	return {
 		"fieldname": fieldname,
@@ -63,8 +67,8 @@ def _provider_schema() -> dict[str, Any]:
 		[
 			_field("type", "Type"),
 			_field("naming_series", "Naming Series"),
-			# This is import-only metadata, not a new DocType field. It is needed
-			# only for Update Existing Records and Insert or Update Records.
+			# This is import-only metadata, not a new DocType field. It is optional:
+			# without it, an update finds its Entry by the other values of the row.
 			_field("entry_name", "Entry ID"),
 		]
 	)
@@ -171,8 +175,13 @@ class DatavaultEntryImportProvider(ImportProvider):
 					}
 				)
 
+		# Which Entry a row updates is only known during the import, so an incomplete
+		# row is not reported here when it may be an update.
+		partial = _get(import_file, "import_type") in (_UPDATE, _UPSERT)
 		for row in rows:
-			analysis = analyze_import_row(_row_values(import_file, row))
+			analysis = analyze_import_row(_row_values(import_file, row), partial=partial)
+			if not partial and analysis.entry_name:
+				analysis.notes.append(_("New entries receive a new ID; the ID in this row is not used"))
 			for message in [*analysis.errors, *analysis.notes]:
 				warnings.append(
 					{
@@ -185,40 +194,66 @@ class DatavaultEntryImportProvider(ImportProvider):
 				)
 		return warnings
 
+	def _find_target(self, row: Mapping[str, Any], *, allow_missing: bool) -> dict | None:
+		"""Return the Entry a row updates, or None if the row is a new Entry.
+
+		An ID decides by itself. Otherwise the row's other values must single out one
+		Entry; several matches are an error, because guessing would overwrite a password.
+		"""
+
+		analysis = analyze_import_row(row, partial=True)
+		if analysis.errors:
+			frappe.throw(
+				_("Datavault row is invalid: {0}").format("; ".join(analysis.errors)), frappe.ValidationError
+			)
+		# A row that is a valid Entry by itself is only the same Entry as one with exactly
+		# these fields. Otherwise importing "email" would overwrite "email and URL".
+		complete = allow_missing and not analyze_import_row(row).errors
+		target = find_import_entry(analysis.entry_name, _entry_values(analysis), same_fields_only=complete)
+		if target or allow_missing:
+			return target
+		if analysis.entry_name:
+			frappe.throw(_("Entry {0} does not exist").format(analysis.entry_name), frappe.ValidationError)
+		frappe.throw(
+			_(
+				"No existing entry has all the values in this row. To add or change an identifying value, add the entry's ID"
+			),
+			frappe.ValidationError,
+		)
+
 	def import_row(self, importer, doc):
 		# The standard parser has already mapped the provider's raw Data fields
 		# into this dictionary. Unlike Link fields, they have not been converted
 		# to specialized document IDs at this point.
-		analysis = analyze_import_row(doc if isinstance(doc, Mapping) else {})
-		_invalid_row(analysis)
-
+		row = doc if isinstance(doc, Mapping) else {}
 		import_type = _get(importer, "import_type", "") or ""
-		is_update = import_type == "Update Existing Records"
-		is_upsert = import_type == "Insert or Update Records"
-		if not (is_update or is_upsert) and analysis.entry_name:
-			frappe.throw(
-				_("Entry ID is only valid for update and upsert imports"),
-				frappe.ValidationError,
-			)
-		if (is_update or is_upsert) and not analysis.entry_name:
-			frappe.throw(
-				_("Entry ID is required for update and upsert imports"),
-				frappe.ValidationError,
-			)
+		target = None
+		if import_type in (_UPDATE, _UPSERT):
+			target = self._find_target(row, allow_missing=import_type == _UPSERT)
 
-		update = bool(
-			is_update
-			or (is_upsert and analysis.entry_name and frappe.db.exists(PRIMARY_DOCTYPE, analysis.entry_name))
-		)
-		if update:
+		if target:
+			analysis = analyze_import_row(row, partial=True)
+			complete_import_row(analysis, target["type"], target["stored_fields"])
+			_invalid_row(analysis)
 			result = update_import_entry(
-				analysis.entry_name,
-				data=_entry_data(analysis),
-				values=_entry_values(analysis),
+				target["name"], data=_entry_data(analysis), values=_entry_values(analysis)
 			)
 		else:
+			analysis = analyze_import_row(row)
+			_invalid_row(analysis)
+			if (
+				import_type not in (_UPDATE, _UPSERT)
+				and analysis.entry_name
+				and frappe.db.exists(PRIMARY_DOCTYPE, analysis.entry_name)
+			):
+				frappe.throw(
+					_("Entry {0} already exists; use an update import to change it").format(
+						analysis.entry_name
+					),
+					frappe.ValidationError,
+				)
 			result = create_import_entry(data=_entry_data(analysis), values=_entry_values(analysis))
-		return _document(result["name"]), _import_action(update)
+		return _document(result["name"]), _import_action(bool(target))
 
 
 def import_datavault_file(file_path: str, import_type: str = "insert"):

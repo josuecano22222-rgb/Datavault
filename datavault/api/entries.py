@@ -14,7 +14,7 @@ from datavault.api.security import (
 	require_permission,
 )
 from datavault.api.transactions import rollback_to_savepoint, run_with_retry
-from datavault.api.values import lookup_value_for_entry, resolve_value_for_entry
+from datavault.api.values import lookup_import_link, lookup_value_for_entry, resolve_value_for_entry
 from datavault.datavault_config import (
 	OPTIONAL_FIELDS,
 	PRIMARY_DOCTYPE,
@@ -29,6 +29,9 @@ from datavault.datavault_config import (
 	public_value_metadata,
 )
 from datavault.translation import _
+
+# How many Entry IDs to name when a spreadsheet row matches several.
+_MAX_MATCHES = 5
 
 
 def _object(value: Any, label: str) -> dict:
@@ -260,6 +263,76 @@ def update_entry(
 	payload = _payload(data, values, links)
 	payload["include_password"] = include_password
 	return _save_entry(payload, name=name)
+
+
+# Fields that tell which Entry a spreadsheet row is about.
+_IDENTIFYING_FIELDS = ("url_name", "domain_name", "email_address", "username", "phone", "ipv4_or_ipv6")
+
+
+def _describe_target(row: dict) -> dict:
+	return {
+		"name": row["name"],
+		"type": row["type"],
+		"stored_fields": {fieldname for fieldname in VALUE_FIELDS if row.get(fieldname)},
+	}
+
+
+def find_import_entry(
+	entry_name: str | None, values: dict[str, str], *, same_fields_only: bool = False
+) -> dict | None:
+	"""Find the one Entry that a spreadsheet row refers to.
+
+	An ID is decisive. Without it, the Entry must have every identifying value of the
+	row. Entries with further identifying values count only if none matches exactly, and
+	not at all with ``same_fields_only``. ``frappe.get_list`` applies the permissions.
+	"""
+
+	require_authentication()
+	require_permission(PRIMARY_DOCTYPE, "read")
+	fields = ["name", "type", *VALUE_FIELDS]
+	if entry_name:
+		rows = frappe.get_list(PRIMARY_DOCTYPE, fields=fields, filters={"name": entry_name}, limit=1)
+		return _describe_target(rows[0]) if rows else None
+
+	# The note identifies an Entry only if nothing better is given.
+	identifying = [field for field in _IDENTIFYING_FIELDS if values.get(field)] or (
+		["unknown"] if values.get("unknown") else []
+	)
+	if not identifying:
+		if same_fields_only:
+			return None
+		frappe.throw(
+			_("The row needs an ID or a value that identifies the entry, such as an email address"),
+			frappe.ValidationError,
+		)
+	filters = []
+	for fieldname in identifying:
+		link = lookup_import_link(get_doctype_for_field(fieldname), values[fieldname])
+		if not link:
+			return None
+		filters.append([fieldname, "=", link])
+
+	def matching(extra: list) -> list[dict]:
+		return frappe.get_list(
+			PRIMARY_DOCTYPE, fields=fields, filters=filters + extra, order_by="name asc", limit=_MAX_MATCHES
+		)
+
+	others = [field for field in _IDENTIFYING_FIELDS if field not in identifying]
+	matches = matching([[field, "is", "not set"] for field in others])
+	if not matches and not same_fields_only:
+		matches = matching([])
+	if len(matches) > 1 and values.get("password"):
+		# The same login may be stored with several passwords. If one of them is the
+		# row's, the row is about that Entry and repeating an import changes nothing.
+		link = lookup_import_link(get_doctype_for_field("password"), values["password"])
+		matches = (link and matching([["password", "=", link]])) or matches
+	if len(matches) > 1:
+		names = ", ".join(str(row["name"]) for row in matches)
+		frappe.throw(
+			_("Several entries match this row; add the ID of the right one: {0}").format(names),
+			frappe.ValidationError,
+		)
+	return _describe_target(matches[0]) if matches else None
 
 
 def create_import_entry(data: Any = None, values: Any = None, links: Any = None):

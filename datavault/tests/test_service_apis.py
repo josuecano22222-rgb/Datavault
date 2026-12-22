@@ -22,6 +22,7 @@ _APP_MODULES = (
 	"datavault.api.transactions",
 	"datavault.api.values",
 	"datavault.native_values",
+	"datavault.case_folding",
 	"datavault.search.engine",
 )
 
@@ -191,11 +192,17 @@ class ServiceApiTests(unittest.TestCase):
 			self.search.explain_search("email:foo AND")
 
 	def test_case_folding_keeps_mariadb_columns_indexable(self):
-		engine = importlib.import_module("datavault.search.engine")
-		self.assertEqual(engine._fold_case("`column`"), "`column`")
+		folding = importlib.import_module("datavault.case_folding")
+		self.assertEqual(folding.fold_case("`column`"), "`column`")
 		self.db.db_type = "postgres"
-		self.assertEqual(engine._fold_case("column"), "LOWER(column)")
-		self.assertEqual(engine._fold_case("column", ascii_only=True), 'LOWER(column COLLATE "C")')
+		self.assertEqual(folding.fold_case("column"), "LOWER(column)")
+		self.assertEqual(folding.fold_case("column", ascii_only=True), 'LOWER(column COLLATE "C")')
+
+	def test_text_without_other_letter_cases_uses_the_indexed_comparison(self):
+		folding = importlib.import_module("datavault.case_folding")
+		for value, expected in (("Abc 1", True), ("مرحبا", True), ("Émile", False), ("ß", False)):
+			with self.subTest(value=value):
+				self.assertEqual(folding.folds_as_ascii(value), expected)
 
 	def test_naming_series_follow_the_installed_doctype(self):
 		engine = importlib.import_module("datavault.search.engine")
@@ -207,15 +214,14 @@ class ServiceApiTests(unittest.TestCase):
 
 	def _install_rows(self, count):
 		rows = [{"name": f"DER-{index}"} for index in range(count)]
-		totals = []
+		calls = []
 
-		def execute_search(query, *, page, page_size, known_total, **kwargs):
-			totals.append(known_total)
-			start = (page - 1) * page_size
-			return {"total": count, "results": rows[start : start + page_size]}
+		def execute_search(query, *, first_rows, **kwargs):
+			calls.append(first_rows)
+			return {"total": count, "results": rows[:first_rows]}
 
 		self.exports.execute_search = execute_search
-		return rows, totals
+		return rows, calls
 
 	def _filtered_rows(self, max_rows):
 		names = ("scopes", "types", "filters", "sort", "filter_groups")
@@ -228,18 +234,11 @@ class ServiceApiTests(unittest.TestCase):
 			**dict.fromkeys(names),
 		)
 
-	def test_limited_export_returns_each_leading_row_once(self):
-		rows, _ = self._install_rows(1000)
-		for limit in (1, 199, 200, 201, 250, 350, 400, 999, 1000, 10000):
-			with self.subTest(limit=limit):
-				collected, total = self._filtered_rows(limit)
-				self.assertEqual(collected, rows[:limit])
-				self.assertEqual(total, 1000)
-
-	def test_export_counts_matches_only_once(self):
-		_, totals = self._install_rows(450)
-		self._filtered_rows(10000)
-		self.assertEqual(totals, [None, 450, 450])
+	def test_export_reads_its_rows_with_one_search(self):
+		# Every page repeats the whole search, so paging made large exports time out.
+		rows, calls = self._install_rows(1000)
+		collected, total = self._filtered_rows(250)
+		self.assertEqual((collected, total, calls), (rows[:250], 1000, [250]))
 
 	def test_export_is_logged_without_the_search_text(self):
 		self._install_rows(3)

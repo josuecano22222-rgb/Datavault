@@ -7,7 +7,7 @@ from typing import Any
 
 import frappe
 
-from datavault.api.security import require_authentication, require_permission
+from datavault.api.security import is_true, require_authentication, require_permission
 from datavault.datavault_config import (
 	FIELD_ALIASES,
 	PRIMARY_DOCTYPE,
@@ -93,6 +93,7 @@ def _search(
 	root: SearchNode | None = None,
 	count_only: bool = False,
 	filter_groups: Any = None,
+	exact_total: Any = True,
 ) -> dict:
 	require_authentication()
 	return execute_search(
@@ -109,6 +110,7 @@ def _search(
 		root=root,
 		count_only=count_only,
 		filter_groups=filter_groups,
+		exact_total=is_true(exact_total),
 	)
 
 
@@ -126,6 +128,7 @@ def global_search(
 	page_size: int = 25,
 	exclude_query: str = "",
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
 	"""Search all authorized information types with server-side pagination."""
 
@@ -142,6 +145,7 @@ def global_search(
 		page_size=page_size,
 		exclude_query=exclude_query,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 
@@ -158,6 +162,7 @@ def exact_search(
 	page_size: int = 25,
 	exclude_query: str = "",
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
 	"""Exact-match variant of :func:`global_search`.
 
@@ -178,6 +183,7 @@ def exact_search(
 		page_size=page_size,
 		exclude_query=exclude_query,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 
@@ -195,8 +201,13 @@ def advanced_search(
 	page_size: int = 25,
 	exclude_query: str = "",
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
-	"""Search with advanced filters and an optional exclusion expression."""
+	"""Search with advanced filters and an optional exclusion expression.
+
+	With ``exact_total=0`` counting stops at 1,000 matches, or later on deep pages. ``total_is_exact`` is then
+	false and ``total`` is a minimum. Exact totals take long for very common terms.
+	"""
 
 	return _search(
 		query,
@@ -211,6 +222,7 @@ def advanced_search(
 		page_size=page_size,
 		exclude_query=exclude_query,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 
@@ -228,6 +240,7 @@ def combination_search(
 	page: int = 1,
 	page_size: int = 25,
 	filter_groups: Any = None,
+	exact_total: bool = True,
 ):
 	"""Search for a complete existing combination type using structured values."""
 
@@ -263,6 +276,7 @@ def combination_search(
 		page_size=page_size,
 		root=root,
 		filter_groups=filter_groups,
+		exact_total=exact_total,
 	)
 
 

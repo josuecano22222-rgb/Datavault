@@ -19,8 +19,8 @@ msgid " Ipv4 OR Ipv6"
 msgstr " IPv4 أو IPv6"
 
 #: datavault/datavault/workspace/datavault_home/datavault_home.json:12
-msgid "<h4>Import & value specifications</h4><ul><li>Recognized columns: Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown.</li><li>Type inference is optional; Entry ID is required only for update and upsert.</li><li>Populated unmapped or unsupported columns must be mapped or explicitly excluded.</li><li>Raw APIs and model saves use authoritative values; explicit Links select records. Spreadsheet imports accept renamed non-password names, while password names remain opaque.</li></ul>"
-msgstr "<h4>استيراد البيانات ومواصفات القيم</h4><ul><li>الأعمدة المعروفة: اسم الرابط، واسم النطاق، والبريد الإلكتروني، واسم المستخدم، والهاتف، وكلمة المرور، وIPv4 أو IPv6، والقيمة غير المعروفة.</li><li>استنتاج النوع اختياري؛ ولا يلزم معرّف السجل إلا عند تحديث السجلات أو إدراجها وتحديثها.</li><li>يجب تعيين الأعمدة المعبأة غير المعينة أو غير المدعومة، أو استبعادها صراحةً.</li><li>تستخدم واجهات API الخام وحفظ السجل القيم المعتمدة؛ وتحدد الروابط الصريحة السجلات. يقبل استيراد الجداول أسماء السجلات غير المتعلقة بكلمات المرور بعد تغييرها، بينما تظل أسماء كلمات المرور مبهمة.</li></ul>"
+msgid "<h4>Import & value specifications</h4><ul><li>Recognized columns: Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown.</li><li>Type inference is optional; Entry ID is optional; updates also find entries by their other values.</li><li>Populated unmapped or unsupported columns must be mapped or explicitly excluded.</li><li>Raw APIs and model saves use authoritative values; explicit Links select records. Spreadsheet imports accept renamed non-password names, while password names remain opaque.</li></ul>"
+msgstr "<h4>استيراد البيانات ومواصفات القيم</h4><ul><li>الأعمدة المعروفة: اسم الرابط، واسم النطاق، والبريد الإلكتروني، واسم المستخدم، والهاتف، وكلمة المرور، وIPv4 أو IPv6، والقيمة غير المعروفة.</li><li>استنتاج النوع اختياري؛ ومعرّف السجل اختياري؛ إذ تعثر عمليات التحديث على السجلات بواسطة قيمها الأخرى أيضًا.</li><li>يجب تعيين الأعمدة المعبأة غير المعينة أو غير المدعومة، أو استبعادها صراحةً.</li><li>تستخدم واجهات API الخام وحفظ السجل القيم المعتمدة؛ وتحدد الروابط الصريحة السجلات. يقبل استيراد الجداول أسماء السجلات غير المتعلقة بكلمات المرور بعد تغييرها، بينما تظل أسماء كلمات المرور مبهمة.</li></ul>"
 
 #: datavault/datavault/workspace/datavault_home/datavault_home.json:12
 msgid "<h4>Permissions & plaintext</h4><p>Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. Specialized values are omitted when their own DocType read permission is unavailable. The Vue console provides live permission badges, recent entries, SVG graphs, and detailed operating specifications.</p>"
@@ -525,18 +525,34 @@ msgstr "معرّف السجل"
 msgid "Entry ID and row validation"
 msgstr "معرّف السجل والتحقق من الصفوف"
 
-#: datavault/import_provider.py:199
-msgid "Entry ID is only valid for update and upsert imports"
-msgstr "يُستخدم معرّف السجل فقط عند استيراد التحديث أو الإدراج والتحديث"
+#: datavault/import_provider.py:245
+msgid "Entry {0} already exists; use an update import to change it"
+msgstr "السجل {0} موجود بالفعل؛ استخدم استيراد التحديث لتغييره"
 
-#: datavault/import_provider.py:204
-msgid "Entry ID is required for update and upsert imports"
-msgstr "معرّف السجل مطلوب لاستيراد التحديث أو الإدراج والتحديث"
+#: datavault/import_provider.py:216
+msgid "Entry {0} does not exist"
+msgstr "السجل {0} غير موجود"
+
+#: datavault/import_provider.py:184
+msgid "New entries receive a new ID; the ID in this row is not used"
+msgstr "تحصل السجلات الجديدة على معرّف جديد؛ ولا يُستخدم المعرّف الموجود في هذا الصف"
+
+#: datavault/import_provider.py:217
+msgid "No existing entry has all the values in this row. To add or change an identifying value, add the entry's ID"
+msgstr "لا يوجد إدخال يحتوي على جميع القيم في هذا الصف. لإضافة قيمة تعريفية أو تغييرها، أضف معرّف الإدخال"
+
+#: datavault/api/entries.py:332
+msgid "Several entries match this row; add the ID of the right one: {0}"
+msgstr "تطابق عدة سجلات هذا الصف؛ أضف معرّف السجل الصحيح: {0}"
+
+#: datavault/api/entries.py:305
+msgid "The row needs an ID or a value that identifies the entry, such as an email address"
+msgstr "يحتاج الصف إلى معرّف أو قيمة تحدد السجل، مثل عنوان البريد الإلكتروني"
 
 #: datavault/public/js/datavault_console/DatavaultConsole.vue:1
 #: datavault/public/js/datavault_console/DatavaultConsole.vue:36
-msgid "Entry ID is required only for Update Existing Records and Insert or Update Records. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
-msgstr "يلزم معرّف السجل فقط عند اختيار «تحديث السجلات الحالية» أو «إدراج السجلات أو تحديثها». يجب تعيين الأعمدة المعبأة غير المعينة أو غير المدعومة، أو استبعادها صراحةً، قبل الاستيراد."
+msgid "Updates find their entry by ID or, without one, by the other identifying values in the row; an ambiguous row is refused. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
+msgstr "تعثر عمليات التحديث على السجل بواسطة معرّفه، أو بواسطة القيم التعريفية الأخرى في الصف عند غيابه؛ ويُرفض الصف الذي يطابق عدة سجلات. يجب تعيين الأعمدة المعبأة غير المعينة أو غير المدعومة، أو استبعادها صراحةً، قبل الاستيراد."
 
 #: datavault/public/js/datavault_console/DatavaultConsole.vue:1
 msgid "Entry type distribution"
@@ -693,10 +709,6 @@ msgstr "التنسيق"
 #: datavault/import_utils.py:328
 msgid "Generic ID and Entry ID must match"
 msgstr "يجب أن يتطابق المعرّف العام مع معرّف السجل"
-
-#: datavault/import_utils.py:326
-msgid "Generic ID is not supported; use Entry ID"
-msgstr "المعرّف العام غير مدعوم؛ استخدم معرّف السجل"
 
 #: datavault/public/js/datavault_search/DatavaultSearch.vue:2
 #: datavault/public/js/datavault_search/DatavaultSearch.vue:515

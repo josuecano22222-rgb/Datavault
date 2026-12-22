@@ -14,6 +14,7 @@ from datavault.api.transactions import (
 	rollback_to_savepoint,
 	run_with_retry,
 )
+from datavault.case_folding import equal_ignoring_case
 from datavault.datavault_config import (
 	FIELD_ALIASES,
 	VALUE_FIELDS,
@@ -35,10 +36,6 @@ def _resolve_field(doctype: str) -> str:
 		if config[0] == doctype:
 			return fieldname
 	frappe.throw(_("Unknown specialized Datavault DocType"), frappe.ValidationError)
-
-
-def _escape_like(value: str) -> str:
-	return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _normalize(fieldname: str, value: Any) -> str:
@@ -67,8 +64,10 @@ def _find_by_value(
 	value = _normalize(fieldname, value)
 	if not value:
 		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
-	operator = "like" if fieldname in {"domain_name", "email_address"} else "="
-	filters = [[value_field, operator, _escape_like(value) if operator == "like" else value]]
+	if fieldname in {"domain_name", "email_address"}:
+		filters = [equal_ignoring_case(doctype, value_field, value)]
+	else:
+		filters = [[value_field, "=", value]]
 	rows = frappe.get_list(
 		doctype,
 		fields=["name"] + ([value_field] if include_value else []),
@@ -306,6 +305,22 @@ def lookup_value_for_entry(doctype: str, value: str):
 	require_authentication()
 	fieldname = _resolve_field(doctype)
 	return _find_by_value(fieldname, value, include_value=False, check_value_permission=False)
+
+
+def lookup_import_link(doctype: str, value: str) -> str | None:
+	"""Return the record a spreadsheet cell refers to, without creating one.
+
+	This follows the import's rules: the stored value decides, and a non-password cell
+	may otherwise be the name of an existing record.
+	"""
+
+	fieldname = _resolve_field(doctype)
+	row = _find_by_value(
+		fieldname, value, include_value=False, check_value_permission=False, reject_variant=False
+	)
+	if not row and fieldname != "password":
+		row = _find_by_name(fieldname, value, include_value=False)
+	return row.get("name") if row else None
 
 
 @frappe.whitelist()

@@ -34,6 +34,7 @@ const state = reactive({
 	sort: [{ field: "modified", direction: "desc" }],
 	rows: [],
 	total: 0,
+	totalIsExact: true,
 	selected: [],
 	columnKeys: [],
 	exportOpen: false,
@@ -87,6 +88,9 @@ const exportColumnDefs = computed(() =>
 	columnDefs.value.filter((column) => column.key !== "actions")
 );
 const pages = computed(() => Math.max(1, Math.ceil(state.total / state.pageSize)));
+// Counting stops at a limit for very common terms, so searches stay fast.
+const totalLabel = computed(() => (state.totalIsExact ? `${state.total}` : `${state.total}+`));
+const pagesLabel = computed(() => (state.totalIsExact ? `${pages.value}` : `${pages.value}+`));
 const activeFilterCount = computed(() => filterConditionCount(state.filterRoot));
 const allPageSelected = computed(
 	() => state.rows.length > 0 && state.rows.every((row) => state.selected.includes(row.name))
@@ -101,7 +105,7 @@ const scopeSelectValue = computed(() => {
 	return "custom";
 });
 const exportResultCount = computed(() =>
-	state.exportScope === "selected" ? state.selected.length : state.total
+	state.exportScope === "selected" ? state.selected.length : totalLabel.value
 );
 
 function loadPreferences() {
@@ -178,6 +182,7 @@ function requestArgs() {
 		filters: JSON.stringify(quickFilters),
 		include_password: 1,
 		sort: JSON.stringify(state.sort),
+		exact_total: 0,
 		page: state.page,
 		page_size: state.pageSize,
 		exclude_query: state.excludeQuery,
@@ -209,6 +214,7 @@ function runSearch(force = false) {
 			const result = response.message || {};
 			state.rows = Array.isArray(result.results) ? result.results : [];
 			state.total = Number(result.total || 0);
+			state.totalIsExact = result.total_is_exact !== false;
 			state.page = Number(result.page || state.page);
 			state.loading = false;
 			state.initialized = true;
@@ -458,6 +464,7 @@ function downloadExport() {
 	}
 	delete args.page;
 	delete args.page_size;
+	delete args.exact_total;
 	args.include_password = 1;
 	args.max_rows = Number(state.exportMaxRows);
 	args.file_format = state.exportFormat;
@@ -778,9 +785,9 @@ onBeforeUnmount(() => {
 
 		<div class="dv-summary">
 			<div>
-				<strong>{{ state.total }}</strong> {{ __("results") }}
+				<strong>{{ totalLabel }}</strong> {{ __("results") }}
 				<span class="dv-muted">{{
-					state.total ? `(${__("Page")} ${state.page} / ${pages})` : ""
+					state.total ? `(${__("Page")} ${state.page} / ${pagesLabel})` : ""
 				}}</span>
 			</div>
 			<div class="dv-selection">
@@ -990,7 +997,7 @@ onBeforeUnmount(() => {
 						<label for="dv-export-scope">{{ __("Rows to export") }}</label>
 						<select id="dv-export-scope" v-model="state.exportScope" class="dv-select">
 							<option value="filtered">
-								{{ __("All filtered results") }} ({{ state.total }})
+								{{ __("All filtered results") }} ({{ totalLabel }})
 							</option>
 							<option value="selected" :disabled="!state.selected.length">
 								{{ __("Checked rows") }} ({{ state.selected.length }})

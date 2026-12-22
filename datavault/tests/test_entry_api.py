@@ -52,6 +52,7 @@ class EntryApiTests(unittest.TestCase):
 
 		values.resolve_value_for_entry = resolve_value_for_entry
 		values.lookup_value_for_entry = lambda *args, **kwargs: None
+		values.lookup_import_link = lambda *args, **kwargs: None
 		sys.modules["datavault.api.values"] = values
 
 		security = types.ModuleType("datavault.api.security")

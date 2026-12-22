@@ -8,7 +8,7 @@ import types
 import unittest
 
 from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
-from datavault.search_query import SearchNode
+from datavault.search_query import SearchNode, parse_query
 
 try:
 	import frappe as _real_frappe
@@ -24,6 +24,7 @@ class SearchPermissionTests(unittest.TestCase):
 			"frappe.model",
 			"datavault.api.security",
 			"datavault.native_values",
+			"datavault.case_folding",
 			"datavault.search.engine",
 		)
 		self.old_modules = {name: sys.modules.get(name) for name in self.names}
@@ -109,6 +110,49 @@ class SearchPermissionTests(unittest.TestCase):
 		)
 		with self.assertRaises(self.frappe.PermissionError):
 			filter_engine._where()
+
+	def where(self, query, matches):
+		"""Build the WHERE clause; ``matches`` maps a table to its number of matching names."""
+
+		def sql(query, params=None, **kwargs):
+			table = query.split(" FROM ")[1].split("`")[1]
+			return [(f"{table}-{index}",) for index in range(matches.get(table, 0))]
+
+		self.frappe.db.sql = sql
+		return self.engine_module.SearchEngine(parse_query(query))._where()[0]
+
+	def test_selective_terms_become_name_lists_that_indexes_can_serve(self):
+		few, many = "tabUsername Datavault", "tabEmail Datavault"
+		clause = self.where("abc", {few: 2})
+		self.assertIn("`tabDatavault Entry`.`username` IN (", clause)
+		self.assertNotIn("EXISTS", clause)
+		self.assertNotIn("LIKE", clause)
+
+		# With one part that indexes cannot serve, every Entry is read: no lists then.
+		mixed = self.where("abc", {few: 2, many: 5000})
+		self.assertNotIn("`username` IN (", mixed)
+		self.assertIn("EXISTS", mixed)
+		self.assertNotIn("`username` IN (", self.where("NOT username:abc", {few: 2}))
+
+		# One selective side is enough for AND.
+		self.assertIn("`username` IN (", self.where("username:abc AND email:x", {few: 2, many: 5000}))
+		self.assertNotIn("`username` IN (", self.where("username:abc OR email:x", {few: 2, many: 5000}))
+
+	def test_counting_stops_only_when_an_exact_total_is_not_needed(self):
+		queries = []
+
+		def sql(query, params=None, **kwargs):
+			queries.append(query)
+			return [(1001 if "LIMIT 1001" in query else 5000,)] if "COUNT(*)" in query else []
+
+		self.frappe.db.sql = sql
+		run = self.engine_module.execute_search
+		exact = run()
+		self.assertEqual((exact["total"], exact["total_is_exact"]), (5000, True))
+		capped = run(exact_total=False)
+		self.assertEqual((capped["total"], capped["total_is_exact"]), (1000, False))
+		run(page=100, exact_total=False)
+		self.assertTrue(any("LIMIT 2726" in query for query in queries), "paging must be able to go on")
 
 
 if __name__ == "__main__":

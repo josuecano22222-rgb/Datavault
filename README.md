@@ -53,8 +53,31 @@ authoritative, and all record selections use explicit API `links`/`link_name`
 mappings. Password values remain plaintext (including whitespace), and password
 document names remain opaque; they never gain implicit name-based selection.
 
-For **Update Existing Records** or **Insert or Update Records**, include an
-**Entry ID** column. New-record imports do not require it.
+#### Updating by import
+
+**Update Existing Records** and **Insert or Update Records** need no Entry ID. Each row
+finds its entry like this:
+
+1. An **Entry ID** or **ID** column decides by itself.
+2. Otherwise the entry must have every URL, domain, email address, username, phone, and
+   IP address given in the row. **Unknown** is used only if none of those is given.
+   An entry with exactly these fields goes before entries that have more.
+3. If several entries still match, the one that already has the row's password is used.
+
+A row that matches several entries is refused and the message lists their IDs, because
+guessing could overwrite the wrong password. The same goes for a row with only a password.
+
+An update row needs only the values that identify the entry and those that change.
+Empty cells keep what is stored. To add or change a value that identifies the entry, such
+as its phone number, use the ID: without it, the row describes an entry that does not
+exist. New kinds of values extend the entry's type; to remove a value, state a **Type**
+without it.
+
+| Import type | No entry matches | Notes |
+| --- | --- | --- |
+| Insert New Records | A new entry is created | An ID in the file is not used, unless that entry exists: then the row is refused |
+| Update Existing Records | The row is refused | |
+| Insert or Update Records | A new entry is created | A complete row only updates an entry with the same fields. Use Insert New Records to store several passwords for one login |
 
 ### Native list, export, and print
 
@@ -181,6 +204,10 @@ The structured filter API accepts the same tree as `filter_groups`, for example:
 - When two requests write related data at the same moment, the losing one starts
   again by itself. If that keeps failing, or if the call is part of a larger
   transaction, it returns HTTP 409 and saves nothing. Repeat the request.
+- Search methods accept `exact_total=0`. Counting then stops at 1,000 matches (later on
+  deep pages), and `total_is_exact` is false. The search page uses this and shows
+  `1000+`. Without it, totals are exact, which takes about a second per million entries
+  for very common terms.
 - Search ignores case on both databases, except for passwords: PostgreSQL
   distinguishes case in them, and MariaDB does not.
 - Usernames, URLs, and other non-password values that contain HTML tags are refused.
@@ -198,6 +225,36 @@ The structured filter API accepts the same tree as `filter_groups`, for example:
   `running` job whose timestamp stops changing has lost its worker.
 - `validate_entry` lists fields the user may not read in `not_checked` instead of
   reporting whether their value exists.
+
+### Large sites
+
+`bench migrate` and installation create indexes on the links, type, series, and dates
+of entries. On PostgreSQL they also create text indexes for partial searches, which need
+the `pg_trgm` extension that ships with PostgreSQL. If the site's database user may not
+enable it, migration prints a message and continues. Then run this once as a database
+administrator, in the site's database, and migrate again:
+
+```sql
+CREATE EXTENSION pg_trgm;
+```
+
+The indexes can be checked or completed at any time:
+
+```bash
+bench --site <site> execute datavault.search.indexes.ensure_search_indexes
+```
+
+- The text index on passwords holds fragments of them in plain text, in the same
+  database as the passwords themselves. The password field is not changed.
+- MariaDB has no comparable text index. A partial search there reads all values of the
+  searched fields, though no longer all entries. Choose PostgreSQL for very large sites,
+  or search with `exact` or `prefix`, or in one field, such as `email:name`.
+- Terms of one or two characters cannot use the text indexes.
+- The indexes take space: about 770 MB for 1,000,000 entries on PostgreSQL, out of a
+  1.8 GB database. Creating them took about 35 seconds there, and saving is blocked
+  during that time, so migrate outside working hours.
+- Many simultaneous searches need enough web workers (`gunicorn_workers`) and database
+  connections. Each running search occupies one of both.
 
 ### Known security limits
 
@@ -265,8 +322,10 @@ bench --site <site> execute datavault.maintenance.repair_duplicated_entries --kw
 
 ### Upgrading
 
-This version changes no DocType, column, or index, so `bench migrate` has nothing to
-convert and the previous version can be reinstalled without converting data back.
+This version changes no DocType or column. `bench migrate` adds the search indexes
+described below, so run it in a quiet moment: PostgreSQL blocks writes to a table while
+its index is built. The previous version can be reinstalled without converting data back
+and ignores the indexes.
 
 1. Back up the site: `bench --site <site> backup --with-files`.
 2. Let queued bulk jobs finish, or keep them: older queued jobs still run.

@@ -38,7 +38,7 @@ const specifications = [
 	{
 		title: __("Entry ID and row validation"),
 		body: __(
-			"Entry ID is required only for Update Existing Records and Insert or Update Records. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
+			"Updates find their entry by ID or, without one, by the other identifying values in the row; an ambiguous row is refused. Populated unmapped or unsupported columns must be mapped or explicitly excluded before import."
 		),
 	},
 	{
