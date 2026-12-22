@@ -247,8 +247,9 @@ bench --site <site> execute datavault.search.indexes.ensure_search_indexes
 - The text index on passwords holds fragments of them in plain text, in the same
   database as the passwords themselves. The password field is not changed.
 - MariaDB has no comparable text index. A partial search there reads all values of the
-  searched fields, though no longer all entries. Choose PostgreSQL for very large sites,
-  or search with `exact` or `prefix`, or in one field, such as `email:name`.
+  searched fields, though no longer all entries. With 100,000 entries that took 0.1 to
+  0.6 seconds, and it grows with the number of values. Choose PostgreSQL for larger
+  sites, or search with `exact` or `prefix`, or in one field, such as `email:name`.
 - Terms of one or two characters cannot use the text indexes.
 - The indexes take space: about 770 MB for 1,000,000 entries on PostgreSQL, out of a
   1.8 GB database. Creating them took about 35 seconds there, and saving is blocked

@@ -271,6 +271,7 @@ def run_benchmark(
 		"results": results,
 		"notes": [
 			"Partial searches use text indexes on PostgreSQL with pg_trgm; MariaDB reads all values.",
+			"MariaDB reads rows of an open transaction several times slower; real sites have committed rows.",
 			"Concurrent and frontend-rendering benchmarks require a bench/browser environment.",
 		],
 	}
