@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 — 2026-12-22
+
+The first number changes because scripts that call the API with GET must use POST. No
+DocType or column changes. See [Upgrading](README.md#upgrading).
 
 - Test MariaDB 11.8, 11.4, and 10.11 and PostgreSQL 18, 16, and 14 with the same suite,
   including upgrade, backup, restore, and uninstallation. `docs/DATABASES.md` explains
