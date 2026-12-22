@@ -22,7 +22,7 @@ _APP_MODULES = (
 	"datavault.api.transactions",
 	"datavault.api.values",
 	"datavault.native_values",
-	"datavault.case_folding",
+	"datavault.database",
 	"datavault.search.engine",
 )
 
@@ -192,14 +192,14 @@ class ServiceApiTests(unittest.TestCase):
 			self.search.explain_search("email:foo AND")
 
 	def test_case_folding_keeps_mariadb_columns_indexable(self):
-		folding = importlib.import_module("datavault.case_folding")
+		folding = importlib.import_module("datavault.database")
 		self.assertEqual(folding.fold_case("`column`"), "`column`")
 		self.db.db_type = "postgres"
 		self.assertEqual(folding.fold_case("column"), "LOWER(column)")
 		self.assertEqual(folding.fold_case("column", ascii_only=True), 'LOWER(column COLLATE "C")')
 
 	def test_text_without_other_letter_cases_uses_the_indexed_comparison(self):
-		folding = importlib.import_module("datavault.case_folding")
+		folding = importlib.import_module("datavault.database")
 		for value, expected in (("Abc 1", True), ("مرحبا", True), ("Émile", False), ("ß", False)):
 			with self.subTest(value=value):
 				self.assertEqual(folding.folds_as_ascii(value), expected)
@@ -362,12 +362,12 @@ class ServiceApiTests(unittest.TestCase):
 		self.assertEqual(engine._date_value("2026-07-01 10:00:00", end=True), "2026-07-01 10:00:00.000001")
 
 	def test_postgres_plan_is_readable_and_redacted(self):
-		engine = importlib.import_module("datavault.search.engine")
+		database = importlib.import_module("datavault.database")
 		plan = {
 			"Node Type": "Nested Loop",
 			"Plans": [{"Node Type": "Seq Scan", "Relation Name": "tabX", "Filter": "a = 'secret'"}],
 		}
-		rows = [self.search._redact_plan_row(row) for row in engine._flatten_plan(plan)]
+		rows = [self.search._redact_plan_row(row) for row in database._flatten_plan(plan)]
 		self.assertEqual([row["Node Type"] for row in rows], ["Nested Loop", "Seq Scan"])
 		self.assertEqual((rows[1]["depth"], rows[1]["Relation Name"]), (1, "tabX"))
 		self.assertNotIn("secret", str(rows))

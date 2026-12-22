@@ -24,7 +24,7 @@ class SearchPermissionTests(unittest.TestCase):
 			"frappe.model",
 			"datavault.api.security",
 			"datavault.native_values",
-			"datavault.case_folding",
+			"datavault.database",
 			"datavault.search.engine",
 		)
 		self.old_modules = {name: sys.modules.get(name) for name in self.names}

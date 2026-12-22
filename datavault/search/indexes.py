@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import frappe
 
-from datavault.api.security import column_name, table_name
-from datavault.case_folding import fold_case
-from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
-from datavault.search.engine import CASE_INSENSITIVE_FIELDS
+from datavault.database import column_name, fold_case, is_postgres, refresh_statistics, table_name
+from datavault.datavault_config import CASE_INSENSITIVE_VALUES, PRIMARY_DOCTYPE, VALUE_FIELDS
 
 # Every index also covers "name". Besides serving the sort order, this keeps Frappe's
 # schema sync from dropping them: it removes single-column indexes that are not set in
@@ -24,9 +22,10 @@ _ENTRY_INDEXES = {
 	"creation": "creation_name",
 	"modified": "modified_name",
 }
-# Saving compares these with every stored value, ignoring case.
-_COMPARED_IGNORING_CASE = ("domain_name", "email_address")
 _NEWEST_FIRST = {"creation", "modified"}
+# Pre-release versions compared passwords with their case. An index keeps its expression,
+# so the current one needs another name.
+_REPLACED_INDEXES = ("datavault_password_text_idx",)
 
 
 def _index_name(suffix: str) -> str:
@@ -34,7 +33,7 @@ def _index_name(suffix: str) -> str:
 
 
 def _existing_indexes() -> set[str]:
-	if frappe.db.db_type == "postgres":
+	if is_postgres():
 		rows = frappe.db.sql(
 			"""SELECT c.relname FROM pg_index i
 			JOIN pg_class c ON c.oid = i.indexrelid
@@ -65,7 +64,7 @@ def _trigram_schema() -> str | None:
 	return rows[0][0] if rows else None
 
 
-def _index_definitions(is_postgres: bool, trigram_schema: str | None) -> dict[str, tuple[str, str]]:
+def _index_definitions(trigram_schema: str | None) -> dict[str, tuple[str, str]]:
 	"""Return ``{index name: (table, definition)}``, built from Datavault's own fields."""
 
 	definitions = {}
@@ -74,25 +73,25 @@ def _index_definitions(is_postgres: bool, trigram_schema: str | None) -> dict[st
 		direction = " DESC" if fieldname in _NEWEST_FIRST else ""
 		columns = f"({column_name(fieldname)}{direction}, {column_name('name')})"
 		definitions[_index_name(f"entry_{suffix}")] = (entry_table, columns)
-	if is_postgres:
-		for fieldname in _COMPARED_IGNORING_CASE:
+	if is_postgres():
+		# Saving compares these with every stored value, ignoring case.
+		for fieldname in sorted(CASE_INSENSITIVE_VALUES):
 			doctype, value_field = VALUE_FIELDS[fieldname][:2]
 			expression = fold_case(column_name(value_field), ascii_only=True)
 			definitions[_index_name(f"{fieldname}_lower")] = (table_name(doctype), f"({expression})")
 	if trigram_schema:
 		searched = [
-			(PRIMARY_DOCTYPE, "name", "entry_name", True),
-			(PRIMARY_DOCTYPE, "naming_series", "entry_naming_series", True),
+			(PRIMARY_DOCTYPE, "name", "entry_name"),
+			(PRIMARY_DOCTYPE, "naming_series", "entry_naming_series"),
 			*(
-				(doctype, value_field, fieldname, fieldname in CASE_INSENSITIVE_FIELDS)
-				for fieldname, (doctype, value_field, _alias, _label) in VALUE_FIELDS.items()
+				(config[0], config[1], "password_lower" if fieldname == "password" else fieldname)
+				for fieldname, config in VALUE_FIELDS.items()
 			),
 		]
 		operators = f"{column_name(trigram_schema)}.gin_trgm_ops"
-		for doctype, fieldname, suffix, ignore_case in searched:
+		for doctype, fieldname, suffix in searched:
 			# The expression must be the one that searches compare.
-			column = column_name(fieldname)
-			expression = fold_case(column, ascii_only=True) if ignore_case else column
+			expression = fold_case(column_name(fieldname), ascii_only=True)
 			definitions[_index_name(f"{suffix}_text")] = (
 				table_name(doctype),
 				f"USING gin (({expression}) {operators})",
@@ -103,30 +102,31 @@ def _index_definitions(is_postgres: bool, trigram_schema: str | None) -> dict[st
 def ensure_search_indexes() -> dict:
 	"""Create missing search indexes and report them. Safe to run at any time."""
 
-	is_postgres = frappe.db.db_type == "postgres"
-	trigram_schema = _trigram_schema() if is_postgres else None
-	if is_postgres and not trigram_schema:
+	postgres = is_postgres()
+	trigram_schema = _trigram_schema() if postgres else None
+	if postgres and not trigram_schema:
 		print(
 			"Datavault: PostgreSQL's pg_trgm extension is not available, so partial searches stay slow. "
 			"Ask the database administrator to run CREATE EXTENSION pg_trgm in this site's database, "
 			"then run bench migrate again."
 		)
-	definitions = _index_definitions(is_postgres, trigram_schema)
+	definitions = _index_definitions(trigram_schema)
 	existing = _existing_indexes()
 	missing = [name for name in definitions if name not in existing]
+	for name in _REPLACED_INDEXES:
+		if postgres and name in existing:
+			frappe.db.sql_ddl(f"DROP INDEX {column_name(name)}")  # nosemgrep
 	for name in missing:
 		table, definition = definitions[name]
-		if is_postgres:
+		if postgres:
 			# An interrupted build can leave an unusable index under this name.
 			frappe.db.sql_ddl(f"DROP INDEX IF EXISTS {column_name(name)}")  # nosemgrep
 		frappe.db.sql_ddl(f"CREATE INDEX {column_name(name)} ON {table} {definition}")  # nosemgrep
 	if missing:
 		# Without fresh statistics the planner may not choose the new indexes.
-		for doctype in (PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())):
-			statement = "ANALYZE" if is_postgres else "ANALYZE TABLE"
-			frappe.db.sql_ddl(f"{statement} {table_name(doctype)}")  # nosemgrep
-		# As above: MariaDB commits these statements by itself, PostgreSQL does not.
-		frappe.db.commit()  # nosemgrep
+		refresh_statistics((PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())))
+	# As above: MariaDB commits these statements by itself, PostgreSQL does not.
+	frappe.db.commit()  # nosemgrep
 	return {
 		"created": missing,
 		"already_present": sorted(set(definitions) - set(missing)),

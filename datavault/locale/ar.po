@@ -2048,3 +2048,15 @@ msgstr "كلمة المرور هي معرّف سجل كلمة مرور موجو�
 #: datavault/datavault/doctype/datavault_entry/datavault_entry.py
 msgid "Restore the deleted {0} record first; this Entry depends on it."
 msgstr "استعد سجل {0} المحذوف أولًا؛ فهذا الإدخال يعتمد عليه."
+
+#: datavault/database.py:33
+msgid "Datavault supports only MariaDB and PostgreSQL"
+msgstr "يدعم Datavault قاعدتي البيانات MariaDB و PostgreSQL فقط"
+
+#: datavault/search/filters.py:166
+msgid "The search text contains a character that cannot be stored"
+msgstr "يحتوي نص البحث على حرف لا يمكن تخزينه"
+
+#: datavault/datavault_config.py:180
+msgid "{0} contains a character that cannot be stored"
+msgstr "يحتوي {0} على حرف لا يمكن تخزينه"

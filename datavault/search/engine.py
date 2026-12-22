@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -16,15 +16,22 @@ from zoneinfo import ZoneInfo
 import frappe
 
 from datavault.api.security import (
-	column_name,
 	permission_query_conditions,
-	qualified_column,
 	require_permission,
-	table_name,
 	validate_pagination,
 	validate_sort,
 )
-from datavault.case_folding import fold_case, folds_as_ascii
+from datavault.database import (
+	column_name,
+	distinct_source,
+	fold_case,
+	folds_as_ascii,
+	memory_for_counting,
+	prepare_search,
+	qualified_column,
+	query_plan,
+	table_name,
+)
 from datavault.datavault_config import (
 	FIELD_ALIASES,
 	PRIMARY_DOCTYPE,
@@ -43,10 +50,6 @@ from datavault.search.filters import (
 )
 from datavault.search_query import SearchNode, parse_query
 from datavault.translation import _
-
-# Passwords differ by case. For the other fields PostgreSQL has to be told to ignore
-# case; MariaDB's collation already does, for every field.
-CASE_INSENSITIVE_FIELDS = frozenset(VALUE_FIELDS) - {"password"}
 
 # A condition matching up to this many values is turned into a list of their names, so
 # the Entry Link indexes find the entries. Beyond it, scanning the entries is cheaper.
@@ -145,9 +148,9 @@ def _date_value(value: Any, *, end: bool = False) -> str:
 	try:
 		if len(text) == 10:
 			parsed = datetime.strptime(text, "%Y-%m-%d")
-			if end:
+			if end and parsed.date() < date.max:
 				parsed += timedelta(days=1)
-			return parsed.strftime("%Y-%m-%d %H:%M:%S")
+			return parsed.isoformat(sep=" ")
 		parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
 	except ValueError:
 		frappe.throw(_("Invalid date filter"), frappe.ValidationError)
@@ -156,18 +159,10 @@ def _date_value(value: Any, *, end: bool = False) -> str:
 		from frappe.utils import get_system_timezone
 
 		parsed = parsed.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
-	if end:
+	if end and parsed < datetime.max:
 		# Callers compare with "<", but an exact end time is itself included.
 		parsed += timedelta(microseconds=1)
 	return parsed.isoformat(sep=" ")
-
-
-def _flatten_plan(node: dict, depth: int = 0) -> list[dict]:
-	row = {key: value for key, value in node.items() if not isinstance(value, (list, dict))}
-	rows = [{"depth": depth, **row}]
-	for child in node.get("Plans", ()):
-		rows.extend(_flatten_plan(child, depth + 1))
-	return rows
 
 
 class SearchEngine:
@@ -242,9 +237,10 @@ class SearchEngine:
 		value: str,
 		params: _Params,
 		*,
-		case_insensitive: bool = False,
 		mode: str | None = None,
 	) -> str:
+		"""Compare text, ignoring case on both databases, passwords included."""
+
 		fold = partial(fold_case, ascii_only=folds_as_ascii(value))
 		selected_mode = mode or self.mode
 		if selected_mode not in SEARCH_MODES:
@@ -252,9 +248,7 @@ class SearchEngine:
 		if selected_mode in {"multi", "boolean"}:
 			selected_mode = "partial"
 		if selected_mode == "exact":
-			if case_insensitive:
-				return f"{fold(column)} = {fold(params.add(value))}"
-			return f"{column} = {params.add(value)}"
+			return f"{fold(column)} = {fold(params.add(value))}"
 		escaped = _escape_like(value)
 		if selected_mode == "prefix":
 			pattern = f"{escaped}%"
@@ -262,9 +256,7 @@ class SearchEngine:
 			pattern = f"%{escaped}"
 		else:
 			pattern = f"%{escaped}%"
-		if case_insensitive:
-			return f"{fold(column)} LIKE {fold(params.add(pattern))}"
-		return f"{column} LIKE {params.add(pattern)}"
+		return f"{fold(column)} LIKE {fold(params.add(pattern))}"
 
 	@staticmethod
 	def _primary_column(fieldname: str) -> str:
@@ -310,7 +302,6 @@ class SearchEngine:
 				value_column,
 				term.value,
 				params,
-				case_insensitive=fieldname in CASE_INSENSITIVE_FIELDS,
 			)
 			conditions.append(self._linked_condition(fieldname, value_condition, params))
 		return _join(conditions, "OR") if conditions else _Selective("1=0")
@@ -323,13 +314,10 @@ class SearchEngine:
 		"""
 
 		column = self._primary_column(fieldname)
-		condition = self._value_condition(column, value, params, case_insensitive=True)
+		condition = self._value_condition(column, value, params)
 		if fieldname == "name":
 			return self._listed_condition(column, column, PRIMARY_DOCTYPE, condition, params) or condition
-		source = table_name(PRIMARY_DOCTYPE)
-		if frappe.db.db_type == "mariadb":
-			# Read the few distinct series from their index instead of every Entry's.
-			source = f"(SELECT DISTINCT {column_name(fieldname)} FROM {source}) AS {source}"
+		source = distinct_source(PRIMARY_DOCTYPE, fieldname)
 		probe = f"SELECT {column} FROM {source} WHERE {condition} LIMIT 1"  # nosemgrep
 		if frappe.db.sql(probe, params.values, as_list=True):
 			return condition
@@ -380,19 +368,12 @@ class SearchEngine:
 		column: str,
 		values: tuple[Any, ...],
 		params: _Params,
-		*,
-		case_insensitive: bool = False,
 	) -> str:
 		if not values:
 			return "1=0"
 		fold = partial(fold_case, ascii_only=all(folds_as_ascii(str(value)) for value in values))
-		placeholders = []
-		for value in values:
-			placeholder = params.add(value)
-			placeholders.append(fold(placeholder) if case_insensitive else placeholder)
-		if case_insensitive:
-			return f"{fold(column)} IN ({', '.join(placeholders)})"
-		return f"{column} IN ({', '.join(placeholders)})"
+		placeholders = [fold(params.add(value)) for value in values]
+		return f"{fold(column)} IN ({', '.join(placeholders)})"
 
 	def _structured_specialized_condition(self, condition: FilterCondition, params: _Params) -> str:
 		fieldname = condition.field
@@ -406,11 +387,8 @@ class SearchEngine:
 			empty = f"({link_column} IS NULL OR {link_column} = '')"
 			return empty if condition.operator == "is_empty" else f"NOT {empty}"
 
-		case_insensitive = fieldname in CASE_INSENSITIVE_FIELDS
 		if condition.operator == "in":
-			value_condition = self._in_condition(
-				value_column, condition.value, params, case_insensitive=case_insensitive
-			)
+			value_condition = self._in_condition(value_column, condition.value, params)
 		else:
 			mode = {
 				"contains": "partial",
@@ -422,7 +400,6 @@ class SearchEngine:
 				value_column,
 				condition.value,
 				params,
-				case_insensitive=case_insensitive,
 				mode=mode,
 			)
 		return self._linked_condition(fieldname, value_condition, params)
@@ -455,12 +432,11 @@ class SearchEngine:
 			if operator == "on_or_before":
 				return f"{column} < {params.add(_date_value(condition.value, end=True))}"
 
-		case_insensitive = fieldname in {"name", "type", "naming_series"}
 		if operator == "in":
-			values = condition.value
 			if fieldname == "docstatus":
-				values = tuple(int(value) for value in values)
-			return self._in_condition(column, values, params, case_insensitive=case_insensitive)
+				placeholders = ", ".join(params.add(int(value)) for value in condition.value)
+				return f"{column} IN ({placeholders})"
+			return self._in_condition(column, condition.value, params)
 		if fieldname == "docstatus":
 			return f"{column} = {params.add(int(condition.value))}"
 		mode = {
@@ -473,7 +449,6 @@ class SearchEngine:
 			column,
 			condition.value,
 			params,
-			case_insensitive=case_insensitive,
 			mode=mode,
 		)
 
@@ -659,17 +634,7 @@ class SearchEngine:
 
 		where, params = self._where()
 		select = f"SELECT {', '.join(self._select_columns())} FROM {table_name(PRIMARY_DOCTYPE)}{where}"
-		if getattr(frappe.db, "db_type", None) != "postgres":
-			# Identifiers come from Datavault's own field list and values are bound.
-			return frappe.db.sql(f"EXPLAIN {select}", params, as_dict=True)  # nosemgrep
-
-		# PostgreSQL's text plan mixes structure with search values in one string.
-		# The JSON form keeps them apart, so the caller can drop only the values.
-		rows = frappe.db.sql(f"EXPLAIN (FORMAT JSON) {select}", params, as_list=True)  # nosemgrep
-		plan = rows[0][0]
-		if isinstance(plan, str):
-			plan = json.loads(plan)
-		return _flatten_plan(plan[0]["Plan"])
+		return query_plan(select, params)
 
 	def _count(self, where: str, params: dict, limit: int | None) -> tuple[int, bool]:
 		"""Count the matches, stopping after ``limit``. Also return whether it is exact."""
@@ -681,18 +646,9 @@ class SearchEngine:
 			total = int(frappe.db.sql(sql, params, as_list=True)[0][0])
 			return min(total, limit), total <= limit
 
-		is_postgres = frappe.db.db_type == "postgres"
-		if is_postgres:
-			# With the default 4 MB, PostgreSQL looks up millions of values one by one
-			# instead of hashing them, which is four times slower. Never lower a setting.
-			frappe.db.sql(
-				"""SELECT set_config('work_mem', '64MB', true) FROM pg_settings
-				WHERE name = 'work_mem' AND setting::bigint < 65536"""
-			)
 		sql = f"SELECT COUNT(*) FROM {primary}{where}"  # nosemgrep
-		rows = frappe.db.sql(sql, params, as_list=True)
-		if is_postgres:
-			frappe.db.sql("SET LOCAL work_mem TO DEFAULT")
+		with memory_for_counting():
+			rows = frappe.db.sql(sql, params, as_list=True)
 		return (int(rows[0][0]) if rows else 0), True
 
 	def execute(
@@ -726,10 +682,7 @@ class SearchEngine:
 		timeout = getattr(frappe.db, "execution_timeout", None)
 		context = timeout(30) if callable(timeout) else nullcontext()
 		with context:
-			if frappe.db.db_type == "postgres":
-				# On large tables PostgreSQL compiles these queries first, which takes far
-				# longer than running them. This ends with the current transaction.
-				frappe.db.sql("SET LOCAL jit = off")
+			prepare_search()
 			where, params = self._where()
 			# Keep the limit ahead of the requested page, so paging can continue.
 			limit = None if exact_total else max(_COUNT_LIMIT, offset + 10 * page_size)

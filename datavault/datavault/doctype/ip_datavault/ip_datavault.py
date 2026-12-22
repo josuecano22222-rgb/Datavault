@@ -6,3 +6,4 @@ from datavault.value_document import DatavaultValueDocument
 
 class IPDatavault(DatavaultValueDocument):
 	value_field = "ipv4_or_ipv6"
+	case_insensitive = True

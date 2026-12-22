@@ -14,8 +14,9 @@ from datavault.api.transactions import (
 	rollback_to_savepoint,
 	run_with_retry,
 )
-from datavault.case_folding import equal_ignoring_case
+from datavault.database import equal_ignoring_case
 from datavault.datavault_config import (
+	CASE_INSENSITIVE_VALUES,
 	FIELD_ALIASES,
 	VALUE_FIELDS,
 	DatavaultValidationError,
@@ -64,7 +65,7 @@ def _find_by_value(
 	value = _normalize(fieldname, value)
 	if not value:
 		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
-	if fieldname in {"domain_name", "email_address"}:
+	if fieldname in CASE_INSENSITIVE_VALUES:
 		filters = [equal_ignoring_case(doctype, value_field, value)]
 	else:
 		filters = [[value_field, "=", value]]
@@ -73,8 +74,21 @@ def _find_by_value(
 		fields=["name"] + ([value_field] if include_value else []),
 		filters=filters,
 		order_by="name asc",
-		limit_page_length=2,
+		limit_page_length=20,
 	)
+	if len(rows) > 1:
+		# Older versions, and direct writes on PostgreSQL, could store one address in
+		# several cases. The one written exactly like the request is then meant.
+		stored_values = dict(
+			frappe.get_all(
+				doctype,
+				filters={"name": ["in", [row.get("name") for row in rows]]},
+				fields=["name", value_field],
+				as_list=True,
+			)
+		)
+		exact = [row for row in rows if stored_values.get(row.get("name")) == value]
+		rows = exact or rows
 	if len(rows) > 1:
 		frappe.throw(
 			_("Multiple matching specialized records exist; contact an administrator"), frappe.ValidationError

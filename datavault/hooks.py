@@ -125,6 +125,7 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # ------------
 
 # before_install = "datavault.install.before_install"
+before_install = "datavault.database.require_supported_engine"
 after_install = "datavault.search.indexes.ensure_search_indexes"
 after_migrate = "datavault.search.indexes.ensure_search_indexes"
 

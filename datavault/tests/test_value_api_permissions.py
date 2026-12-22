@@ -19,7 +19,7 @@ class ValueApiPermissionTests(unittest.TestCase):
 		self.names = (
 			"frappe",
 			"datavault.api.values",
-			"datavault.case_folding",
+			"datavault.database",
 			"datavault.api.security",
 			"datavault.api.transactions",
 			"datavault.native_values",
@@ -37,7 +37,7 @@ class ValueApiPermissionTests(unittest.TestCase):
 		frappe.has_permission = lambda *args, **kwargs: True
 		frappe.get_list = lambda *args, **kwargs: []
 		self.stored = "secret"
-		frappe.db = types.SimpleNamespace(get_value=lambda *args, **kwargs: self.stored)
+		frappe.db = types.SimpleNamespace(db_type="mariadb", get_value=lambda *args, **kwargs: self.stored)
 
 		def throw(message, exception=frappe.ValidationError, *args, **kwargs):
 			raise exception(message)

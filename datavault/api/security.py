@@ -34,28 +34,6 @@ def require_permission(doctype: str, ptype: str = "read", doc: Any = None) -> No
 		)
 
 
-def quote_identifier(identifier: str) -> str:
-	"""Quote a whitelisted SQL identifier for the active Frappe database."""
-
-	if not identifier or any(char in identifier for char in '\x00`"'):
-		raise ValueError("Invalid SQL identifier")
-	db_type = getattr(frappe.db, "db_type", None) or getattr(frappe.conf, "db_type", None) or "mariadb"
-	quote = '"' if db_type == "postgres" else "`"
-	return f"{quote}{identifier}{quote}"
-
-
-def table_name(doctype: str) -> str:
-	return quote_identifier(f"tab{doctype}")
-
-
-def column_name(fieldname: str) -> str:
-	return quote_identifier(fieldname)
-
-
-def qualified_column(doctype: str, fieldname: str) -> str:
-	return f"{table_name(doctype)}.{column_name(fieldname)}"
-
-
 def permission_query_conditions(doctype: str) -> str:
 	"""Return Frappe's record/user/share permission SQL for a DocType.
 
@@ -86,6 +64,8 @@ def validate_pagination(page: int = 1, page_size: int = 25) -> tuple[int, int, i
 		frappe.throw(_("Page must be at least 1"), frappe.ValidationError)
 	if page_size < 1 or page_size > 200:
 		frappe.throw(_("Page size must be between 1 and 200"), frappe.ValidationError)
+	# Beyond any possible table, and still a number that both databases accept.
+	page = min(page, 1_000_000_000)
 	return page, page_size, (page - 1) * page_size
 
 

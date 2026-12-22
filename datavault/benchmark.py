@@ -18,6 +18,7 @@ from typing import Any
 
 import frappe
 
+from datavault.database import column_name, engine, is_postgres, refresh_statistics, table_name
 from datavault.datavault_config import PRIMARY_DOCTYPE, TYPE_FIELDS, VALUE_FIELDS
 from datavault.search.engine import execute_search
 from datavault.search_query import SearchNode
@@ -73,8 +74,6 @@ def _measure(operation, iterations: int) -> dict[str, Any]:
 
 
 def _insert_rows(doctype: str, columns: list[str], rows: list[dict]) -> None:
-	from datavault.api.security import column_name, table_name
-
 	for start in range(0, len(rows), 500):
 		batch = rows[start : start + 500]
 		params = {}
@@ -100,12 +99,8 @@ def _refresh_statistics() -> None:
 	so the synthetic rows could no longer be rolled back.
 	"""
 
-	from datavault.api.security import table_name
-
-	if frappe.db.db_type != "postgres":
-		return
-	for doctype in (PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())):
-		frappe.db.sql(f"ANALYZE {table_name(doctype)}")  # nosemgrep
+	if is_postgres():
+		refresh_statistics((PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())))
 
 
 def _generate_synthetic(target: int, run_id: str) -> dict[str, list[str]]:
@@ -259,7 +254,7 @@ def run_benchmark(
 		"status": "completed" if run_id or actual_size >= size else "not_run",
 		"dataset_entries": actual_size,
 		"requested_entries": size,
-		"database": getattr(frappe.db, "db_type", "unknown"),
+		"database": engine(),
 		"frappe_version": frappe.__version__,
 		"python": platform.python_version(),
 		"platform": platform.platform(),

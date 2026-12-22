@@ -17,6 +17,7 @@ from datavault.datavault_config import (
 	MAX_QUERY_LENGTH,
 	MAX_QUERY_TERMS,
 	DatavaultValidationError,
+	is_storable,
 )
 from datavault.translation import _
 
@@ -138,6 +139,8 @@ class QueryParser:
 	def __init__(self, text: str):
 		if not isinstance(text, str) or not text.strip():
 			raise SearchQueryError(_("Enter a search expression"))
+		if not is_storable(text):
+			raise SearchQueryError(_("The search text contains a character that cannot be stored"))
 		if len(text) > MAX_QUERY_LENGTH:
 			raise SearchQueryError(_("The search expression is too long"))
 		self.tokens = _tokenize(text)

@@ -102,6 +102,9 @@ for identity_mask in range(1, 1 << len(_IDENTITY_OPTIONS)):
 			TYPE_FIELDS.setdefault("_".join(name_tokens), tuple(fields))
 
 TYPE_OPTIONS = tuple(TYPE_FIELDS)
+# Values that are the same whatever their letter case. Everything else, including
+# passwords, must match exactly.
+CASE_INSENSITIVE_VALUES = frozenset({"domain_name", "email_address", "ipv4_or_ipv6"})
 SEARCH_MODES = ("exact", "partial", "prefix", "suffix", "multi", "boolean")
 SEARCH_SCOPES = ("all", "url", "domain", "email", "username", "phone", "password", "ip", "unknown")
 MAX_QUERY_LENGTH = 500
@@ -113,6 +116,15 @@ MAX_BULK_BATCH_SIZE = 100
 
 class DatavaultValidationError(ValueError):
 	"""A validation error that is safe to show without including secret values."""
+
+
+def is_storable(text: str) -> bool:
+	"""Whether both databases can store this text and a client can read it back.
+
+	PostgreSQL has no NUL character, and half of a surrogate pair is not valid UTF-8.
+	"""
+
+	return "\x00" not in text and not any("\ud800" <= char <= "\udfff" for char in text)
 
 
 @lru_cache(maxsize=1)
@@ -177,6 +189,10 @@ def normalize_value(fieldname: str, value: Any) -> str:
 		value = value.strip()
 	if not value.strip():
 		return ""
+	if not is_storable(value):
+		raise DatavaultValidationError(
+			_("{0} contains a character that cannot be stored").format(get_field_label(fieldname))
+		)
 	if len(value) > 140:
 		# Do not interpolate value: it may be a password.
 		raise DatavaultValidationError(_("{0} exceeds 140 characters").format(get_field_label(fieldname)))
@@ -196,7 +212,7 @@ def lookup_value_key(fieldname: str, value: str) -> str:
 	"""
 
 	value = normalize_value(fieldname, value)
-	if fieldname in {"domain_name", "email_address", "ipv4_or_ipv6"}:
+	if fieldname in CASE_INSENSITIVE_VALUES:
 		return value.casefold()
 	return value
 
