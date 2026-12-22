@@ -183,5 +183,7 @@ jobs:
         run: |
           bench new-site ${{ matrix.site-options }} --admin-password admin benchmark_site
           bench --site benchmark_site install-app datavault
+          bench --site benchmark_site execute datavault.tmp_probe.run > probe.txt 2>&1 || true
+          echo "::notice title=Probe::$(tail -c 3500 probe.txt | tr '\n' ' ')"
           bench --site benchmark_site execute datavault.benchmark.run_benchmark --kwargs "{'size': 100000, 'generate': True}" | tee benchmark.json
           echo "::notice title=Benchmark (${{ matrix.db }})::$(tr -d '\n' < benchmark.json | tr -s ' ')"
