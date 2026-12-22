@@ -142,6 +142,8 @@ jobs:
           sudo apt-get update
           if [ "${{ matrix.db }}" = mariadb ]; then
             sudo apt-get install -y mariadb-client
+            # Recent clients insist on TLS, which servers before 11.4 do not offer by default.
+            printf '[client]\nskip-ssl\n' | sudo tee /etc/mysql/conf.d/no-tls.cnf
           else
             sudo apt-get install -y postgresql-common
             sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y

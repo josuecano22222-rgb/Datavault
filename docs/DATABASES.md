@@ -164,6 +164,7 @@ bench --site <site> uninstall-app datavault
 | "A matching … record already exists" for a value you cannot find | It differs only in case, accents, or trailing spaces (MariaDB) |
 | "… contains a character that cannot be stored" | The text contains NUL or half of a character pair, usually from a broken file |
 | `server version mismatch` during backup | Install the PostgreSQL client of the server's version |
+| `SSL is required, but the server does not support it` while creating or restoring a site | A recent MariaDB client with a server before 11.4. Enable TLS on the server. If it runs on the same machine, `skip-ssl` under `[client]` in the client's configuration also works |
 | Restore fails with `file: command not found` | Install the `file` package. Frappe needs it |
 
 ## Tests
