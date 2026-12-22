@@ -95,8 +95,9 @@ def equal_ignoring_case(doctype: str, fieldname: str, value: str) -> list:
 	"""
 
 	if not is_postgres():
-		escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-		return [fieldname, "like", escaped]
+		# Compares as the unique index does. LIKE does not: it finds no "straße" for
+		# "strasse", which the index then refuses as a duplicate.
+		return [fieldname, "=", value]
 	ascii_only = folds_as_ascii(value)
 	column = fold_case(column_name(fieldname), ascii_only=ascii_only)
 	# Identifiers come from Datavault's own field list and the value is bound.
@@ -158,6 +159,20 @@ def prepare_search() -> None:
 		frappe.db.sql("SET LOCAL jit = off")
 
 
+def search_statement(select: str) -> str:
+	"""Return the SELECT of a search in the form that the database runs well.
+
+	MariaDB turns the EXISTS conditions of a search into IN, and then reads a whole value
+	table before it returns the first entry. With 500,000 values and a common term that
+	takes eight seconds, while looking up the values of each entry takes milliseconds.
+	The setting applies to this statement only.
+	"""
+
+	if is_postgres():
+		return select
+	return f"SET STATEMENT optimizer_switch='exists_to_in=off' FOR {select}"
+
+
 @contextmanager
 def memory_for_counting() -> Iterator[None]:
 	"""Give PostgreSQL enough memory to hash the values while counting.
@@ -190,7 +205,7 @@ def query_plan(select: str, params: dict[str, Any]) -> list[dict]:
 
 	if not is_postgres():
 		# Callers build the statement from Datavault's own field list and bind values.
-		return frappe.db.sql(f"EXPLAIN {select}", params, as_dict=True)  # nosemgrep
+		return frappe.db.sql(search_statement(f"EXPLAIN {select}"), params, as_dict=True)  # nosemgrep
 	# PostgreSQL's text plan mixes structure with search values in one string.
 	# The JSON form keeps them apart, so the caller can drop only the values.
 	rows = frappe.db.sql(f"EXPLAIN (FORMAT JSON) {select}", params, as_list=True)  # nosemgrep

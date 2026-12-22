@@ -213,7 +213,8 @@ def lookup_value_key(fieldname: str, value: str) -> str:
 
 	value = normalize_value(fieldname, value)
 	if fieldname in CASE_INSENSITIVE_VALUES:
-		return value.casefold()
+		# Like the databases. casefold() would also call "ß" and "ss" the same address.
+		return value.lower()
 	return value
 
 

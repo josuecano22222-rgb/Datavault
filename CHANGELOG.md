@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Test MariaDB 11.8, 11.4, and 10.11 and PostgreSQL 18, 16, and 14 with the same suite,
+  including upgrade, backup, restore, and uninstallation. `docs/DATABASES.md` explains
+  how to choose a database, what differs, and how to move entries to the other one.
+- Speed up partial searches with very many matches on MariaDB. With 1,000,000 entries,
+  one took 21 seconds and now takes 1.8.
+- Refuse text with NUL characters or broken Unicode on both databases. MariaDB stored
+  the former, and PostgreSQL failed with an unclear error.
+- Treat IPv6 addresses that differ only in case as one address on PostgreSQL too.
+- Fix errors for very high page numbers and for date filters at the limits of the calendar.
+- Explain why an address such as `strasse@` is refused beside `straße@` on MariaDB. The
+  message asked to try again, which could not succeed.
 - Update and upsert imports no longer need an Entry ID. Rows find their entry by ID or
   by their other values, may list only the values that change, and are refused if they
   match several entries. Insert imports accept files with an ID column.
@@ -49,7 +60,7 @@
   failed; on both databases a conflict could undo earlier rows of a bulk request.
 - Refuse HTML tags in non-password values, which Frappe rewrote silently, and accept
   usernames and other values containing `<` or `>` that are not tags.
-- Ignore case when searching on PostgreSQL, as on MariaDB, except in passwords.
+- Ignore case when searching on PostgreSQL, as on MariaDB, now also in passwords.
 - Turn off PostgreSQL's query compilation (JIT) for searches. With 100,000 entries it
   made a partial search take seconds instead of about 0.2 seconds.
 - Fix date filters with a time zone, end times that excluded themselves, and "is

@@ -10,6 +10,7 @@ import random
 import threading
 import unittest
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 try:
 	import frappe
@@ -20,7 +21,7 @@ if frappe is not None:
 	from frappe.tests import IntegrationTestCase
 
 	from datavault.api.entries import create_entry, get_entry, update_entry
-	from datavault.api.search import global_search
+	from datavault.api.search import explain_search, global_search
 	from datavault.api.values import find_or_create_value, lookup_value
 	from datavault.database import is_postgres, query_plan, table_name
 	from datavault.datavault_config import PRIMARY_DOCTYPE, VALUE_FIELDS
@@ -272,6 +273,12 @@ class TestSearchEquivalence(_DatabaseTestCase):
 				groups = {"conditions": [{"field": "creation", "operator": "between", "value": [text, text]}]}
 				self.assertEqual(self.names(self.suffix, filter_groups=groups), {name})
 
+	def test_date_filter_beyond_the_calendar_is_refused(self):
+		for text in ("9999-12-31T23:59:59-23:00", "0001-01-01T00:00:00+23:00"):
+			for key in ("creation_from", "creation_to"):
+				with self.subTest(text=text, key=key), self.assertRaises(frappe.ValidationError):
+					global_search("", filters={key: text})
+
 	def test_filters_for_status_and_type(self):
 		for operator, value, expected in (
 			("exact", 0, len(self.entries)),
@@ -433,6 +440,19 @@ class TestSchema(_DatabaseTestCase):
 		)
 		self.assertTrue(plan)
 
+	def test_common_terms_do_not_read_a_whole_value_table_first(self):
+		"""MariaDB took eight seconds for this with 500,000 values."""
+
+		if is_postgres():
+			self.skipTest("MariaDB rewrites these conditions, PostgreSQL does not")
+		self.create(email_address=f"{self.suffix}@example.test", password=self.suffix)
+		# No list of names, as for a term with very many matches.
+		with patch("datavault.search.engine._MAX_LISTED_NAMES", 0):
+			plan = explain_search(self.suffix)["plan"]
+		steps = {row["select_type"] for row in plan}
+		self.assertIn("DEPENDENT SUBQUERY", steps)
+		self.assertNotIn("MATERIALIZED", steps)
+
 
 @unittest.skipIf(frappe is None, "Frappe bench is not available")
 class TestDocumentedDifferences(_DatabaseTestCase):
@@ -451,6 +471,17 @@ class TestDocumentedDifferences(_DatabaseTestCase):
 				else:
 					with self.assertRaises(frappe.ValidationError):
 						find_or_create_value("Password Datavault", variant)
+
+	def test_addresses_that_only_the_collation_equates(self):
+		"""MariaDB asked to repeat this request, which could never succeed."""
+
+		stored = find_or_create_value("Email Datavault", f"straße-{self.suffix}@x.test")
+		variant = f"STRASSE-{self.suffix}@x.test"
+		if is_postgres():
+			self.assertNotEqual(find_or_create_value("Email Datavault", variant)["name"], stored["name"])
+		else:
+			with self.assertRaisesRegex(frappe.ValidationError, "cannot be stored separately"):
+				find_or_create_value("Email Datavault", variant)
 
 	def test_accents_in_searches(self):
 		entry = self.create(username=f"José-{self.suffix}", password=f"secret-{self.suffix}")

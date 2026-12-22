@@ -74,7 +74,32 @@ They follow from the databases, and `TestDocumentedDifferences` checks the first
 | Order of names with accents or mixed case | Follows the collation | Follows the locale of the database | Same reason |
 | Partial search | No text index | Text index with `pg_trgm` | MariaDB has no comparable index |
 
-Email addresses, domains, and IP addresses never differ: case is ignored on both.
+Case never separates email addresses, domains, or IP addresses on either database.
+Letters that only a collation equates, such as `ß` and `ss`, follow the first row.
+
+## Performance
+
+Measured with 1,000,000 entries and 500,000 different values in each field, on the same
+machine with 2 CPUs: MariaDB 11.8 with a buffer pool of 512 MB and PostgreSQL 16 with
+`pg_trgm`. The test data differs, so compare the magnitudes rather than the digits.
+Times are what the search page needs, in milliseconds.
+
+| Search | MariaDB | PostgreSQL |
+| --- | --- | --- |
+| Empty list | 8 | 10 |
+| Exact email address, one field | 6 | 27 |
+| Part of a value, one field | 190 | not measured |
+| Part of a value in all fields, few matches | 1,800 to 3,800 | 9 |
+| Part of a value in all fields, very many matches | 1,800 | 80 |
+| Create an entry | 13 | 30 |
+
+With 8 simultaneous users, MariaDB answered 46 searches per second when most were exact
+or in one field (median 20 ms, 95% within 0.8 s). When all of them were partial searches
+over all fields, it answered 1.2 per second and each took about 7 seconds. On MariaDB
+with this much data, search in one field (`email:name`) or with `exact` or `prefix`.
+
+Searches stop after 30 seconds on both. No test has run through a production web server
+or with more than 1,000,000 entries.
 
 ## How the app stays independent
 

@@ -30,6 +30,7 @@ from datavault.database import (
 	prepare_search,
 	qualified_column,
 	query_plan,
+	search_statement,
 	table_name,
 )
 from datavault.datavault_config import (
@@ -158,7 +159,11 @@ def _date_value(value: Any, *, end: bool = False) -> str:
 		# Frappe stores naive timestamps in the site's time zone.
 		from frappe.utils import get_system_timezone
 
-		parsed = parsed.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+		try:
+			parsed = parsed.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+		except OverflowError:
+			# Before the year 1 or after 9999 in the site's time zone.
+			frappe.throw(_("Invalid date filter"), frappe.ValidationError)
 	if end and parsed < datetime.max:
 		# Callers compare with "<", but an exact end time is itself included.
 		parsed += timedelta(microseconds=1)
@@ -643,12 +648,12 @@ class SearchEngine:
 		if limit is not None:
 			# Identifiers come from Datavault's own field list and values are bound.
 			sql = f"SELECT COUNT(*) FROM (SELECT 1 FROM {primary}{where} LIMIT {limit + 1}) AS matches"  # nosemgrep
-			total = int(frappe.db.sql(sql, params, as_list=True)[0][0])
+			total = int(frappe.db.sql(search_statement(sql), params, as_list=True)[0][0])
 			return min(total, limit), total <= limit
 
 		sql = f"SELECT COUNT(*) FROM {primary}{where}"  # nosemgrep
 		with memory_for_counting():
-			rows = frappe.db.sql(sql, params, as_list=True)
+			rows = frappe.db.sql(search_statement(sql), params, as_list=True)
 		return (int(rows[0][0]) if rows else 0), True
 
 	def execute(
@@ -702,7 +707,7 @@ class SearchEngine:
 				f"SELECT {', '.join(self._select_columns())} FROM {primary}{where} "
 				f"ORDER BY {self._order_by()} LIMIT %(datavault_limit)s OFFSET %(datavault_offset)s"
 			)
-			rows = frappe.db.sql(sql, page_params, as_dict=True)
+			rows = frappe.db.sql(search_statement(sql), page_params, as_dict=True)
 			attached_rows = self._attach_values(rows)
 		return {
 			"total": total,

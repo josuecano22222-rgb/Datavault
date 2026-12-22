@@ -12,6 +12,10 @@ bench get-app $URL_OF_THIS_REPO --branch main
 bench install-app datavault
 ```
 
+Datavault runs on MariaDB and PostgreSQL. The choice is made when the site is created and
+cannot be changed in its configuration later. See
+[MariaDB and PostgreSQL](docs/DATABASES.md).
+
 ### Frappe Desk navigation
 
 The app ships a Datavault Apps-screen icon, a standard **Datavault Home**
@@ -208,8 +212,8 @@ The structured filter API accepts the same tree as `filter_groups`, for example:
   deep pages), and `total_is_exact` is false. The search page uses this and shows
   `1000+`. Without it, totals are exact, which takes about a second per million entries
   for very common terms.
-- Search ignores case on both databases, except for passwords: PostgreSQL
-  distinguishes case in them, and MariaDB does not.
+- Search ignores case on both databases, also in passwords. The remaining differences
+  are listed in [MariaDB and PostgreSQL](docs/DATABASES.md#differences-that-remain).
 - Usernames, URLs, and other non-password values that contain HTML tags are refused.
   Frappe would otherwise rewrite them without warning. Passwords may contain HTML.
 - To copy an Entry in code, use `create_entry` with `links`. `frappe.copy_doc`
@@ -247,9 +251,10 @@ bench --site <site> execute datavault.search.indexes.ensure_search_indexes
 - The text index on passwords holds fragments of them in plain text, in the same
   database as the passwords themselves. The password field is not changed.
 - MariaDB has no comparable text index. A partial search there reads all values of the
-  searched fields, though no longer all entries. With 100,000 entries that took 0.1 to
-  0.6 seconds, and it grows with the number of values. Choose PostgreSQL for larger
-  sites, or search with `exact` or `prefix`, or in one field, such as `email:name`.
+  searched fields, though no longer all entries. With 1,000,000 entries a search in all
+  fields took 2 to 4 seconds, and about 7 with 8 simultaneous users. Searching in one
+  field, such as `email:name`, took 0.2 seconds, and `exact` or `prefix` about 0.01. See
+  [Performance](docs/DATABASES.md#performance) before choosing a database.
 - Terms of one or two characters cannot use the text indexes.
 - The indexes take space: about 770 MB for 1,000,000 entries on PostgreSQL, out of a
   1.8 GB database. Creating them took about 35 seconds there, and saving is blocked
@@ -388,9 +393,12 @@ This app can use GitHub Actions for CI. The following workflows are configured:
 
 - CI: Runs on every pull request and every push to `main`. One job runs the
   stub-based Python tests and the JavaScript tests without Frappe; the
-  others install the app on Frappe `version-16`, once with MariaDB and once with
-  PostgreSQL, run the integration, concurrency, and browser tests, and report search
-  times for 100,000 entries.
+  others install the app on Frappe `version-16` with MariaDB 11.8, 11.4, and 10.11 and
+  PostgreSQL 18, 16, and 14. Each runs all bench tests, then an upgrade from an earlier
+  version, backup, restore, uninstallation, and reinstallation. The newest version of
+  each database also runs the browser tests and reports search times for 100,000 entries.
+  **Database compatibility** passes only if all of them do. Make it a required status
+  check for `main` in the GitHub settings to block merging otherwise.
 - Linters: Runs [Frappe Semgrep Rules](https://github.com/frappe/semgrep-rules) and [pip-audit](https://pypi.org/project/pip-audit/) on every pull request.
 
 
