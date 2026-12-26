@@ -245,6 +245,9 @@ before.
 
 #### The import page
 
+`docs/DB_IMPORT_OPERATIONS.md` is the runbook: install, test, run, watch, pause, resume,
+retry, verify, and troubleshoot, with the exact commands and their expected output.
+
 **Datavault Import** (System Manager) is a Vue page in Frappe's native Page shell, so
 it needs no separate application. It polls the status about once a second and shows
 the progress bar, the ticking elapsed clock, the time left, the average speed, the

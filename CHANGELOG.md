@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.2 — 2026-12-26
+
+No DocType, column, or validation changes. Two fixes and one test, from a review of
+2.1.1.
+
+- Fix resuming a row-limited database import. A job started with `limit` and paused
+  twice could no longer be resumed — it reported "reached its row limit" while rows of
+  its cap were still unimported — because the cap was overwritten with what was left of
+  it on every resume. The cap now belongs to the job for its whole life.
+- Say when the artifact is locked instead of calling it unreadable. A copy still in
+  flight, or a file on a busy share, now answers "locked by another process" rather
+  than "not a readable SQLite database", which sent an operator looking for the wrong
+  problem. An unknown format is still named, and no stored value is ever quoted.
+- Refuse `set_database_import_pacing` on a finished import, instead of recording a pace
+  nothing will use.
+- Open the **Datavault Import** page in the browser test suite, so `bench build` and
+  the page render are checked on a real site rather than only in a source test.
+
 ## 2.1.1 — 2026-12-26
 
 No DocType, column, or validation changes, and no change to how a row is imported.

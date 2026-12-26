@@ -413,8 +413,8 @@ def artifact_summary(source_path: str) -> dict[str, Any]:
 			).fetchone()
 			summary = _summary(connection)
 			skipped = _skipped_reasons(connection)
-	except sqlite3.DatabaseError:
-		frappe.throw(_("The artifact is not a readable SQLite database"), ArtifactError)
+	except sqlite3.DatabaseError as exc:
+		raise _artifact_error(exc) from None
 	return {
 		"table": ARTIFACT_TABLE,
 		"rows": int(row["rows"] or 0),
@@ -427,6 +427,20 @@ def artifact_summary(source_path: str) -> dict[str, Any]:
 		"summary": summary,
 		"skipped": {"total": sum(skipped.values()), "reasons": skipped},
 	}
+
+
+def _artifact_error(exc: sqlite3.DatabaseError) -> ArtifactError:
+	"""Explain why the file cannot be read, without quoting anything stored in it.
+
+	A copy still in flight, a file on a busy share, and a file that is not SQLite all
+	reach the reader as a ``DatabaseError``; saying "not a readable database" for a
+	locked file sends an operator looking for the wrong problem.
+	"""
+
+	text = str(exc).casefold()
+	if "locked" in text or "busy" in text:
+		return ArtifactError(_("The artifact is locked by another process; try again once it is free"))
+	return ArtifactError(_("The artifact is not a readable SQLite database"))
 
 
 def _safe_error(exc: BaseException) -> str:
@@ -1043,7 +1057,8 @@ def _import_artifact(
 		# when a worker that was queued before the request finally arrives.
 		return _status_snapshot(job_id, status)
 	status["batch_size"] = batch_size
-	status["row_limit"] = limit
+	# ``row_limit`` belongs to the job, not to this session: resuming passes what is
+	# left of it, so writing that back would shrink the cap on every resume.
 	row_ids = _job_row_ids(status)
 	_start_clock(status, start_after)
 	_beat(job_id)
@@ -1080,8 +1095,8 @@ def _import_artifact(
 			decision = _pace_and_check(job_id, status, status["processed"])
 			if decision != "run":
 				return _stop_job(job_id, status, decision)
-	except sqlite3.DatabaseError:
-		error = ArtifactError(_("The artifact is not a readable SQLite database"))
+	except sqlite3.DatabaseError as exc:
+		error = _artifact_error(exc)
 		_mark_failed(job_id, status, error)
 		raise error from None
 	except Exception as exc:
@@ -1331,6 +1346,8 @@ def set_database_import_pacing(job_id: str, rows_per_second: float = 0) -> dict[
 	_require_import_permission()
 	job_id = _job_name(job_id)
 	status = _require_status(job_id)
+	if status.get("state") in FINISHED_STATES:
+		frappe.throw(_("This import has already finished"), frappe.ValidationError)
 	_set_control(job_id, rows_per_second=_validated_rate(rows_per_second))
 	return _status_snapshot(job_id, status)
 
