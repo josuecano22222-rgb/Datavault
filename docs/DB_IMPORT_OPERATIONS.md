@@ -1,0 +1,366 @@
+# Database import: review of 2.1.1 and the operations runbook
+
+Two things in one place: what a review of the released import feature (2.1.1) found, and
+the commands to install, test, run, watch, and stop a whole-database import.
+
+Review target: `main` at `v2.1.1` (`f61c2d3`). Everything below was checked against the
+code in this repository, its test suite, and the CI runs on GitHub — not against the
+documentation alone.
+
+---
+
+## Part 1 — Review
+
+### 1.1 What the feature is
+
+| File | Lines | Role |
+| --- | --- | --- |
+| `datavault/db_import_contract.py` | 160 | Frappe-free artifact contract: table, columns, format marker, row projection |
+| `datavault/db_import.py` | 1455 | Read-only artifact reader, import runner, job status/control, whitelisted API |
+| `datavault/public/js/datavault_import/progress_model.js` | 269 | Pure formatting/ETA/controls rules, unit tested with `node --test` |
+| `datavault/public/js/datavault_import/DatavaultImport.vue` | 1209 | The Desk page (Vue, in Frappe's native Page shell) |
+| `datavault/public/js/datavault_import.bundle.js` | 29 | Mounts the page, publishes `frappe.ui.setupDatavaultImport` |
+| `datavault/datavault/page/datavault_import/*` | 65 | Page record (System Manager) and its lazy-loading shell |
+| `datavault/tests/test_db_import.py` | 1297 | 49 stub tests + 9 bench-only integration tests |
+
+Flow: SQLite artifact → read-only reader (row_id order) → `row_to_import` → the existing
+`DatavaultEntryImportProvider.import_row` → one commit per batch.
+
+State machine: `queued → running → (paused | cancelled | failed | completed | completed_with_errors)`,
+with `paused → queued` on resume and `failed → queued` on resume.
+
+### 1.2 What is guaranteed, and what enforces it
+
+| Guarantee | Enforced by | Tested by |
+| --- | --- | --- |
+| No schema change: no DocType, field, or patch | nothing new is defined; the runner only calls the provider | `git status` has no `doctype/*/*.json`; CI's upgrade job |
+| Every row is created, updated, or reported failed | `_import_batch` counts each row; a failure is recorded, not raised | `test_import_creates_every_row_and_commits_once_per_batch`, bench `test_import_creates_every_row` |
+| A bad row never stops the batch | savepoint per row, rollback to it, continue | `test_a_bad_row_does_not_stop_the_batch`, bench `test_bad_row_is_isolated` |
+| `upsert` re-run creates no duplicates | the provider's own update lookup | `test_upsert_reuses_the_entry_id_and_never_duplicates`, bench `test_upsert_rerun_does_not_create_duplicates` |
+| `dry_run` writes nothing and commits nothing | `_plan_row` uses `frappe.get_list` only; `_run_batch` plans instead of writing | `test_dry_run_writes_nothing`, bench `test_dry_run_changes_nothing` |
+| No stored value in an error or a log | `_safe_error` (validation text or class name only), `row_reference` (provenance only) | `test_a_failing_row_reports_no_stored_value`, `test_the_log_never_quotes_a_stored_value` |
+| Pause is graceful: rows in flight are committed | `_checkpoint` flushes before stopping; `last_row_id` recorded | `test_pause_commits_the_rows_in_flight_and_resume_continues` |
+| A cancelled import cannot run later | `_import_artifact` returns early on a finished state | `test_cancel_before_the_worker_starts_marks_the_job_cancelled` |
+| One user cannot read or steer another user's job | the cache key contains the session user | `test_another_user_cannot_read_a_job` |
+| Elapsed time is working time | the clock stops on pause (`_stop_clock`) | `test_elapsed_time_excludes_the_pause` |
+| A silent worker is visible | heartbeat + `is_stale` after 180 s | `test_a_running_job_without_a_heartbeat_is_stale` |
+| The artifact is never modified | `mode=ro` URI and `PRAGMA query_only = ON` | reader opens every fixture read-only |
+| Only constants reach the SQL string | column list from the contract; row ids bound as parameters | `ruff` S608/nosemgrep review, `_row_filter` |
+| The contract matches its producer | DDL copied verbatim from `record_parser`'s `src/organize.rs` | `ProducerArtifactTests` (7 tests) |
+
+### 1.3 Findings
+
+Three defects and one coverage gap were found in 2.1.1. All four are fixed in **2.1.2**,
+each with a test.
+
+| # | Severity | Finding | Fix |
+| --- | --- | --- | --- |
+| 1 | **High** — data left unimported | A job started with `limit` and paused **twice** could not be resumed: it answered *"This import reached its row limit"* while rows of its cap were still unimported. `_import_artifact` wrote the session's remaining limit back into `status["row_limit"]`, so each resume shrank the job's cap. Reproduced: 10 rows, `limit=6`, `batch_size=2`, pause after 2 rows, resume, pause after 4 rows, resume → refused with 2 rows owed. | The cap belongs to the job and is set once; the session's limit is a parameter (`_remaining_limit`). Regression test: `test_a_row_limited_job_keeps_its_cap_across_two_pauses`. |
+| 2 | Low — misleading message | A **locked** artifact (a copy still in flight, a busy share) reported *"The artifact is not a readable SQLite database"*, sending the operator after the wrong problem. | `_artifact_error` distinguishes `locked`/`busy` from unreadable. Test: `test_the_artifact_error_says_when_the_file_is_busy`. |
+| 3 | Low | `set_database_import_pacing` accepted a finished job, storing a pace nothing would use. | Refused for `completed`, `completed_with_errors`, and `cancelled`. Test: `test_pacing_is_refused_on_a_finished_job`. |
+| 4 | Coverage gap | Nothing opened the **page itself**: `bench build`, the bundle, and the render were unverified on a real site. | Browser test `the database import page opens without errors` (`datavault/tests/browser/desk.test.mjs`), which runs in CI on MariaDB 11.8 and PostgreSQL 18. |
+
+### 1.4 Limitations that are deliberate, not defects
+
+1. **A job belongs to the user who started it.** The cache key contains the session user,
+   so a job started from the command line (`bench execute`, i.e. Administrator) does not
+   appear on a System Manager's page, and the reverse. Read or steer it as the same user:
+   `bench --site <site> execute … --kwargs …`, or start it from the page. This is what
+   makes "one user cannot read another user's import" true.
+2. **`resume` while a pause is still pending answers "This import is still running".**
+   Pause is asynchronous by design — the worker stops at its next checkpoint. Wait for
+   `state: paused` (the page shows *"Pausing after the rows in flight are saved…"*), then
+   resume. Resuming a job that is genuinely running is refused rather than queued twice.
+3. **Failure detail is capped**: 200 failures per job in `failures`, 900 row ids kept for
+   retry. `failed` always holds the true count.
+4. **`total` is fixed at the first session.** After the 24-hour status expiry, a resume
+   recounts from its own start, so the percentage restarts from that point.
+5. **Staleness is a constant** (180 s), not a site setting; a very slow first row (huge
+   value, slow disk) can look stale. The message tells the operator to pause or resume.
+6. **Two jobs may read the same artifact at once.** Nothing locks the file. With
+   `import_type=upsert` that is safe; with `insert`, the second job reports the duplicates
+   as failures. Do not start the same artifact twice.
+7. **Polling, not realtime.** The page asks for the status every 1.2 s. One operator costs
+   nothing; it also means the page works with no websocket worker.
+8. **`import_skipped` records are never imported.** They are records the organizer could
+   not turn into a row (no password, or no email/username/phone); the page reports them by
+   reason so they are not silently lost.
+
+### 1.5 Evidence
+
+Local, in this repository (no bench available here):
+
+```
+python3 -m unittest datavault.tests.test_db_import   → Ran 58 tests … OK (skipped=9)
+pytest datavault/tests -q                            → 220 passed, 97 skipped, 189 subtests
+node --test datavault/tests/js/*.test.mjs            → 30 pass, 0 fail
+ruff check datavault/ ; ruff format --check          → clean (97 files)
+prettier 2.7.1 / eslint 8.44                         → clean
+@vue/compiler-sfc 3.5.48 + jsdom mount               → page renders, pause/pacing/check calls the API
+```
+
+On GitHub Actions, on a real bench with six databases:
+
+| Release | Run | Result |
+| --- | --- | --- |
+| `v2.1.0` (`59b48b0`) | [CI](https://github.com/josuecano22222-rgb/Datavault/actions/runs/52021937711) | **success** — MariaDB 10.11/11.4/11.8, PostgreSQL 14/16/18, including the 9 bench import tests |
+| `v2.1.1` (`f61c2d3`) | [CI](https://github.com/josuecano22222-rgb/Datavault/actions/runs/52022878253) | **success** — same matrix, plus browser tests on MariaDB 11.8 and PostgreSQL 18 |
+
+Compatibility with the producer
+([`record_parser`](https://github.com/RussellTCrivello/record_parser)), from its
+`src/organize.rs`: the table, the 15 columns and their order, `row_id INTEGER PRIMARY KEY`,
+`source_record_id INTEGER NOT NULL`, `TEXT NOT NULL DEFAULT ''` elsewhere, blank
+`entry_id`/`naming_series`, a derived-or-blank `type`, and verbatim values all match the
+contract; the two audit tables are now read, and the `frappe_import/1` marker is checked.
+
+---
+
+## Part 2 — Runbook
+
+Placeholders: `<site>` is the bench site, `<artifact>` the SQLite file produced by the
+organizer, `<job>` a job id from a status response. Run bench commands from the
+`frappe-bench` directory.
+
+### 2.1 Prerequisites
+
+```bash
+# A bench with Frappe v16 and a site (skip what you already have).
+pip install frappe-bench
+bench init --frappe-branch version-16 frappe-bench
+cd frappe-bench
+bench new-site <site> --db-type mariadb --db-root-password root --admin-password admin
+```
+
+The site database must be **MariaDB or PostgreSQL**; a Frappe site cannot run on SQLite
+(`docs/DATABASES.md`).
+
+### 2.2 Install or update the app
+
+```bash
+cd frappe-bench
+bench get-app datavault https://github.com/josuecano22222-rgb/Datavault   # first time
+# or, for an existing checkout:
+cd apps/datavault && git fetch --tags && git checkout v2.1.2 && cd ../..
+
+bench --site <site> install-app datavault        # first time
+bench --site <site> migrate                       # after an update: registers the new page
+bench build                                       # REQUIRED: builds datavault_import.bundle.js
+bench --site <site> clear-cache
+```
+
+`bench build` is not optional for the page: the page shell loads
+`datavault_import.bundle.js` lazily, and without it the page shows "could not be loaded".
+
+### 2.3 Run the test suites
+
+```bash
+# Source-only tests (they replace Frappe with stubs, and skip themselves when Frappe is
+# installed, so run them outside a bench environment):
+cd apps/datavault
+python3 -m venv /tmp/venv && /tmp/venv/bin/pip install pytest openpyxl xlrd jinja2
+/tmp/venv/bin/python -m pytest datavault/tests -q
+node --test datavault/tests/js/*.test.mjs
+
+# Real site: the 9 bench-only integration tests, which the source run skips.
+cd ../..
+bench --site <site> set-config allow_tests true
+bench --site <site> run-tests --app datavault
+# Only the import module:
+bench --site <site> run-tests --app datavault --module datavault.tests.test_db_import
+
+# Browser (Playwright, needs a served site):
+bench --site <site> execute frappe.db.set_value \
+  --args "['Installed Application', {'app_name': 'frappe'}, 'is_setup_complete', 1]"
+bench --site <site> serve --port 8000 --noreload &
+npm install --no-save --prefix /tmp/pw playwright@1.56.1
+PLAYWRIGHT_MODULE=/tmp/pw/node_modules/playwright \
+DATAVAULT_URL=http://127.0.0.1:8000 DATAVAULT_USER=Administrator DATAVAULT_PASSWORD=admin \
+  node --test apps/datavault/datavault/tests/browser/*.test.mjs
+
+# Lint and format (the repository pins ruff 0.14.10):
+/tmp/venv/bin/pip install "ruff==0.14.10"
+/tmp/venv/bin/ruff check datavault/ && /tmp/venv/bin/ruff format --check datavault/
+```
+
+Expected: `220 passed, 97 skipped` for the source run (the skip set depends on which
+optional libraries are installed), `30 pass` for the JS suites, and no failures on the
+site.
+
+### 2.4 Produce and inspect the artifact
+
+On the machine that holds the vault (the organizer is a separate Rust tool):
+
+```powershell
+# Windows PowerShell, from the record_parser checkout
+cargo build --release
+.\target\release\datavault.exe organize --vault .\vault.sqlite --output .\import.sqlite
+```
+
+```bash
+# Inspect the file with plain SQLite before the app sees it.
+sqlite3 import.sqlite "SELECT COUNT(*) FROM frappe_import;"
+sqlite3 import.sqlite "SELECT key, value FROM organize_summary ORDER BY key;"
+sqlite3 import.sqlite "SELECT reason, COUNT(*) FROM import_skipped GROUP BY reason;"
+sqlite3 import.sqlite "SELECT row_id, type, email_address, username, phone FROM frappe_import LIMIT 5;"
+```
+
+Copy it to the server, where the app can read it. The path is resolved **on the server**;
+the browser never uploads the file.
+
+```bash
+scp import.sqlite <user>@<server>:/home/frappe/artifacts/import.sqlite
+chmod 640 /home/frappe/artifacts/import.sqlite && chown frappe:frappe /home/frappe/artifacts/import.sqlite
+```
+
+### 2.5 Describe the artifact from the app
+
+```bash
+bench --site <site> execute datavault.db_import.inspect_database_api \
+  --kwargs "{'source_path': '/home/frappe/artifacts/import.sqlite'}"
+```
+
+The answer holds `rows`, `first_row_id`, `last_row_id`, `columns`, `format`
+(`frappe_import/1`), the organizer's `summary`, `skipped` (total and per reason), and a
+`preview` with the provider's own validation warnings. Nothing in it is a stored value.
+
+On the Desk page this is the **Check artifact** button, which prints the same in one line
+(`12,500 rows · 3 skipped · frappe_import/1`).
+
+### 2.6 Dry run
+
+```bash
+bench --site <site> execute datavault.db_import.import_database \
+  --kwargs "{'source_path': '/home/frappe/artifacts/import.sqlite', 'import_type': 'insert', 'limit': 500, 'dry_run': True}"
+```
+
+Reads 500 rows, reports what each would do, inserts nothing, and commits nothing. Repeat
+with `'import_type': 'upsert'` to see how many rows would update instead of insert.
+
+### 2.7 First real run, then the whole file
+
+```bash
+# 500 rows first, to prove the shape end to end.
+bench --site <site> execute datavault.db_import.import_database \
+  --kwargs "{'source_path': '/home/frappe/artifacts/import.sqlite', 'import_type': 'insert', 'limit': 500, 'batch_size': 100}"
+
+# Then the rest: resume after the last committed row id printed by the run above.
+bench --site <site> execute datavault.db_import.import_database \
+  --kwargs "{'source_path': '/home/frappe/artifacts/import.sqlite', 'import_type': 'insert', 'start_after': 500}"
+```
+
+`import_type` is `insert`, `update`, or `upsert` (the Desk labels *Insert New Records*,
+*Update Existing Records*, *Insert or Update Records* also work). For a large file, put it
+on the queue and watch it from the page:
+
+```bash
+# A worker for the long queue must be running, or the job will sit in `queued`.
+bench --site <site> worker --queue long --queue default &
+
+bench --site <site> execute datavault.db_import.import_database \
+  --kwargs "{'source_path': '/home/frappe/artifacts/import.sqlite', 'import_type': 'upsert', 'background': True, 'batch_size': 500, 'rows_per_second': 200}"
+```
+
+Optional keyword arguments: `batch_size` (500 default, 5000 max), `limit` (0 = all),
+`start_after` (resume point), `dry_run` (`False`), `background` (`False`), `rows_per_second`
+(0 = no ceiling).
+
+### 2.8 Watch it
+
+```bash
+# The whole status of one job.
+bench --site <site> execute datavault.db_import.get_database_import_status \
+  --kwargs "{'job_id': '<job>'}"
+
+# The current user's newest 20 jobs.
+bench --site <site> execute datavault.db_import.list_database_import_jobs
+```
+
+What to read in it: `state`, `processed`/`total`/`remaining`/`percent`,
+`elapsed_seconds` (working time only — it stops while paused), `rows_per_second`,
+`eta_seconds`, `created`/`updated`/`failed`, `last_row_id` (the resume point),
+`is_stale` (the worker has not reported for 180 s), `pause_requested`,
+`cancel_requested`, and `failures` (row id, provenance, value-free message).
+
+In the Desk: **Datavault Import** in the sidebar (or `/desk/datavault-import`). It polls
+about once a second and shows the progress bar, a ticking clock, time left, speed, the
+counters, the failed rows, and the recent imports of the current user.
+
+From the API (all of these take the session cookie/API key of the user who started the
+job; the control endpoints require `POST`):
+
+```bash
+curl -X POST https://<host>/api/method/datavault.db_import.get_database_import_status \
+  -H "Authorization: token <key>:<secret>" -d "job_id=<job>"
+```
+
+### 2.9 Control it
+
+```bash
+# Graceful pause: commits the rows in flight, records last_row_id, reports `paused`.
+bench --site <site> execute datavault.db_import.pause_database_import --kwargs "{'job_id': '<job>'}"
+
+# Continue from the last committed row.
+bench --site <site> execute datavault.db_import.resume_database_import --kwargs "{'job_id': '<job>'}"
+
+# Stop for good; a cancelled job cannot be resumed.
+bench --site <site> execute datavault.db_import.cancel_database_import --kwargs "{'job_id': '<job>'}"
+
+# Import only the rows this job reported as failed (a new job, linked by `retry_of`).
+bench --site <site> execute datavault.db_import.retry_failed_database_import --kwargs "{'job_id': '<job>'}"
+
+# Hold 150 rows per second, change it, or clear it with 0.
+bench --site <site> execute datavault.db_import.set_database_import_pacing \
+  --kwargs "{'job_id': '<job>', 'rows_per_second': 150}"
+```
+
+`pause` and `cancel` take effect at the next checkpoint: a batch boundary (500 rows by
+default) or every 100 rows while a pace is set. Wait for `paused` before resuming, and use
+`start_after` from `last_row_id` if you would rather resume by hand.
+
+### 2.10 Verify the import
+
+```bash
+# How many entries the site holds now.
+bench --site <site> mariadb --execute "SELECT COUNT(*) FROM \`tabDatavault Entry\`;"
+
+# The rows the job says it failed, as ids the artifact can be checked against.
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job>'}" \
+  | python3 -c "import json,sys; s=json.load(sys.stdin); print(s['failed'], 'failed of', s['total']); print(s['failures'][:5])"
+```
+
+Then in the Desk: **All Entries** for the newest rows, **Datavault Search** to find a few
+values, and **Export** for a spot check. Re-running the same artifact with
+`'import_type': 'upsert'` must update, not duplicate — check the entry count is unchanged.
+
+### 2.11 Troubleshooting
+
+| Message | Cause | Action |
+| --- | --- | --- |
+| `The SQLite artifact does not exist: …` | path resolved on the server, not your laptop | copy the file to the server; check the absolute path and the `frappe` user's read permission |
+| `The artifact is locked by another process; try again once it is free` | a copy still in flight, or a busy share | wait for the copy to finish, retry |
+| `The artifact is not a readable SQLite database` | not a SQLite file, or truncated | re-run `datavault organize`; check with `sqlite3 <artifact> "PRAGMA integrity_check;"` |
+| `The artifact is missing columns: …` | older or hand-made file | regenerate with the organizer; the missing names are listed |
+| `This artifact is format frappe_import/2; this app reads frappe_import/1` | the organizer is newer than the app | update the app (`git checkout v2.1.2` + `bench migrate`) |
+| `The artifact has no frappe_import table` | wrong file | point at the organizer's output, not the vault |
+| `This import is still running` on resume | the pause has not landed yet | wait for `paused` |
+| `This import has already finished` | completed jobs cannot be resumed or paced | start a new job, or retry the failed rows |
+| `This import reached its row limit` | the job's own `limit` is used up | start a new job with `start_after` = `last_row_id` |
+| `You do not have permission to create or update Datavault Entry` | the user lacks the `import` right plus `create`/`write` | grant the System Manager role, or use an operator account that has it |
+| the job stays `queued` | no worker on the `long` queue | `bench --site <site> worker --queue long` |
+| `is_stale: true` | the worker stopped reporting | check `bench doctor` / the worker log; resume if it is gone |
+| the page says it could not be loaded | assets were not built | `bench build` (then hard-refresh the browser) |
+
+### 2.12 Roll back
+
+```bash
+# Stop the import first, if one is running.
+bench --site <site> execute datavault.db_import.cancel_database_import --kwargs "{'job_id': '<job>'}"
+
+# Return to the previous release.
+cd apps/datavault && git checkout v2.1.1 && cd ../..
+bench --site <site> migrate && bench build && bench --site <site> clear-cache
+```
+
+The import writes ordinary `Datavault Entry` and value records, so removing them is a
+normal deletion of those documents (by their own permission rules); nothing about the
+import is stored in a table of its own, and no patch or field is involved.

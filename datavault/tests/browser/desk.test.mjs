@@ -217,3 +217,17 @@ test("the console opens without errors", async () => {
   await page.waitForTimeout(3000);
   assert.deepEqual(pageErrors, []);
 });
+
+test("the database import page opens without errors", async () => {
+  await page.goto(`${base}/desk/datavault-import`);
+  await page.waitForFunction(
+    () => document.body.innerText.includes("Database import"),
+    null,
+    { timeout: 60000 }
+  );
+  await page.waitForTimeout(3000);
+  const text = await page.evaluate(() => document.body.innerText);
+  assert.match(text, /Start an import/);
+  assert.match(text, /Recent imports/);
+  assert.deepEqual(pageErrors, []);
+});

@@ -298,10 +298,15 @@ class _RunnerHarness(unittest.TestCase):
 			if old is not None:
 				sys.modules[name] = old
 
-	def _queued_job(self, rows, **kwargs):
+	def _artifact(self, name="second.sqlite"):
+		"""A fresh artifact path beside the default one, for a second job in one test."""
+
+		return os.path.join(os.path.dirname(self.artifact), name)
+
+	def _queued_job(self, rows, path=None, **kwargs):
 		"""Start a background job without running it, and return its id and worker args."""
 
-		_write_artifact(self.artifact, rows)
+		_write_artifact(path or self.artifact, rows)
 		status = self.module.import_database(self.artifact, background=True, **kwargs)
 		# ``queue`` and ``timeout`` are enqueue's own keywords, not the worker's.
 		worker = {
@@ -655,6 +660,23 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		self.assertEqual(stopped["processed"], 0)
 		self.assertEqual(self.db.commits, 0)
 
+	def test_a_row_limited_job_keeps_its_cap_across_two_pauses(self):
+		job_id, kwargs = self._queued_job(self._rows(10), batch_size=2, limit=6)
+		# Every session pauses after its first batch, so the cap is exercised three times.
+		self.provider.hook = lambda doc: self.module._set_control(job_id, pause=True)
+		first = self.module.run_background(**kwargs)
+		self.assertEqual((first["state"], first["processed"], first["row_limit"]), ("paused", 2, 6))
+		second = self.module.resume_database_import(job_id, background=False)
+		self.assertEqual((second["state"], second["processed"], second["row_limit"]), ("paused", 4, 6))
+
+		self.provider.hook = None
+		third = self.module.resume_database_import(job_id, background=False)
+		# Two of the six rows were still owed; the cap did not shrink on the resumes.
+		self.assertEqual((third["state"], third["processed"], third["created"]), ("completed", 6, 6))
+		self.assertEqual(self.db.commits, 3)
+		with self.assertRaises(self.frappe.ValidationError):
+			self.module.resume_database_import(job_id, background=False)
+
 	def test_resume_refuses_a_finished_import(self):
 		_write_artifact(self.artifact, self._rows(2))
 		result = self.module.import_database(self.artifact)
@@ -671,7 +693,26 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		self.assertEqual(self.db.commits, 3)
 		self.assertAlmostEqual(sum(clock.sleeps), 5.0, delta=0.5)
 		self.assertTrue(all(0 < seconds <= self.module.PACING_SLICE_SECONDS for seconds in clock.sleeps))
-		self.assertEqual(self.module.set_database_import_pacing(job_id, 0)["target_rows_per_second"], 0)
+		# A finished job takes no more pacing, but a queued one still does.
+		with self.assertRaises(self.frappe.ValidationError):
+			self.module.set_database_import_pacing(job_id, 0)
+		idle, _kwargs = self._queued_job(self._rows(2), path=self._artifact("idle.sqlite"))
+		self.assertEqual(self.module.set_database_import_pacing(idle, 25)["target_rows_per_second"], 25)
+		self.assertEqual(self.module.set_database_import_pacing(idle, 0)["target_rows_per_second"], 0)
+
+	def test_the_artifact_error_says_when_the_file_is_busy(self):
+		busy = self.module._artifact_error(sqlite3.OperationalError("database is locked"))
+		self.assertIn("locked", str(busy))
+		broken = self.module._artifact_error(sqlite3.DatabaseError("file is not a database"))
+		self.assertIn("not a readable SQLite database", str(broken))
+
+	def test_pacing_is_refused_on_a_finished_job(self):
+		_write_artifact(self.artifact, self._rows(2))
+		result = self.module.import_database(self.artifact)
+		with self.assertRaises(self.frappe.ValidationError):
+			self.module.set_database_import_pacing(result["job_id"], 5)
+		job_id, _kwargs = self._queued_job(self._rows(2), path=self._artifact("queued.sqlite"))
+		self.assertEqual(self.module.set_database_import_pacing(job_id, 5)["target_rows_per_second"], 5)
 
 	def test_pacing_validation_and_pause_while_waiting(self):
 		job_id, _kwargs = self._queued_job(self._rows(2))
