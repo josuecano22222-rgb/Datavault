@@ -83,6 +83,157 @@ without it.
 | Update Existing Records | The row is refused | |
 | Insert or Update Records | A new entry is created | A complete row only updates an entry with the same fields. Use Insert New Records to store several passwords for one login |
 
+### Direct database import
+
+A whole-database load skips the workbook parser. The Rust CLI `datavault organize`
+(in `record_parser`) turns organized files into a SQLite artifact, and Frappe reads
+that artifact directly.
+
+#### The artifact contract
+
+The file holds one table, `frappe_import`, whose columns are the provider
+fieldnames:
+
+`row_id`, `source_record_id`, `source_path`, `source_line`, `entry_id`,
+`naming_series`, `type`, `url_name`, `domain_name`, `email_address`, `username`,
+`phone`, `password`, `ipv4_or_ipv6`, `unknown`.
+
+Multi-value fields are exploded upstream, so every row holds one value per field.
+
+- `row_id` is the integer ordering key. Rows are read and committed in this order,
+  which is what makes `start_after` a resume point.
+- `entry_id` becomes the import's **Entry ID** column. Leave it empty on a load that
+  only inserts.
+- `type` is optional; without it the type is inferred from the row's populated
+  fields, exactly as for a spreadsheet row.
+- `source_record_id`, `source_path`, and `source_line` are provenance. They label a
+  failed row and are never imported; an artifact may omit them for privacy.
+- Empty cells are dropped, so an update keeps the value already stored.
+- The file is opened read-only (`mode=ro`). An import never modifies the artifact.
+
+Every non-provenance column must be present, and the reader refuses the file with a
+message naming the missing ones. Each row is still handed to
+`DatavaultEntryImportProvider.import_row`, so validation, type inference, value
+reuse, password handling, and permission checks are the same as in the Excel path.
+
+#### Running it
+
+```bash
+bench --site <site> execute datavault.db_import.import_database --kwargs "{'source_path': '/path/artifact.sqlite', 'import_type': 'insert'}"
+```
+
+`import_type` is `insert`, `update`, or `upsert`; the Frappe labels **Insert New
+Records**, **Update Existing Records**, and **Insert or Update Records** work too.
+An update row finds its entry by the rules above (an ID, or the values in the row),
+so re-running the same artifact with `import_type='upsert'` updates those entries
+instead of creating a second copy.
+
+Optional keyword arguments:
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `batch_size` | 500 | Rows per transaction, capped at 5000, with one commit per batch |
+| `limit` | 0 (all rows) | Import at most this many rows |
+| `start_after` | 0 | Resume after this `row_id` |
+| `dry_run` | `False` | Report what each row would do; nothing is inserted, updated, or committed |
+| `background` | `False` | Queue the load on Frappe's long queue instead of running in the console |
+| `rows_per_second` | 0 (no limit) | Pace the import from the start; `set_database_import_pacing` changes it while it runs |
+
+Resuming is safe because order and commits follow `row_id`: pass the `last_row_id`
+of one session as `start_after` of the next. A dry run performs the update-target
+lookup and the row analysis only, so it writes no records and no commits and still
+reports every row as created, updated, or failed.
+
+A failing row never stops its batch. The result counts every row and `state` is
+`completed` or `completed_with_errors`; each failure carries its `row_id`, its
+provenance, and a value-free message. Stored values are never logged or returned:
+a validation message is shown, and any other exception is reported by class name
+only. A batch that loses a race with another transaction is retried with a fresh
+transaction, and a savepoint per row keeps a PostgreSQL transaction usable after a
+bad row.
+
+#### Watching and controlling a run
+
+Every run has a job id and publishes its status to the site cache, whether it runs
+inline or on the long queue. A status carries the state, the counters, the clock, and
+what a person watches:
+
+```json
+{"job_id": "3f9c0d8a4b7e2c15", "state": "running", "processed": 12500, "total": 40000,
+ "remaining": 27500, "percent": 31.3, "elapsed_seconds": 214.5, "rows_per_second": 58.3,
+ "eta_seconds": 472.1, "created": 12480, "updated": 1, "failed": 19,
+ "retryable_failures": 19, "is_stale": false, "batch_size": 500, "dry_run": false,
+ "import_type": "upsert", "last_row_id": 12734, "pause_requested": false}
+```
+
+- `elapsed_seconds` counts only time spent working. A pause stops the clock, so the
+  reported speed and the time left stay honest instead of decaying while it waits.
+- `is_stale` turns true when a running job has not reported for three minutes, so a
+  worker that died is visible instead of looking merely slow. `list_database_import_jobs`
+  keeps the newest 20 jobs of the current user for the Desk page, and a job's status
+  expires after a day.
+- `state` is `queued`, `running`, `paused`, `cancelled`, `failed`, `completed`, or
+  `completed_with_errors`.
+
+**Pause is graceful.** The worker stops at the next checkpoint (every 500 rows, or
+every 100 while a pace is set), commits the rows in flight, records `last_row_id`, and
+reports `paused`. `resume` continues from that row, so no row is imported twice and
+none is lost. **Cancel** commits the same way but reports `cancelled` and cannot be
+resumed. **Retry** imports only the rows a job reported as failed, as a new job linked
+by `retry_of`; the last 900 failed row ids are kept for it. **Pacing** sets a
+rows-per-second ceiling: while a pace is set, every checkpoint commits, which keeps
+transactions short and the observed rate smooth, and the pace can be lowered, raised,
+or cleared while the import runs.
+
+From the bench console:
+
+```bash
+# Start a paced background load, then read and steer it by its job id.
+bench --site <site> execute datavault.db_import.import_database --kwargs "{'source_path': '/path/artifact.sqlite', 'import_type': 'upsert', 'rows_per_second': 200, 'background': True}"
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job id>'}"
+bench --site <site> execute datavault.db_import.pause_database_import --kwargs "{'job_id': '<job id>'}"
+bench --site <site> execute datavault.db_import.resume_database_import --kwargs "{'job_id': '<job id>'}"
+```
+
+The same controls are reachable from the API for an operator who has put the artifact
+on the server:
+
+| Method | Kind | Meaning |
+| --- | --- | --- |
+| `import_database_api` | `POST` | Start a load, in the background by default, and return its first status |
+| `get_database_import_status` | `GET` | Counters, clock, and controls of one job of the current user |
+| `list_database_import_jobs` | `GET` | The current user's newest 20 jobs |
+| `pause_database_import` | `POST` | Stop after the rows in flight, keep the position |
+| `resume_database_import` | `POST` | Continue a paused or failed job from its last committed row |
+| `cancel_database_import` | `POST` | Stop for good after the rows in flight |
+| `retry_failed_database_import` | `POST` | Import only the rows that job reported as failed |
+| `set_database_import_pacing` | `POST` | Set or clear a running job's rows per second |
+| `inspect_database_api` | `GET` | Row count, columns, and the provider's preview warnings for the first rows |
+
+Every method requires the `import` right on **Datavault Entry** plus `create` or
+`write`, the same combination Frappe's Data Import checks. A job's cache key includes
+the user who started it, so one user cannot read or steer another user's import: an
+unknown and another user's job both answer "status was not found".
+
+The Excel/CSV path above is unchanged: Data Import, the provider, and the
+whitespace-preserving reader still handle `.xlsx`, `.xls`, and `.csv` exactly as
+before.
+
+#### The import page
+
+**Datavault Import** (System Manager) is a Vue page in Frappe's native Page shell, so
+it needs no separate application. It polls the status about once a second and shows
+the progress bar, the ticking elapsed clock, the time left, the average speed, the
+created, updated, failed, and remaining counters, and the failed-row table. A running
+import can be paused, resumed, cancelled, retried, and paced from the page, and the
+recent imports of the current user are listed below with their state. After changing
+the frontend source, run:
+
+```bash
+bench build
+```
+
+
 ### Native list, export, and print
 
 The Entry list keeps Frappe's native filters, Data Import, export, and print

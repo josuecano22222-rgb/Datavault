@@ -1,0 +1,1373 @@
+"""Whole-database import of the SQLite artifact written by ``datavault organize``.
+
+The spreadsheet path is unchanged: Frappe's Data Import, ``datavault.import_provider``,
+and ``datavault.import_runtime`` keep handling Excel and CSV.  A whole-database load
+skips the workbook parser and reads the artifact directly, but every row is still
+handed to the same ``DatavaultEntryImportProvider.import_row``, so validation, type
+inference, value reuse, permission checks, and password handling stay in one place.
+
+Rows are read in ``row_id`` order from a read-only SQLite connection, imported in
+bounded batches, and committed once per batch.  One commit per batch keeps finished
+rows after a crash, makes ``start_after`` a safe resume point, and means a single bad
+row can never stop the batch: it is reported and the next row is attempted.
+
+Long loads are meant to be watched.  Every job has an id and a status record with
+rows processed, created, updated, failed, elapsed time, throughput, and an estimate of
+the time left; ``list_database_import_jobs`` and ``get_database_import_status`` read
+it, and ``bench --site <site> execute`` prints the same dictionary.  A running job can
+be paused (it stops after the rows in flight, commits them, and keeps its place),
+resumed, cancelled, paced (a rows-per-second ceiling), or asked to retry only the rows
+that failed.  The same controls are whitelisted here, so the Desk import page, an API
+call, and ``bench --site <site> execute`` all steer one running import.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import sqlite3
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import frappe
+
+from datavault.api.security import has_permission, is_true, require_authentication, require_permission
+from datavault.api.transactions import (
+	MAX_ATTEMPTS,
+	is_conflict,
+	rollback_to_savepoint,
+	wait_before_retry,
+)
+from datavault.datavault_config import PRIMARY_DOCTYPE, DatavaultValidationError
+from datavault.db_import_contract import (
+	ARTIFACT_COLUMNS,
+	ARTIFACT_TABLE,
+	ARTIFACT_VALUE_COLUMNS,
+	missing_columns,
+	row_reference,
+	row_to_import,
+)
+from datavault.import_utils import analyze_import_row, complete_import_row
+from datavault.translation import _
+
+#: Rows per transaction. Big enough that commits disappear from the profile, small
+#: enough that a crash loses little work.
+DEFAULT_BATCH_SIZE: int = 500
+MAX_BATCH_SIZE: int = 5000
+
+#: Rows the preview/validate step looks at.
+DEFAULT_PREVIEW_ROWS: int = 200
+
+#: Failures kept in the status dictionary; ``failed`` is always the real total.
+MAX_REPORTED_ROWS: int = 200
+
+#: Row ids kept for "retry the failed rows". 900 stays below SQLite's legacy
+#: 999-parameter limit for the reader's IN() filter.
+MAX_RETRY_ROWS: int = 900
+
+#: Jobs remembered per user for the Desk import page.
+MAX_JOB_HISTORY: int = 20
+
+STATUS_TTL_SECONDS: int = 24 * 60 * 60
+
+#: Long enough for a multi-million-row artifact; the CLI is the usual way in, and
+#: ``start_after`` resumes a job that hit this limit.
+JOB_TIMEOUT_SECONDS: int = 2 * 60 * 60
+
+#: A running job that has not reported for this long is treated as dead.
+STALE_AFTER_SECONDS: int = 180
+
+#: Rows between two control checks, and between two commits while pacing.
+CHECKPOINT_ROWS: int = 100
+
+#: Longest sleep in one pacing slice, so pause and cancel stay responsive.
+PACING_SLICE_SECONDS: float = 0.25
+
+MAX_ROWS_PER_SECOND: float = 10000.0
+MIN_ROWS_PER_SECOND: float = 0.01
+
+# The provider compares these exact Frappe Data Import labels. They must stay equal
+# to ``_UPDATE``/``_UPSERT`` in datavault.import_provider; test_db_import asserts it.
+INSERT: str = "Insert New Records"
+UPDATE: str = "Update Existing Records"
+UPSERT: str = "Insert or Update Records"
+
+_IMPORT_TYPES: dict[str, str] = {
+	"insert": INSERT,
+	"insert new records": INSERT,
+	"update": UPDATE,
+	"update existing records": UPDATE,
+	"upsert": UPSERT,
+	"insert or update records": UPSERT,
+}
+
+#: Nothing more will run for a job in one of these states.
+FINISHED_STATES: tuple[str, ...] = ("completed", "completed_with_errors", "cancelled")
+#: A job in one of these states is not executing right now.
+STOPPED_STATES: tuple[str, ...] = (*FINISHED_STATES, "paused", "failed")
+#: A job in one of these states has a worker or is waiting for one.
+ACTIVE_STATES: tuple[str, ...] = ("queued", "running")
+
+#: Exceptions whose messages quote stored text (a duplicate value, a long value).
+#: They are ValidationErrors but must never be shown or logged.
+_QUOTING_ERRORS: frozenset[str] = frozenset(
+	{
+		"DuplicateEntryError",
+		"UniqueValidationError",
+		"IntegrityError",
+		"DataError",
+		"DataTooLongException",
+		"OperationalError",
+	}
+)
+
+
+class ArtifactError(frappe.ValidationError):
+	"""The artifact is missing, unreadable, or does not match the contract.
+
+	Its message names a path or a column only, so it is safe to show and log.
+	"""
+
+
+def _provider():
+	"""Return the import provider registered for Datavault Entry.
+
+	Frappe resolves the ``data_import_providers`` hook, so a site that registers a
+	replacement provider imports through it as well.
+	"""
+
+	from frappe.core.doctype.data_import.import_provider import get_import_provider
+
+	provider = get_import_provider(PRIMARY_DOCTYPE)
+	if provider is None:
+		frappe.throw(_("Datavault Entry has no registered import provider"), frappe.ValidationError)
+	return provider
+
+
+def _require_import_permission() -> None:
+	"""Require what Frappe's Data Import requires, plus the right to change a row.
+
+	The DocType declares ``import``, ``create``, and ``write`` for System Manager, and
+	``allow_import`` is set, so ``require_permission`` behaves exactly as the Desk
+	import does. An Administrator bypasses the role check, as everywhere in Frappe.
+	"""
+
+	require_authentication()
+	if not frappe.get_meta(PRIMARY_DOCTYPE).allow_import:
+		frappe.throw(_("Data Import is not allowed for {0}").format(PRIMARY_DOCTYPE), frappe.PermissionError)
+	require_permission(PRIMARY_DOCTYPE, "import")
+	if not (has_permission(PRIMARY_DOCTYPE, "create") or has_permission(PRIMARY_DOCTYPE, "write")):
+		frappe.throw(
+			_("You do not have permission to create or update {0}").format(PRIMARY_DOCTYPE),
+			frappe.PermissionError,
+		)
+
+
+def _provider_import_type(import_type: Any) -> str:
+	"""Return the Frappe label for insert, update, or upsert."""
+
+	label = _IMPORT_TYPES.get(str(import_type or "insert").strip().casefold())
+	if not label:
+		frappe.throw(_("Invalid Datavault import type"), frappe.ValidationError)
+	return label
+
+
+def _whole_number(value: Any, *, label: str) -> int:
+	try:
+		number = int(value or 0)
+	except (TypeError, ValueError):
+		frappe.throw(_("{0} must be a whole number").format(label), frappe.ValidationError)
+	if number < 0:
+		frappe.throw(_("{0} cannot be negative").format(label), frappe.ValidationError)
+	return number
+
+
+def _batch_size(value: Any) -> int:
+	size = _whole_number(value, label=_("Batch size"))
+	if not size:
+		return DEFAULT_BATCH_SIZE
+	return min(size, MAX_BATCH_SIZE)
+
+
+def _row_limit(value: Any) -> int:
+	"""Return a row cap, where 0 means no cap."""
+
+	if value in (None, ""):
+		return 0
+	return _whole_number(value, label=_("Row limit"))
+
+
+def _validated_rate(value: Any) -> float:
+	"""Return a rows-per-second ceiling, where 0 means no ceiling."""
+
+	if value in (None, "", False):
+		return 0.0
+	try:
+		rate = float(value)
+	except (TypeError, ValueError):
+		frappe.throw(_("Rows per second must be a number"), frappe.ValidationError)
+	if rate < 0:
+		frappe.throw(_("Rows per second cannot be negative"), frappe.ValidationError)
+	if rate > MAX_ROWS_PER_SECOND:
+		frappe.throw(
+			_("Set at most {0} rows per second").format(int(MAX_ROWS_PER_SECOND)),
+			frappe.ValidationError,
+		)
+	if 0 < rate < MIN_ROWS_PER_SECOND:
+		frappe.throw(
+			_("Set at least {0} rows per second, or 0 for no ceiling").format(MIN_ROWS_PER_SECOND),
+			frappe.ValidationError,
+		)
+	return round(rate, 2)
+
+
+def _source_path(source_path: Any) -> str:
+	"""Return the artifact's absolute path, after checking that it is a file."""
+
+	path = str(source_path or "").strip()
+	if not path:
+		frappe.throw(_("Provide the path of the SQLite artifact"), ArtifactError)
+	absolute = os.path.abspath(path)
+	if not os.path.isfile(absolute):
+		frappe.throw(_("The SQLite artifact does not exist: {0}").format(absolute), ArtifactError)
+	return absolute
+
+
+def _connect(path: str) -> sqlite3.Connection:
+	"""Open the artifact read-only so an import can never modify the CLI's output."""
+
+	connection = sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True, timeout=10)
+	connection.row_factory = sqlite3.Row
+	connection.execute("PRAGMA query_only = ON")
+	return connection
+
+
+def _column_info(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+	rows = connection.execute(f"PRAGMA table_info('{ARTIFACT_TABLE}')").fetchall()  # nosemgrep
+	return [(str(row[1]), str(row[2] or "")) for row in rows]
+
+
+def _columns(connection: sqlite3.Connection) -> list[str]:
+	return [name for name, _declared in _column_info(connection)]
+
+
+def _require_columns(connection: sqlite3.Connection) -> None:
+	info = _column_info(connection)
+	columns = [name for name, _declared in info]
+	if not columns:
+		frappe.throw(_("The artifact has no {0} table").format(ARTIFACT_TABLE), ArtifactError)
+	missing = missing_columns(columns)
+	if missing:
+		frappe.throw(_("The artifact is missing columns: {0}").format(", ".join(missing)), ArtifactError)
+	for name, declared in info:
+		# Order and resume compare row_id in SQL, so text would sort "10" before "9".
+		if name.casefold() == "row_id" and any(
+			token in declared.upper() for token in ("TEXT", "CHAR", "CLOB")
+		):
+			frappe.throw(
+				_("The artifact's row_id column must be an integer, not {0}").format(declared),
+				ArtifactError,
+			)
+
+
+def _row_filter(row_ids: Sequence[int] | None) -> tuple[str, list[int]]:
+	"""Return the SQL fragment and bound values that restrict a run to some rows."""
+
+	if not row_ids:
+		return "", []
+	placeholders = ", ".join("?" for _ in row_ids)
+	return f" AND row_id IN ({placeholders})", [int(row_id) for row_id in row_ids]
+
+
+def _stream_rows(
+	connection: sqlite3.Connection,
+	after_row_id: int,
+	batch_size: int,
+	limit: int,
+	row_ids: Sequence[int] | None = None,
+) -> Iterator[Mapping[str, Any]]:
+	"""Yield rows after ``after_row_id`` in ``row_id`` order, one batch at a time."""
+
+	# Only module constants are interpolated; the cursor value stays bound.
+	select = ", ".join(f'"{column}"' for column in ARTIFACT_COLUMNS)
+	restriction, values = _row_filter(row_ids)
+	sql = f"SELECT {select} FROM {ARTIFACT_TABLE} WHERE row_id > ?{restriction} ORDER BY row_id"  # nosemgrep
+	cursor = connection.execute(sql, (int(after_row_id or 0), *values))
+	remaining = limit
+	while True:
+		size = batch_size if not remaining else min(batch_size, remaining)
+		rows = cursor.fetchmany(size)
+		if not rows:
+			return
+		for row in rows:
+			yield dict(row)
+		if remaining:
+			remaining -= len(rows)
+			if remaining <= 0:
+				return
+
+
+def _count_rows(
+	connection: sqlite3.Connection,
+	after_row_id: int,
+	limit: int,
+	row_ids: Sequence[int] | None = None,
+) -> int:
+	restriction, values = _row_filter(row_ids)
+	sql = f"SELECT COUNT(*) FROM {ARTIFACT_TABLE} WHERE row_id > ?{restriction}"  # nosemgrep
+	total = int(connection.execute(sql, (int(after_row_id or 0), *values)).fetchone()[0] or 0)
+	return min(total, limit) if limit else total
+
+
+def iter_artifact_rows(
+	source_path: str,
+	*,
+	after_row_id: int = 0,
+	batch_size: int = DEFAULT_BATCH_SIZE,
+	limit: int = 0,
+) -> Iterator[Mapping[str, Any]]:
+	"""Yield the artifact's rows without importing them.
+
+	The connection is read-only, the order is ``row_id``, and only one batch is held
+	in memory at a time.
+	"""
+
+	path = _source_path(source_path)
+	with contextlib.closing(_connect(path)) as connection:
+		_require_columns(connection)
+		yield from _stream_rows(
+			connection,
+			_whole_number(after_row_id, label=_("Start row id")),
+			_batch_size(batch_size),
+			_row_limit(limit),
+		)
+
+
+def artifact_summary(source_path: str) -> dict[str, Any]:
+	"""Describe the artifact without reading a single stored value."""
+
+	path = _source_path(source_path)
+	try:
+		with contextlib.closing(_connect(path)) as connection:
+			_require_columns(connection)
+			columns = _columns(connection)
+			row = connection.execute(
+				f"SELECT COUNT(*) AS rows, MIN(row_id) AS first_row_id, MAX(row_id) AS last_row_id "  # nosemgrep
+				f"FROM {ARTIFACT_TABLE}"
+			).fetchone()
+	except sqlite3.DatabaseError:
+		frappe.throw(_("The artifact is not a readable SQLite database"), ArtifactError)
+	return {
+		"table": ARTIFACT_TABLE,
+		"rows": int(row["rows"] or 0),
+		"first_row_id": row["first_row_id"],
+		"last_row_id": row["last_row_id"],
+		"columns": columns,
+		"value_columns": list(ARTIFACT_VALUE_COLUMNS),
+	}
+
+
+def _safe_error(exc: BaseException) -> str:
+	"""Describe a failure without repeating a stored value.
+
+	The provider composes its validation messages from field labels and type names, so
+	those are shown. Everything else, including the database errors that quote a value,
+	is reported by class name only.
+	"""
+
+	if isinstance(exc, DatavaultValidationError):
+		return str(exc)
+	if isinstance(exc, frappe.ValidationError) and not _quotes_stored_text(exc):
+		return str(exc)
+	return type(exc).__name__
+
+
+def _quotes_stored_text(exc: BaseException) -> bool:
+	return any(cls.__name__ in _QUOTING_ERRORS for cls in type(exc).__mro__)
+
+
+def _is_job_timeout(exc: BaseException) -> bool:
+	try:
+		from rq.timeouts import JobTimeoutException
+	except ImportError:
+		return False
+	return isinstance(exc, JobTimeoutException)
+
+
+def _cache_key(job_id: str, suffix: str = "status") -> str:
+	return f"datavault:db-import:{frappe.session.user}:{job_id}:{suffix}"
+
+
+def _jobs_key() -> str:
+	return f"datavault:db-import:{frappe.session.user}:jobs"
+
+
+def _job_name(job_id: Any) -> str:
+	"""Return a cleaned job id, or fail open with a clear message."""
+
+	name = str(job_id or "").strip()
+	if not name:
+		frappe.throw(_("Provide the import job id"), frappe.ValidationError)
+	return name
+
+
+def _set_status(job_id: str, status: dict[str, Any]) -> None:
+	# The timestamp is the heartbeat a reader falls back to when no worker is running.
+	status["updated_at"] = int(time.time())
+	frappe.cache().set_value(_cache_key(job_id), status, expires_in_sec=STATUS_TTL_SECONDS)
+
+
+def _beat(job_id: str | None) -> None:
+	"""Record that a live worker is still working, cheaply enough to do often."""
+
+	if not job_id:
+		return
+	frappe.cache().set_value(
+		_cache_key(job_id, "heartbeat"), int(time.time()), expires_in_sec=STATUS_TTL_SECONDS
+	)
+
+
+def _heartbeat(job_id: str) -> float:
+	value = frappe.cache().get_value(_cache_key(job_id, "heartbeat"))
+	try:
+		return float(value or 0)
+	except (TypeError, ValueError):
+		return 0.0
+
+
+def _remember_job(job_id: str | None) -> None:
+	"""Keep the newest job ids for the Desk import page, newest first."""
+
+	if not job_id:
+		return
+	recent = [name for name in (frappe.cache().get_value(_jobs_key()) or []) if name != job_id]
+	recent.insert(0, job_id)
+	frappe.cache().set_value(_jobs_key(), recent[:MAX_JOB_HISTORY], expires_in_sec=STATUS_TTL_SECONDS)
+
+
+def _stored_status(job_id: Any) -> dict[str, Any] | None:
+	name = str(job_id or "").strip()
+	if not name:
+		return None
+	status = frappe.cache().get_value(_cache_key(name))
+	return status if isinstance(status, dict) else None
+
+
+def _require_status(job_id: Any) -> dict[str, Any]:
+	"""Return a job's stored status, or fail closed."""
+
+	status = _stored_status(job_id)
+	if status is None:
+		frappe.throw(_("Database import status was not found"), frappe.NotFoundError)
+	return status
+
+
+def _control(job_id: str | None) -> dict[str, Any]:
+	"""Return the requested controls for a job (pause, cancel, pacing)."""
+
+	if not job_id:
+		return {}
+	control = frappe.cache().get_value(_cache_key(job_id, "control"))
+	return control if isinstance(control, dict) else {}
+
+
+def _set_control(job_id: str, **changes: Any) -> dict[str, Any]:
+	control = dict(_control(job_id))
+	control.update(changes)
+	frappe.cache().set_value(_cache_key(job_id, "control"), control, expires_in_sec=STATUS_TTL_SECONDS)
+	return control
+
+
+def _decision(control: Mapping[str, Any]) -> str:
+	if control.get("cancel"):
+		return "cancel"
+	if control.get("pause"):
+		return "pause"
+	return "run"
+
+
+def _control_decision(job_id: str | None) -> str:
+	return _decision(_control(job_id))
+
+
+def _rate(control: Mapping[str, Any]) -> float:
+	"""Return the pace a control record asks for, where 0 means as fast as possible."""
+
+	try:
+		rate = float(control.get("rows_per_second") or 0)
+	except (TypeError, ValueError):
+		return 0.0
+	return max(0.0, min(rate, MAX_ROWS_PER_SECOND))
+
+
+def _new_status(
+	job_id: str | None,
+	source_path: str,
+	import_type: str,
+	dry_run: bool,
+	start_after: int,
+	state: str = "running",
+) -> dict[str, Any]:
+	return {
+		"job_id": job_id,
+		"state": state,
+		"dry_run": dry_run,
+		"import_type": import_type,
+		"source_path": source_path,
+		"batch_size": 0,
+		"row_limit": 0,
+		"start_row_id": start_after,
+		"last_row_id": start_after,
+		"total": 0,
+		"processed": 0,
+		"created": 0,
+		"updated": 0,
+		"failed": 0,
+		# Only MAX_REPORTED_ROWS failures are kept; ``failed`` is the real total.
+		"failures": [],
+		# Only MAX_RETRY_ROWS ids are kept, for retry_failed_database_import.
+		"failed_row_ids": [],
+		# Set for a job that only visits the rows that failed before.
+		"row_ids": [],
+		"retry_of": None,
+		"validation": {"warnings": 0, "samples": []},
+		# The clock stops while a job is paused, so elapsed time is time spent working.
+		"elapsed_before": 0.0,
+		"active_since": None,
+		"started_at": None,
+		"updated_at": int(time.time()),
+		"paused_at": None,
+		"cancelled_at": None,
+		"finished_at": None,
+		"error": None,
+	}
+
+
+def _start_clock(status: dict[str, Any], start_row_id: int) -> None:
+	now = time.time()
+	if not status.get("started_at"):
+		status["started_at"] = int(now)
+	status["state"] = "running"
+	status["active_since"] = now
+	status["last_row_id"] = max(int(status.get("last_row_id") or 0), int(start_row_id or 0))
+
+
+def _stop_clock(status: dict[str, Any]) -> None:
+	active_since = status.get("active_since")
+	if not active_since:
+		status["active_since"] = None
+		return
+	status["elapsed_before"] = float(status.get("elapsed_before") or 0) + max(
+		0.0, time.time() - float(active_since)
+	)
+	status["active_since"] = None
+
+
+def _elapsed(status: Mapping[str, Any], now: float | None = None) -> float:
+	"""Return the seconds this job has spent working, excluding paused time."""
+
+	now = time.time() if now is None else now
+	elapsed = float(status.get("elapsed_before") or 0)
+	active_since = status.get("active_since")
+	if active_since:
+		elapsed += max(0.0, now - float(active_since))
+	return elapsed
+
+
+def _progress(status: Mapping[str, Any], now: float | None = None) -> dict[str, Any]:
+	"""Return what a person watches: how far, how long, how fast, how much is left."""
+
+	processed = int(status.get("processed") or 0)
+	total = int(status.get("total") or 0)
+	remaining = max(0, total - processed)
+	elapsed = _elapsed(status, now)
+	rate = processed / elapsed if elapsed > 0 else 0.0
+	if remaining > 0:
+		eta = remaining / rate if rate > 0 else None
+	else:
+		eta = 0.0
+	if total:
+		percent = 100.0 * processed / total
+	elif status.get("state") in FINISHED_STATES:
+		percent = 100.0
+	else:
+		percent = 0.0
+	return {
+		"processed": processed,
+		"total": total,
+		"remaining": remaining,
+		"percent": round(min(percent, 100.0), 1),
+		"elapsed_seconds": round(elapsed, 1),
+		"rows_per_second": round(rate, 2),
+		"eta_seconds": None if eta is None else round(eta, 1),
+	}
+
+
+def _status_snapshot(job_id: str | None, status: Mapping[str, Any]) -> dict[str, Any]:
+	"""Return a status dictionary fit for a reader: counters, clock, and controls."""
+
+	snapshot = dict(status)
+	snapshot.update(_progress(status))
+	snapshot.pop("elapsed_before", None)
+	snapshot.pop("active_since", None)
+	snapshot["row_filter_count"] = len(status.get("row_ids") or [])
+	snapshot.pop("row_ids", None)
+	snapshot["retryable_failures"] = len(status.get("failed_row_ids") or [])
+	snapshot.pop("failed_row_ids", None)
+	snapshot["failures"] = list(status.get("failures") or [])
+	control = _control(job_id)
+	snapshot["pause_requested"] = bool(control.get("pause"))
+	snapshot["cancel_requested"] = bool(control.get("cancel"))
+	snapshot["target_rows_per_second"] = _rate(control)
+	heartbeat = _heartbeat(job_id) if job_id else 0
+	snapshot["heartbeat_at"] = int(heartbeat or status.get("updated_at") or 0)
+	snapshot["is_stale"] = bool(
+		status.get("state") in ACTIVE_STATES
+		and time.time() - float(snapshot["heartbeat_at"] or 0) > STALE_AFTER_SECONDS
+	)
+	return snapshot
+
+
+def _record_failures(status: dict[str, Any], failures: Sequence[dict[str, Any]]) -> None:
+	room = MAX_REPORTED_ROWS - len(status["failures"])
+	if room > 0:
+		status["failures"].extend(failures[:room])
+	retryable = status.setdefault("failed_row_ids", [])
+	for failure in failures:
+		row_id = failure.get("row_id")
+		if not isinstance(row_id, int) or row_id in retryable:
+			continue
+		if len(retryable) < MAX_RETRY_ROWS:
+			retryable.append(row_id)
+
+
+def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+	"""Import one batch, isolating a failing row behind its own savepoint."""
+
+	from frappe.core.doctype.data_import.importer import ACTION_UPDATE
+
+	result: dict[str, Any] = {"created": 0, "updated": 0, "failed": 0, "failures": []}
+	for row in rows:
+		reference = row_reference(row)
+		savepoint = f"datavault_db_import_{frappe.generate_hash(length=8)}"
+		frappe.db.savepoint(savepoint)
+		try:
+			_document, action = provider.import_row(importer, row_to_import(row))
+			frappe.db.release_savepoint(savepoint)
+		except Exception as exc:
+			# A failed statement aborts a PostgreSQL transaction. Undo this row only,
+			# the way _save_entry does, so the rest of the batch is still committed.
+			rollback_to_savepoint(savepoint, exc)
+			if is_conflict(exc) or _is_job_timeout(exc):
+				# The database may have discarded earlier rows of this batch too.
+				raise
+			# The exception type is safe to log; its text could contain a value.
+			frappe.logger("datavault.db_import").warning(
+				f"Datavault database import row {reference['row_id']} failed: {type(exc).__name__}"
+			)
+			result["failed"] += 1
+			if len(result["failures"]) < MAX_REPORTED_ROWS:
+				result["failures"].append({**reference, "error": _safe_error(exc)})
+			continue
+		if action == ACTION_UPDATE:
+			result["updated"] += 1
+		else:
+			result["created"] += 1
+	return result
+
+
+def _run_write_batch(
+	provider, importer, rows: Sequence[Mapping[str, Any]], job_id: str | None
+) -> dict[str, Any]:
+	"""Import and commit one batch, repeating it after a concurrent transaction wins.
+
+	The provider saves through ``run_with_retry``, which repeats only while the caller
+	owns the transaction. Once this batch's first row is written the import owns it, so
+	a conflict surfaces here instead: this loop rolls the batch back and replays it in a
+	fresh transaction, the way the bulk API does. A deadlock may have discarded this
+	batch's earlier rows as well, which is why the whole batch is repeated and why a
+	batch is committed on its own.
+	"""
+
+	for attempt in range(MAX_ATTEMPTS):
+		try:
+			result = _import_batch(provider, importer, rows)
+			# The import owns its transaction and commits per batch, exactly as the
+			# bulk API does; a resume with start_after skips these rows.
+			frappe.db.commit()  # nosemgrep
+		except Exception as exc:
+			if not is_conflict(exc):
+				raise
+			frappe.db.rollback()
+			wait_before_retry(attempt)
+		else:
+			return result
+	frappe.logger("datavault.db_import").warning(
+		f"Datavault database import batch of job {job_id or 'inline'} failed: repeated transaction conflicts"
+	)
+	return {
+		"created": 0,
+		"updated": 0,
+		"failed": len(rows),
+		"failures": [
+			{
+				**row_reference(row),
+				"error": _("Another transaction changed this entry at the same moment"),
+			}
+			for row in rows[:MAX_REPORTED_ROWS]
+		],
+	}
+
+
+def _plan_row(provider, row: Mapping[str, Any], import_type: str) -> tuple[str | None, str | None]:
+	"""Return the action ``import_row`` would take, and a safe failure message.
+
+	Nothing is written. The update target comes from the provider's own lookup, which
+	uses ``frappe.get_list`` and never creates a value, and the row analysis is the
+	same function the provider's ``validate`` calls.
+	"""
+
+	data = row_to_import(row)
+	partial = import_type in (UPDATE, UPSERT)
+	try:
+		target = None
+		if partial:
+			find_target = getattr(provider, "_find_target", None)
+			if find_target is None:
+				return None, _("This import provider cannot preview an update")
+			target = find_target(data, allow_missing=import_type == UPSERT)
+		if target:
+			analysis = analyze_import_row(data, partial=True)
+			complete_import_row(analysis, target.get("type"), target.get("stored_fields") or set())
+		else:
+			analysis = analyze_import_row(data)
+			if (
+				import_type == INSERT
+				and analysis.entry_name
+				and frappe.db.exists(PRIMARY_DOCTYPE, analysis.entry_name)
+			):
+				return None, _("Entry {0} already exists; use an update import to change it").format(
+					analysis.entry_name
+				)
+		if analysis.errors:
+			return None, "; ".join(analysis.errors)
+		if not analysis.combination_type:
+			return None, _("Could not determine a Datavault type")
+	except Exception as exc:
+		return None, _safe_error(exc)
+	return ("update" if target else "create"), None
+
+
+def _plan_batch(provider, rows: Sequence[Mapping[str, Any]], import_type: str) -> dict[str, Any]:
+	result: dict[str, Any] = {"created": 0, "updated": 0, "failed": 0, "failures": []}
+	for row in rows:
+		action, message = _plan_row(provider, row, import_type)
+		if message:
+			result["failed"] += 1
+			if len(result["failures"]) < MAX_REPORTED_ROWS:
+				result["failures"].append({**row_reference(row), "error": message})
+		elif action == "update":
+			result["updated"] += 1
+		else:
+			result["created"] += 1
+	return result
+
+
+def _cell(value: Any) -> Any:
+	if value is None:
+		return ""
+	if isinstance(value, bytes):
+		return value.decode("utf-8", "replace")
+	return value
+
+
+def _import_file_shim(rows: Sequence[Mapping[str, Any]], import_type: str) -> Any:
+	"""Present artifact rows in the parsed-file shape the provider's ``validate`` reads.
+
+	Only provider fieldnames are offered as columns, so provenance columns cannot be
+	reported as unsupported.
+	"""
+
+	fields = [
+		("type", "type"),
+		("naming_series", "naming_series"),
+		("entry_name", "entry_id"),
+		*((column, column) for column in ARTIFACT_VALUE_COLUMNS),
+	]
+	columns = [
+		frappe._dict(
+			header_title=column,
+			index=index,
+			map_to_field=True,
+			skip_import=False,
+			df=frappe._dict(fieldname=fieldname, label=column, fieldtype="Data"),
+		)
+		for index, (fieldname, column) in enumerate(fields)
+	]
+	data = [
+		frappe._dict(
+			row_number=row_reference(row)["row_id"],
+			data=[_cell(row.get(column)) for _fieldname, column in fields],
+		)
+		for row in rows
+	]
+	return frappe._dict(
+		import_type=import_type,
+		header=frappe._dict(columns=columns),
+		data=data,
+	)
+
+
+def _validate_rows(provider, rows: Sequence[Mapping[str, Any]], import_type: str) -> dict[str, Any]:
+	"""Run the provider's preview validation, which never writes."""
+
+	if not rows:
+		return {"warnings": 0, "samples": []}
+	warnings = provider.validate(_import_file_shim(rows, import_type)) or []
+	samples = [
+		{"row": warning.get("row"), "message": warning.get("message")}
+		for warning in warnings[:MAX_REPORTED_ROWS]
+	]
+	return {"warnings": len(warnings), "samples": samples}
+
+
+def _run_batch(
+	provider,
+	importer,
+	rows: Sequence[Mapping[str, Any]],
+	status: dict[str, Any],
+	dry_run: bool,
+	job_id: str | None,
+) -> None:
+	if dry_run:
+		result = _plan_batch(provider, rows, importer.import_type)
+		# Dry run still exercises the provider's own preview warnings, in memory.
+		validation = _validate_rows(provider, rows, importer.import_type)
+		status["validation"]["warnings"] += validation["warnings"]
+		room = MAX_REPORTED_ROWS - len(status["validation"]["samples"])
+		if room > 0:
+			status["validation"]["samples"].extend(validation["samples"][:room])
+	else:
+		result = _run_write_batch(provider, importer, rows, job_id)
+	for key in ("created", "updated", "failed"):
+		status[key] += result[key]
+	_record_failures(status, result["failures"])
+	status["processed"] += len(rows)
+	status["last_row_id"] = row_reference(rows[-1])["row_id"]
+	_beat(job_id)
+	if job_id:
+		_set_status(job_id, status)
+
+
+def _pace_and_check(job_id: str | None, status: dict[str, Any], taken: int) -> str:
+	"""Hold the requested rows per second, and report a pause or cancel while waiting.
+
+	Sleeps in short slices, so a control request is noticed within a fraction of a
+	second even at a very low rate.
+	"""
+
+	while True:
+		control = _control(job_id)
+		decision = _decision(control)
+		if decision != "run":
+			return decision
+		rate = _rate(control)
+		if rate <= 0:
+			return "run"
+		ahead = taken / rate - _elapsed(status)
+		if ahead <= 0:
+			return "run"
+		time.sleep(min(PACING_SLICE_SECONDS, ahead))
+		_beat(job_id)
+
+
+def _checkpoint(
+	provider,
+	importer,
+	pending: list[Mapping[str, Any]],
+	status: dict[str, Any],
+	dry_run: bool,
+	job_id: str | None,
+	*,
+	must_flush: bool,
+) -> tuple[list[Mapping[str, Any]], str]:
+	"""Commit what is pending when asked to, then hold the requested pace.
+
+	Returns the rows still pending and the control decision. A pause or cancel commits
+	the rows in flight first, so nothing is lost and nothing is half-written. While a
+	pace is set, every checkpoint becomes a commit, which keeps transactions short and
+	the observed rate smooth instead of one burst per batch.
+	"""
+
+	control = _control(job_id)
+	decision = _decision(control)
+	if pending and (must_flush or decision != "run" or _rate(control) > 0):
+		_run_batch(provider, importer, pending, status, dry_run, job_id)
+		pending = []
+		if decision != "run":
+			return pending, decision
+		return pending, _pace_and_check(job_id, status, status["processed"])
+	_beat(job_id)
+	return pending, decision
+
+
+def _stop_job(job_id: str, status: dict[str, Any], decision: str) -> dict[str, Any]:
+	"""Record a pause or cancel, keeping the position a resume continues from."""
+
+	_stop_clock(status)
+	now = int(time.time())
+	if decision == "cancel":
+		status["state"] = "cancelled"
+		status["cancelled_at"] = now
+		_set_control(job_id, pause=False, cancel=False)
+	else:
+		status["state"] = "paused"
+		status["paused_at"] = now
+		_set_control(job_id, pause=False)
+	_set_status(job_id, status)
+	return _status_snapshot(job_id, status)
+
+
+def _finish_job(job_id: str | None, status: dict[str, Any]) -> dict[str, Any]:
+	_stop_clock(status)
+	status["state"] = "completed" if not status["failed"] else "completed_with_errors"
+	status["finished_at"] = int(time.time())
+	if job_id:
+		_set_status(job_id, status)
+	return _status_snapshot(job_id, status)
+
+
+def _mark_failed(job_id: str | None, status: dict[str, Any], exc: BaseException) -> None:
+	_stop_clock(status)
+	status["state"] = "failed"
+	status["error"] = _safe_error(exc)
+	status["finished_at"] = int(time.time())
+	if job_id:
+		_set_status(job_id, status)
+
+
+def _job_row_ids(status: Mapping[str, Any]) -> list[int] | None:
+	"""Return the row filter a retry job carries, if any."""
+
+	row_ids = status.get("row_ids") or []
+	try:
+		values = [int(row_id) for row_id in row_ids][:MAX_RETRY_ROWS]
+	except (TypeError, ValueError):
+		return None
+	return values or None
+
+
+def _import_artifact(
+	source_path: str,
+	import_type: str,
+	batch_size: int,
+	start_after: int,
+	limit: int,
+	dry_run: bool,
+	job_id: str | None,
+	status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+	"""Import the artifact, publishing progress and honouring pause, cancel, and pacing."""
+
+	provider = _provider()
+	importer = frappe._dict(import_type=import_type)
+	status = (
+		status
+		if isinstance(status, dict)
+		else _new_status(job_id, source_path, import_type, dry_run, start_after)
+	)
+	if job_id and status.get("state") in FINISHED_STATES:
+		# A job the user cancelled (or one that already finished) must not run again
+		# when a worker that was queued before the request finally arrives.
+		return _status_snapshot(job_id, status)
+	status["batch_size"] = batch_size
+	status["row_limit"] = limit
+	row_ids = _job_row_ids(status)
+	_start_clock(status, start_after)
+	_beat(job_id)
+	if job_id:
+		_set_status(job_id, status)
+	try:
+		with contextlib.closing(_connect(source_path)) as connection:
+			_require_columns(connection)
+			if not status.get("total"):
+				status["total"] = _count_rows(connection, status["start_row_id"], limit, row_ids)
+			decision = _control_decision(job_id)
+			if decision != "run":
+				return _stop_job(job_id, status, decision)
+			pending: list[Mapping[str, Any]] = []
+			for row in _stream_rows(connection, start_after, batch_size, limit, row_ids):
+				pending.append(row)
+				if len(pending) >= batch_size:
+					pending, decision = _checkpoint(
+						provider, importer, pending, status, dry_run, job_id, must_flush=True
+					)
+				elif len(pending) % CHECKPOINT_ROWS == 0:
+					pending, decision = _checkpoint(
+						provider, importer, pending, status, dry_run, job_id, must_flush=False
+					)
+				else:
+					continue
+				if decision != "run":
+					return _stop_job(job_id, status, decision)
+			if pending:
+				_run_batch(provider, importer, pending, status, dry_run, job_id)
+			# A paced run keeps its promise after the last rows too, and a pause or
+			# cancel that arrives during that wait is still honoured.
+			decision = _pace_and_check(job_id, status, status["processed"])
+			if decision != "run":
+				return _stop_job(job_id, status, decision)
+	except sqlite3.DatabaseError:
+		error = ArtifactError(_("The artifact is not a readable SQLite database"))
+		_mark_failed(job_id, status, error)
+		raise error from None
+	except Exception as exc:
+		_mark_failed(job_id, status, exc)
+		raise
+	return _finish_job(job_id, status)
+
+
+def _normalize(
+	source_path: Any, import_type: Any, batch_size: Any, start_after: Any, limit: Any
+) -> tuple[str, str, int, int, int]:
+	_require_import_permission()
+	return (
+		_source_path(source_path),
+		_provider_import_type(import_type),
+		_batch_size(batch_size),
+		_whole_number(start_after, label=_("Start row id")),
+		_row_limit(limit),
+	)
+
+
+def _enqueue(
+	job_id: str,
+	source_path: str,
+	import_type: str,
+	batch_size: int,
+	start_after: int,
+	limit: int,
+	dry_run: bool,
+) -> None:
+	frappe.enqueue(
+		"datavault.db_import.run_background",
+		source_path=source_path,
+		import_type=import_type,
+		batch_size=batch_size,
+		start_after=start_after,
+		row_limit=limit,
+		dry_run=dry_run,
+		# Not ``job_id``: enqueue keeps that name for itself and would drop it.
+		import_job_id=job_id,
+		user=frappe.session.user,
+		queue="long",
+		timeout=JOB_TIMEOUT_SECONDS,
+	)
+
+
+def _new_job(
+	source_path: str,
+	import_type: str,
+	dry_run: bool,
+	start_after: int,
+	batch_size: int,
+	limit: int,
+	retry_of: str | None = None,
+) -> tuple[str, dict[str, Any]]:
+	"""Create, publish, and remember a new job, so progress is watchable either way."""
+
+	job_id = frappe.generate_hash(length=16)
+	status = _new_status(job_id, source_path, import_type, dry_run, start_after, state="queued")
+	status["batch_size"] = batch_size
+	status["row_limit"] = limit
+	status["retry_of"] = retry_of
+	_set_status(job_id, status)
+	_remember_job(job_id)
+	return job_id, status
+
+
+def _remaining_limit(status: Mapping[str, Any]) -> int:
+	"""Return the row cap left for a resumed session, where 0 means no cap."""
+
+	limit = int(status.get("row_limit") or 0)
+	if not limit:
+		return 0
+	return max(0, limit - int(status.get("processed") or 0))
+
+
+def import_database(
+	source_path: str,
+	import_type: str = "insert",
+	batch_size: int = DEFAULT_BATCH_SIZE,
+	start_after: int = 0,
+	limit: int = 0,
+	dry_run: bool = False,
+	background: bool = False,
+	rows_per_second: float = 0,
+) -> dict[str, Any]:
+	"""Import every row of a ``datavault organize`` artifact.
+
+	Run it from the bench command line::
+
+	    bench --site <site> execute datavault.db_import.import_database \\
+	        --kwargs "{'source_path': '/path/artifact.sqlite', 'import_type': 'insert'}"
+
+	``import_type`` is ``insert``, ``update``, or ``upsert``. ``dry_run`` reports what
+	every row would do without inserting, updating, or committing anything. ``limit``
+	caps the number of rows, and ``start_after`` resumes a partial run; both rows and
+	commits are ordered by ``row_id``, so a resume never repeats finished work.
+
+	Every run gets a job id, even inline, so its progress can be read with
+	``get_database_import_status`` while it works or after it ends. ``rows_per_second``
+	sets a pace at the start; ``set_database_import_pacing`` changes it while running.
+	"""
+
+	path, label, size, resume_from, row_limit = _normalize(
+		source_path, import_type, batch_size, start_after, limit
+	)
+	rate = _validated_rate(rows_per_second)
+	dry_run_flag = is_true(dry_run)
+	job_id, status = _new_job(path, label, dry_run_flag, resume_from, size, row_limit)
+	if rate:
+		_set_control(job_id, rows_per_second=rate)
+	if is_true(background):
+		_enqueue(job_id, path, label, size, resume_from, row_limit, dry_run_flag)
+		return _status_snapshot(job_id, status)
+	return _import_artifact(path, label, size, resume_from, row_limit, dry_run_flag, job_id, status)
+
+
+def run_background(
+	source_path: str,
+	import_type: str = "insert",
+	batch_size: int = DEFAULT_BATCH_SIZE,
+	start_after: int = 0,
+	row_limit: int = 0,
+	dry_run: bool = False,
+	import_job_id: str | None = None,
+	user: str | None = None,
+) -> dict[str, Any]:
+	"""Run or resume one queued database import, as the user who queued it."""
+
+	if user and frappe.session.user != user:
+		frappe.throw(_("This import job belongs to another user"), frappe.PermissionError)
+	try:
+		path, label, size, resume_from, limit = _normalize(
+			source_path, import_type, batch_size, start_after, row_limit
+		)
+		return _import_artifact(
+			path,
+			label,
+			size,
+			resume_from,
+			limit,
+			is_true(dry_run),
+			import_job_id,
+			_stored_status(import_job_id),
+		)
+	except Exception as exc:
+		status = _stored_status(import_job_id) if import_job_id else None
+		if status is None and import_job_id:
+			# The job stopped before it could publish anything; publish the failure.
+			status = _new_status(
+				import_job_id, str(source_path or ""), str(import_type or ""), is_true(dry_run), 0
+			)
+		if status is not None and status.get("state") != "failed":
+			_mark_failed(import_job_id, status, exc)
+		frappe.logger("datavault.db_import").warning(
+			f"Datavault database import job {import_job_id or 'inline'} failed: {type(exc).__name__}"
+		)
+		if isinstance(exc, frappe.PermissionError):
+			raise
+		# A job's traceback reaches the Error Log, so its message must be value-free.
+		raise frappe.ValidationError(_("The database import stopped: {0}").format(_safe_error(exc))) from None
+
+
+@frappe.whitelist(methods=["POST"])
+def pause_database_import(job_id: str) -> dict[str, Any]:
+	"""Ask a running import to stop after the rows it is importing right now.
+
+	The rows in flight are committed and the job keeps its place, so ``resume``
+	continues exactly there. Pausing a job that has not started yet parks it at once.
+	"""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	status = _require_status(job_id)
+	state = status.get("state")
+	if state in STOPPED_STATES:
+		return _status_snapshot(job_id, status)
+	_set_control(job_id, pause=True)
+	if state == "queued":
+		# No worker has started, so there is nothing to wait for.
+		_stop_clock(status)
+		status["state"] = "paused"
+		status["paused_at"] = int(time.time())
+		_set_status(job_id, status)
+	return _status_snapshot(job_id, status)
+
+
+@frappe.whitelist(methods=["POST"])
+def resume_database_import(job_id: str, background: bool = True) -> dict[str, Any]:
+	"""Continue a paused or failed import from the last row it committed."""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	status = _require_status(job_id)
+	state = status.get("state")
+	if state in ACTIVE_STATES:
+		frappe.throw(_("This import is still running"), frappe.ValidationError)
+	if state == "cancelled":
+		frappe.throw(_("A cancelled import cannot be resumed"), frappe.ValidationError)
+	if state in ("completed", "completed_with_errors"):
+		frappe.throw(_("This import has already finished"), frappe.ValidationError)
+	limit = _remaining_limit(status)
+	if status.get("row_limit") and not limit:
+		frappe.throw(_("This import reached its row limit"), frappe.ValidationError)
+	_set_control(job_id, pause=False, cancel=False)
+	status["state"] = "queued"
+	status["resumed_at"] = int(time.time())
+	status["error"] = None
+	_set_status(job_id, status)
+	path = _source_path(status.get("source_path"))
+	label = _provider_import_type(status.get("import_type"))
+	size = _batch_size(status.get("batch_size"))
+	dry_run = is_true(status.get("dry_run"))
+	start_after = int(status.get("last_row_id") or 0)
+	if is_true(background):
+		_enqueue(job_id, path, label, size, start_after, limit, dry_run)
+		return _status_snapshot(job_id, status)
+	return _import_artifact(path, label, size, start_after, limit, dry_run, job_id, status)
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_database_import(job_id: str) -> dict[str, Any]:
+	"""Stop an import for good; a cancelled import cannot be resumed."""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	status = _require_status(job_id)
+	state = status.get("state")
+	if state in FINISHED_STATES:
+		return _status_snapshot(job_id, status)
+	if state == "running":
+		# The worker commits the rows in flight, then reports cancelled.
+		_set_control(job_id, cancel=True, pause=False)
+		return _status_snapshot(job_id, status)
+	_stop_clock(status)
+	status["state"] = "cancelled"
+	status["cancelled_at"] = int(time.time())
+	_set_control(job_id, pause=False)
+	_set_status(job_id, status)
+	return _status_snapshot(job_id, status)
+
+
+@frappe.whitelist(methods=["POST"])
+def set_database_import_pacing(job_id: str, rows_per_second: float = 0) -> dict[str, Any]:
+	"""Set or clear a running import's rows-per-second ceiling; 0 means no ceiling."""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	status = _require_status(job_id)
+	_set_control(job_id, rows_per_second=_validated_rate(rows_per_second))
+	return _status_snapshot(job_id, status)
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_failed_database_import(job_id: str, background: bool = True) -> dict[str, Any]:
+	"""Import again only the rows this job reported as failed.
+
+	The retry is a new job with its own progress, linked to the original by
+	``retry_of``. At most ``MAX_RETRY_ROWS`` rows are remembered, which is why a very
+	large failure set has to be fixed in the data and re-imported.
+	"""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	source = _require_status(job_id)
+	if source.get("state") in ACTIVE_STATES:
+		frappe.throw(
+			_("Wait for this import to stop before retrying its failed rows"), frappe.ValidationError
+		)
+	failed_rows = _job_row_ids({"row_ids": source.get("failed_row_ids") or []}) or []
+	if not failed_rows:
+		frappe.throw(_("This import has no failed rows to retry"), frappe.ValidationError)
+	path = _source_path(source.get("source_path"))
+	label = _provider_import_type(source.get("import_type"))
+	dry_run = is_true(source.get("dry_run"))
+	size = _batch_size(source.get("batch_size"))
+	retry_id, status = _new_job(path, label, dry_run, 0, size, 0, retry_of=source.get("job_id") or job_id)
+	status["row_ids"] = failed_rows
+	_set_status(retry_id, status)
+	if is_true(background):
+		_enqueue(retry_id, path, label, size, 0, 0, dry_run)
+		return _status_snapshot(retry_id, status)
+	return _import_artifact(path, label, size, 0, 0, dry_run, retry_id, status)
+
+
+@frappe.whitelist()
+def list_database_import_jobs() -> list[dict[str, Any]]:
+	"""Return the current user's recent database imports, newest first."""
+
+	_require_import_permission()
+	jobs = []
+	for job_id in frappe.cache().get_value(_jobs_key()) or []:
+		status = _stored_status(job_id)
+		if status:
+			jobs.append(_status_snapshot(job_id, status))
+	return jobs
+
+
+@frappe.whitelist()
+def get_database_import_status(job_id: str) -> dict[str, Any]:
+	"""Return the counters, clock, and controls of one of the current user's imports."""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	return _status_snapshot(job_id, _require_status(job_id))
+
+
+@frappe.whitelist(methods=["POST"])
+def import_database_api(
+	source_path: str,
+	import_type: str = "insert",
+	batch_size: int = DEFAULT_BATCH_SIZE,
+	start_after: int = 0,
+	limit: int = 0,
+	dry_run: bool = False,
+	background: bool = True,
+	rows_per_second: float = 0,
+) -> dict[str, Any]:
+	"""Start a whole-database import from an artifact already on the server.
+
+	The path is resolved on the server, so this API is for an operator who has put the
+	file there; it still requires the same permission as the Desk import.
+	"""
+
+	return import_database(
+		source_path=source_path,
+		import_type=import_type,
+		batch_size=batch_size,
+		start_after=start_after,
+		limit=limit,
+		dry_run=dry_run,
+		background=background,
+		rows_per_second=rows_per_second,
+	)
+
+
+@frappe.whitelist()
+def inspect_database_api(
+	source_path: str, import_type: str = "insert", limit: int = DEFAULT_PREVIEW_ROWS
+) -> dict[str, Any]:
+	"""Describe the artifact and run the provider's preview validation over its first rows."""
+
+	_require_import_permission()
+	path = _source_path(source_path)
+	summary = artifact_summary(path)
+	label = _provider_import_type(import_type)
+	preview_limit = min(_row_limit(limit) or DEFAULT_PREVIEW_ROWS, MAX_BATCH_SIZE)
+	rows = list(iter_artifact_rows(path, limit=preview_limit))
+	summary["preview"] = _validate_rows(_provider(), rows, label)
+	return summary

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.1.0 — 2026-12-26
+
+No DocType, column, or validation changes: this release adds visibility and control
+around the existing import paths.
+
+- Import a whole database from a `datavault organize` SQLite artifact without the
+  spreadsheet parser, with one transaction per batch, a recovering row savepoint, and
+  the same provider validation as the Excel/CSV path.
+- Watch a running import: every run publishes its state, counters, elapsed working
+  time, throughput, and time left, plus a heartbeat that marks a silent worker as
+  stale instead of slow.
+- Pause an import gracefully. The rows in flight are committed before it reports
+  `paused`, so resuming continues from the last committed row instead of repeating
+  work; elapsed time stops while paused.
+- Cancel an import, retry only the rows it reported as failed, and set or change a
+  rows-per-second pace while it runs.
+- Add the **Datavault Import** Desk page: a Vue page over the import API that polls the
+  status about once a second, with a progress bar, live clock, counters, the failed-row
+  table, and the pause, resume, cancel, retry, and pacing controls. It needs
+  `bench build`.
+
 ## 2.0.0 — 2026-12-22
 
 The first number changes because scripts that call the API with GET must use POST. No

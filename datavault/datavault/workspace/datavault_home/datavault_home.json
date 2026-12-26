@@ -24,7 +24,7 @@
    "icon": "wrench",
    "is_query_report": 0,
    "label": "Datavault Tools",
-   "link_count": 4,
+   "link_count": 5,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -45,6 +45,16 @@
    "link_count": 0,
    "link_to": "Data Import",
    "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Database Import",
+   "link_count": 0,
+   "link_to": "datavault-import",
+   "link_type": "Page",
    "onboard": 0,
    "type": "Link"
   },
