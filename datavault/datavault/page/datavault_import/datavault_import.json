@@ -1,0 +1,14 @@
+{
+ "doctype": "Page",
+ "name": "datavault-import",
+ "page_name": "datavault-import",
+ "title": "Datavault Import",
+ "module": "Datavault",
+ "standard": "Yes",
+ "icon": "fa fa-upload",
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ]
+}

@@ -45,7 +45,11 @@ class NavigationFixtureTests(unittest.TestCase):
 
 	def test_sidebar_targets_exist(self):
 		sidebar = load_json("datavault/sidebar/datavault/datavault.json")
-		page_folders = {"datavault-console": "datavault_console", "datavault-search": "datavault_search"}
+		page_folders = {
+			"datavault-console": "datavault_console",
+			"datavault-import": "datavault_import",
+			"datavault-search": "datavault_search",
+		}
 		doctype_folders = {
 			"Datavault Entry": "datavault_entry",
 			"URL Datavault": "url_datavault",
@@ -146,6 +150,40 @@ class NavigationFixtureTests(unittest.TestCase):
 		):
 			self.assertIn(marker, source)
 		self.assertTrue((APP_ROOT / "public" / "js" / "datavault_console.bundle.js").is_file())
+
+	def test_vue_import_page_covers_requested_capabilities(self):
+		page = load_json("datavault/page/datavault_import/datavault_import.json")
+		self.assertEqual(page["module"], "Datavault")
+		self.assertEqual(page["standard"], "Yes")
+		self.assertEqual([role["role"] for role in page["roles"]], ["System Manager"])
+		page_js = (MODULE_ROOT / "page" / "datavault_import" / "datavault_import.js").read_text()
+		self.assertIn('frappe.pages["datavault-import"]', page_js)
+		self.assertIn("datavault_import.bundle.js", page_js)
+		source = (APP_ROOT / "public" / "js" / "datavault_import" / "DatavaultImport.vue").read_text()
+		for marker in (
+			"import_database_api",
+			"get_database_import_status",
+			"list_database_import_jobs",
+			"pause_database_import",
+			"resume_database_import",
+			"cancel_database_import",
+			"retry_failed_database_import",
+			"set_database_import_pacing",
+			"Elapsed",
+			"Time left",
+			"Speed",
+			"Rows per second",
+			"Dry run",
+			"Failed rows",
+		):
+			self.assertIn(marker, source)
+		# The page polls, so the numbers and the clock move on their own.
+		self.assertIn("setInterval", source)
+		self.assertIn("POLL_MS", source)
+		self.assertTrue((APP_ROOT / "public" / "js" / "datavault_import.bundle.js").is_file())
+		model = (APP_ROOT / "public" / "js" / "datavault_import" / "progress_model.js").read_text()
+		for export in ("progressView", "liveElapsed", "controlsFor", "formatClock"):
+			self.assertIn(f"export function {export}", model)
 
 
 if __name__ == "__main__":
