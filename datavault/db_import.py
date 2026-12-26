@@ -43,11 +43,16 @@ from datavault.api.transactions import (
 from datavault.datavault_config import PRIMARY_DOCTYPE, DatavaultValidationError
 from datavault.db_import_contract import (
 	ARTIFACT_COLUMNS,
+	ARTIFACT_FORMAT,
 	ARTIFACT_TABLE,
 	ARTIFACT_VALUE_COLUMNS,
+	FORMAT_KEY,
+	SKIPPED_TABLE,
+	SUMMARY_TABLE,
 	missing_columns,
 	row_reference,
 	row_to_import,
+	unsupported_format,
 )
 from datavault.import_utils import analyze_import_row, complete_import_row
 from datavault.translation import _
@@ -253,6 +258,53 @@ def _columns(connection: sqlite3.Connection) -> list[str]:
 	return [name for name, _declared in _column_info(connection)]
 
 
+def _table_names(connection: sqlite3.Connection) -> set[str]:
+	rows = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+	return {str(row[0]).casefold() for row in rows}
+
+
+def _summary(connection: sqlite3.Connection) -> dict[str, Any]:
+	"""Return the organizer's own audit key/values, which hold counts and names only."""
+
+	if SUMMARY_TABLE.casefold() not in _table_names(connection):
+		return {}
+	try:
+		rows = connection.execute(f"SELECT key, value FROM {SUMMARY_TABLE}").fetchall()  # nosemgrep
+	except sqlite3.DatabaseError:
+		return {}
+	summary: dict[str, Any] = {}
+	for key, value in rows:
+		text = "" if value is None else str(value)
+		# Counts arrive as text; a person reading the page wants a number.
+		summary[str(key)] = int(text) if text.isdigit() else text
+	return summary
+
+
+def _skipped_reasons(connection: sqlite3.Connection) -> dict[str, int]:
+	"""Return how many records the organizer could not turn into a row, by reason."""
+
+	if SKIPPED_TABLE.casefold() not in _table_names(connection):
+		return {}
+	try:
+		rows = connection.execute(
+			f"SELECT reason, COUNT(*) FROM {SKIPPED_TABLE} GROUP BY reason ORDER BY reason"  # nosemgrep
+		).fetchall()
+	except sqlite3.DatabaseError:
+		return {}
+	return {str(reason): int(count or 0) for reason, count in rows}
+
+
+def _require_format(connection: sqlite3.Connection) -> None:
+	"""Refuse an artifact whose format marker this reader does not know."""
+
+	found = unsupported_format(_summary(connection).get(FORMAT_KEY))
+	if found:
+		frappe.throw(
+			_("This artifact is format {0}; this app reads {1}").format(found, ARTIFACT_FORMAT),
+			ArtifactError,
+		)
+
+
 def _require_columns(connection: sqlite3.Connection) -> None:
 	info = _column_info(connection)
 	columns = [name for name, _declared in info]
@@ -337,6 +389,7 @@ def iter_artifact_rows(
 	path = _source_path(source_path)
 	with contextlib.closing(_connect(path)) as connection:
 		_require_columns(connection)
+		_require_format(connection)
 		yield from _stream_rows(
 			connection,
 			_whole_number(after_row_id, label=_("Start row id")),
@@ -352,11 +405,14 @@ def artifact_summary(source_path: str) -> dict[str, Any]:
 	try:
 		with contextlib.closing(_connect(path)) as connection:
 			_require_columns(connection)
+			_require_format(connection)
 			columns = _columns(connection)
 			row = connection.execute(
 				f"SELECT COUNT(*) AS rows, MIN(row_id) AS first_row_id, MAX(row_id) AS last_row_id "  # nosemgrep
 				f"FROM {ARTIFACT_TABLE}"
 			).fetchone()
+			summary = _summary(connection)
+			skipped = _skipped_reasons(connection)
 	except sqlite3.DatabaseError:
 		frappe.throw(_("The artifact is not a readable SQLite database"), ArtifactError)
 	return {
@@ -366,6 +422,10 @@ def artifact_summary(source_path: str) -> dict[str, Any]:
 		"last_row_id": row["last_row_id"],
 		"columns": columns,
 		"value_columns": list(ARTIFACT_VALUE_COLUMNS),
+		# What the organizer recorded, so a run can be audited without opening the file.
+		"format": str(summary.get(FORMAT_KEY) or ""),
+		"summary": summary,
+		"skipped": {"total": sum(skipped.values()), "reasons": skipped},
 	}
 
 
@@ -992,6 +1052,7 @@ def _import_artifact(
 	try:
 		with contextlib.closing(_connect(source_path)) as connection:
 			_require_columns(connection)
+			_require_format(connection)
 			if not status.get("total"):
 				status["total"] = _count_rows(connection, status["start_row_id"], limit, row_ids)
 			decision = _control_decision(job_id)
@@ -1361,7 +1422,11 @@ def import_database_api(
 def inspect_database_api(
 	source_path: str, import_type: str = "insert", limit: int = DEFAULT_PREVIEW_ROWS
 ) -> dict[str, Any]:
-	"""Describe the artifact and run the provider's preview validation over its first rows."""
+	"""Describe the artifact before a run, and preview its first rows.
+
+	The answer holds the row count, the columns, the organizer's own summary and skip
+	breakdown, and the provider's preview warnings.  Nothing in it is a stored value.
+	"""
 
 	_require_import_permission()
 	path = _source_path(source_path)

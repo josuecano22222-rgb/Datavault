@@ -52,6 +52,15 @@ REQUIRED_COLUMNS: Final = (
 ENTRY_ID_COLUMN: Final = "entry_id"
 ENTRY_ID_FIELDNAME: Final = "entry_name"
 
+#: The CLI's own audit table, and the format marker it writes into it.
+SUMMARY_TABLE: Final = "organize_summary"
+FORMAT_KEY: Final = "format"
+ARTIFACT_FORMAT: Final = "frappe_import/1"
+
+#: Records the CLI could not turn into an import row, with a value-free reason.
+SKIPPED_TABLE: Final = "import_skipped"
+SKIPPED_REASONS: Final = ("missing_password", "missing_identifier")
+
 
 def _mapping(row: Any) -> Mapping[str, Any]:
 	"""Return a ``.get``-able view of a row.
@@ -121,6 +130,21 @@ def row_to_import(row: Any) -> dict[str, str]:
 			continue
 		payload[column] = value
 	return payload
+
+
+def unsupported_format(marker: Any) -> str:
+	"""Return the artifact's format marker when this reader cannot read it.
+
+	The ``organize_summary`` table names the file's format, and the CLI bumps it when
+	the meaning of a column changes rather than its name.  A file without the marker
+	(a trimmed or hand-made artifact) is read as before; a marker this reader does not
+	know is refused, because a silent misread would import the wrong value.
+	"""
+
+	found = _text(marker).strip()
+	if not found or found.casefold() == ARTIFACT_FORMAT.casefold():
+		return ""
+	return found
 
 
 def row_reference(row: Any) -> dict[str, Any]:

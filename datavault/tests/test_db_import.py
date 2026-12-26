@@ -27,7 +27,7 @@ try:
 except ImportError:
 	_real_frappe = None
 
-from datavault.db_import_contract import ARTIFACT_COLUMNS, ARTIFACT_TABLE
+from datavault.db_import_contract import ARTIFACT_COLUMNS, ARTIFACT_TABLE, ARTIFACT_VALUE_COLUMNS
 
 _STUB_MODULES = (
 	"frappe",
@@ -222,7 +222,9 @@ class _Provider:
 
 
 @unittest.skipIf(_real_frappe is not None, "isolated source-only database import stubs")
-class DatabaseImportRunnerTests(unittest.TestCase):
+class _RunnerHarness(unittest.TestCase):
+	"""Shared doubles: a stub Frappe, database, cache, queue sink, and artifact."""
+
 	def setUp(self):
 		self.old_modules = {name: sys.modules.get(name) for name in _STUB_MODULES}
 		for name in _STUB_MODULES:
@@ -296,6 +298,32 @@ class DatabaseImportRunnerTests(unittest.TestCase):
 			if old is not None:
 				sys.modules[name] = old
 
+	def _queued_job(self, rows, **kwargs):
+		"""Start a background job without running it, and return its id and worker args."""
+
+		_write_artifact(self.artifact, rows)
+		status = self.module.import_database(self.artifact, background=True, **kwargs)
+		# ``queue`` and ``timeout`` are enqueue's own keywords, not the worker's.
+		worker = {
+			key: value for key, value in self.enqueued[-1][1].items() if key not in ("queue", "timeout")
+		}
+		return status["job_id"], worker
+
+	def _rows(self, count, *, password="secret"):
+		return [
+			_email_row(row_id, email=f"user{row_id}@example.test", password=password)
+			for row_id in range(1, count + 1)
+		]
+
+	def _use_clock(self, clock):
+		"""Give the module a clock that advances when it sleeps, so pacing is testable."""
+
+		original = self.module.time
+		self.module.time = clock
+		self.addCleanup(setattr, self.module, "time", original)
+
+
+class DatabaseImportRunnerTests(_RunnerHarness):
 	def test_summary_describes_the_artifact_without_values(self):
 		_write_artifact(
 			self.artifact,
@@ -540,23 +568,6 @@ class DatabaseImportRunnerTests(unittest.TestCase):
 		with self.assertRaises(self.frappe.NotFoundError):
 			self.module.get_database_import_status("unknown-job")
 
-	def _queued_job(self, rows, **kwargs):
-		"""Start a background job without running it, and return its id and worker args."""
-
-		_write_artifact(self.artifact, rows)
-		status = self.module.import_database(self.artifact, background=True, **kwargs)
-		# ``queue`` and ``timeout`` are enqueue's own keywords, not the worker's.
-		worker = {
-			key: value for key, value in self.enqueued[-1][1].items() if key not in ("queue", "timeout")
-		}
-		return status["job_id"], worker
-
-	def _rows(self, count, *, password="secret"):
-		return [
-			_email_row(row_id, email=f"user{row_id}@example.test", password=password)
-			for row_id in range(1, count + 1)
-		]
-
 	def test_status_reports_progress_and_elapsed_time(self):
 		_write_artifact(self.artifact, self._rows(4))
 		result = self.module.import_database(self.artifact)
@@ -723,12 +734,235 @@ class DatabaseImportRunnerTests(unittest.TestCase):
 			self.module.get_database_import_status(result["job_id"])
 		self.assertEqual(self.module.list_database_import_jobs(), [])
 
-	def _use_clock(self, clock):
-		"""Give the module a clock that advances when it sleeps, so pacing is testable."""
 
-		original = self.module.time
-		self.module.time = clock
-		self.addCleanup(setattr, self.module, "time", original)
+#: The DDL ``datavault organize`` writes, copied from ``src/organize.rs``
+#: (``SCHEMA_SQL``) in RussellTCrivello/record_parser. Keeping it verbatim is the
+#: point: the reader must consume what the tool actually writes, not a tidy-up of it.
+PRODUCER_DDL = """
+CREATE TABLE frappe_import (
+    row_id           INTEGER PRIMARY KEY,
+    source_record_id INTEGER NOT NULL,
+    source_path      TEXT    NOT NULL,
+    source_line      INTEGER NOT NULL,
+    entry_id         TEXT    NOT NULL DEFAULT '',
+    naming_series    TEXT    NOT NULL DEFAULT '',
+    type             TEXT    NOT NULL DEFAULT '',
+    url_name         TEXT    NOT NULL DEFAULT '',
+    domain_name      TEXT    NOT NULL DEFAULT '',
+    email_address    TEXT    NOT NULL DEFAULT '',
+    username         TEXT    NOT NULL DEFAULT '',
+    phone            TEXT    NOT NULL DEFAULT '',
+    password         TEXT    NOT NULL DEFAULT '',
+    ipv4_or_ipv6     TEXT    NOT NULL DEFAULT '',
+    unknown          TEXT    NOT NULL DEFAULT ''
+);
+CREATE TABLE import_skipped (
+    skip_id          INTEGER PRIMARY KEY,
+    source_record_id INTEGER NOT NULL,
+    reason           TEXT    NOT NULL
+);
+CREATE TABLE organize_summary (
+    key              TEXT PRIMARY KEY,
+    value            TEXT NOT NULL
+);
+CREATE INDEX idx_frappe_import_source ON frappe_import(source_record_id, source_path, source_line);
+"""
+
+#: ``INSERT_ROW_SQL`` from the same file: entry_id and naming_series are always blank.
+PRODUCER_INSERT = """
+INSERT INTO frappe_import
+    (source_record_id, source_path, source_line, entry_id, naming_series, type,
+     url_name, domain_name, email_address, username, phone, password,
+     ipv4_or_ipv6, unknown)
+VALUES (?1, ?2, ?3, '', '', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+"""
+
+
+def _producer_row(record_id, line, **values):
+	"""One row as the organizer plans it: a password plus an identifier, type derived."""
+
+	row = dict.fromkeys(("type", *ARTIFACT_VALUE_COLUMNS), "")
+	row.update(values)
+	row["source_record_id"] = record_id
+	row["source_path"] = "/vault/records/a.txt"
+	row["source_line"] = line
+	return row
+
+
+def _write_producer_artifact(
+	path,
+	rows,
+	*,
+	skipped=(),
+	summary=None,
+	format_marker="frappe_import/1",
+	with_audit_tables=True,
+):
+	"""Write an artifact exactly as ``datavault organize`` does, audit tables included."""
+
+	ddl = PRODUCER_DDL
+	if not with_audit_tables:
+		ddl = ddl.split("CREATE TABLE import_skipped")[0]
+	connection = sqlite3.connect(path)
+	connection.executescript(ddl)
+	order = ("type", *ARTIFACT_VALUE_COLUMNS)
+	for row in rows:
+		connection.execute(
+			PRODUCER_INSERT,
+			(
+				row["source_record_id"],
+				row["source_path"],
+				row["source_line"],
+				*(row.get(column) or "" for column in order),
+			),
+		)
+	if with_audit_tables:
+		for record_id, reason in skipped:
+			connection.execute(
+				"INSERT INTO import_skipped (source_record_id, reason) VALUES (?, ?)",
+				(record_id, reason),
+			)
+		values = {
+			"format": format_marker,
+			"dry_run": "0",
+			"records_read": str(len(rows) + len(skipped)),
+			"records_organized": str(len(rows)),
+			"records_skipped": str(len(skipped)),
+			"rows_written": str(len(rows)),
+			"rows_planned": str(len(rows)),
+			"rows_capped": "0",
+			"records_capped": "0",
+			"values_pruned": "0",
+			"record_limit_reached": "0",
+			"max_expansions": "32",
+			"type": "",
+			"extra_as_unknown": "0",
+			"skipped_missing_password": str(sum(1 for _, reason in skipped if reason == "missing_password")),
+			"skipped_missing_identifier": str(
+				sum(1 for _, reason in skipped if reason == "missing_identifier")
+			),
+			"rejected_value_too_long": "0",
+			"rejected_value_unstorable": "0",
+			"rejected_value_invalid_ip": "0",
+		}
+		values.update(summary or {})
+		connection.executemany(
+			"INSERT INTO organize_summary (key, value) VALUES (?, ?)", list(values.items())
+		)
+	connection.commit()
+	connection.close()
+	return path
+
+
+class ProducerArtifactTests(_RunnerHarness):
+	"""Read what ``record_parser``'s ``datavault organize`` really writes.
+
+	The DDL and the insert statement are copied from the tool's own ``src/organize.rs``,
+	so a drift in its output fails here before a bench site is involved.
+	"""
+
+	def rows(self):
+		return [
+			_producer_row(
+				7,
+				12,
+				type="EMAIL_PASSWORD",
+				email_address="user@example.test",
+				password="  secret  ",
+			),
+			_producer_row(
+				8,
+				13,
+				url_name="https://example.test/login",
+				domain_name="example.test",
+				username="user",
+				password="pw",
+				ipv4_or_ipv6="192.0.2.7",
+			),
+		]
+
+	def test_the_artifact_columns_match_the_organizer(self):
+		path = _write_producer_artifact(self.artifact, self.rows())
+		summary = self.module.artifact_summary(path)
+		self.assertEqual(summary["columns"], list(ARTIFACT_COLUMNS))
+		self.assertEqual(summary["value_columns"], list(ARTIFACT_VALUE_COLUMNS))
+		self.assertEqual((summary["rows"], summary["first_row_id"], summary["last_row_id"]), (2, 1, 2))
+		self.assertEqual(summary["format"], "frappe_import/1")
+
+	def test_the_organizer_summary_and_its_skips_are_reported(self):
+		path = _write_producer_artifact(
+			self.artifact,
+			self.rows(),
+			skipped=[(9, "missing_password"), (10, "missing_identifier"), (11, "missing_password")],
+		)
+		summary = self.module.artifact_summary(path)
+		self.assertEqual(summary["summary"]["rows_written"], 2)
+		self.assertEqual(summary["summary"]["records_skipped"], 3)
+		self.assertEqual(summary["summary"]["max_expansions"], 32)
+		self.assertEqual(summary["skipped"]["total"], 3)
+		self.assertEqual(summary["skipped"]["reasons"], {"missing_identifier": 1, "missing_password": 2})
+
+	def test_an_artifact_without_the_audit_tables_is_still_read(self):
+		path = _write_producer_artifact(self.artifact, self.rows(), with_audit_tables=False)
+		summary = self.module.artifact_summary(path)
+		self.assertEqual(summary["format"], "")
+		self.assertEqual(summary["summary"], {})
+		self.assertEqual(summary["skipped"], {"total": 0, "reasons": {}})
+		result = self.module.import_database(path)
+		self.assertEqual((result["created"], result["failed"]), (2, 0))
+
+	def test_the_producer_rows_import_without_inventing_cells(self):
+		path = _write_producer_artifact(self.artifact, self.rows())
+		result = self.module.import_database(path, import_type="upsert")
+		self.assertEqual((result["created"], result["failed"], result["processed"]), (2, 0, 2))
+		self.assertEqual(self.db.commits, 1)
+		first = self.provider.imported[0][1]
+		# entry_id and naming_series are always blank in the artifact, so neither is sent.
+		self.assertNotIn("entry_name", first)
+		self.assertNotIn("naming_series", first)
+		self.assertEqual((first["type"], first["email_address"]), ("EMAIL_PASSWORD", "user@example.test"))
+		self.assertEqual(first["password"], "  secret  ")
+		# A row without a derived type is imported by its populated fields instead.
+		second = self.provider.imported[1][1]
+		self.assertNotIn("type", second)
+		self.assertEqual(second["username"], "user")
+
+	def test_a_failed_row_keeps_the_producers_provenance(self):
+		rows = self.rows()
+		rows[1]["password"] = ""
+		path = _write_producer_artifact(self.artifact, rows)
+		result = self.module.import_database(path)
+		self.assertEqual((result["created"], result["failed"]), (1, 1))
+		failure = result["failures"][0]
+		self.assertEqual(failure["row_id"], 2)
+		self.assertEqual(failure["source_record_id"], "8")
+		self.assertEqual(failure["source_path"], "/vault/records/a.txt")
+		self.assertEqual(failure["source_line"], "13")
+		self.assertIn("Password", failure["error"])
+
+	def test_an_unknown_format_is_refused_and_reported(self):
+		path = _write_producer_artifact(self.artifact, self.rows(), format_marker="frappe_import/2")
+		with self.assertRaises(self.frappe.ValidationError) as caught:
+			self.module.artifact_summary(path)
+		self.assertIn("frappe_import/2", str(caught.exception))
+		with self.assertRaises(self.frappe.ValidationError):
+			self.module.import_database(path)
+		self.assertEqual(self.db.commits, 0)
+		self.assertEqual(self.provider.imported, [])
+		# The refusal is visible in the job list instead of vanishing with the request.
+		jobs = self.module.list_database_import_jobs()
+		self.assertEqual(len(jobs), 1)
+		self.assertEqual(jobs[0]["state"], "failed")
+		self.assertIn("frappe_import/2", jobs[0]["error"])
+
+	def test_the_reader_ignores_the_extra_tables_and_index(self):
+		path = _write_producer_artifact(self.artifact, self.rows())
+		self.assertEqual(len(list(self.module.iter_artifact_rows(path))), 2)
+		connection = sqlite3.connect(path)
+		names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+		connection.close()
+		self.assertIn("import_skipped", names)
+		self.assertIn("idx_frappe_import_source", names)
 
 
 _PROVIDER_MODULES = (

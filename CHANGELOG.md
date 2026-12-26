@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.1.1 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a row is imported.
+
+- Pin the artifact contract to its producer,
+  [`record_parser`](https://github.com/RussellTCrivello/record_parser), whose
+  `datavault organize` writes the SQLite file. The tests now build that file with the
+  tool's own DDL and insert statement — integer `row_id` and `source_record_id`,
+  `TEXT NOT NULL DEFAULT ''` on every other column, the provenance index, and the two
+  audit tables — so a change in what the tool emits fails here, before a site is
+  involved, instead of producing a half-read import.
+- Read the producer's audit tables. The import page, behind **Check artifact**, and
+  `inspect_database_api` report the organizer's own summary and the records it could
+  not turn into rows (`missing_password`, `missing_identifier`). Both tables hold
+  counts and reason codes only, never a stored value.
+- Refuse an artifact whose `frappe_import` format marker this app does not know, with a
+  message naming it. A future format may change what a column means rather than its
+  name, so it is refused instead of being imported as if it were readable; an artifact
+  without the audit tables (trimmed or hand-made) is read as before.
+
 ## 2.1.0 — 2026-12-26
 
 No DocType, column, or validation changes: this release adds visibility and control

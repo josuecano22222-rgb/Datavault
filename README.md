@@ -91,12 +91,20 @@ that artifact directly.
 
 #### The artifact contract
 
-The file holds one table, `frappe_import`, whose columns are the provider
-fieldnames:
+The producer is [`record_parser`](https://github.com/RussellTCrivello/record_parser):
+`datavault organize` writes a staging SQLite file whose `frappe_import` table holds
+the provider fieldnames:
 
 `row_id`, `source_record_id`, `source_path`, `source_line`, `entry_id`,
 `naming_series`, `type`, `url_name`, `domain_name`, `email_address`, `username`,
 `phone`, `password`, `ipv4_or_ipv6`, `unknown`.
+
+That table is the contract, and it is pinned by a test that writes the artifact with
+the producer's own DDL and insert statement (`SCHEMA_SQL` and `INSERT_ROW_SQL` in its
+`src/organize.rs`): `row_id INTEGER PRIMARY KEY`, `source_record_id INTEGER NOT NULL`,
+every other column `TEXT NOT NULL DEFAULT ''`, plus an index on the provenance
+columns. The producer always writes `entry_id` and `naming_series` blank, and derives
+`type` from the populated values.
 
 Multi-value fields are exploded upstream, so every row holds one value per field.
 
@@ -115,6 +123,22 @@ Every non-provenance column must be present, and the reader refuses the file wit
 message naming the missing ones. Each row is still handed to
 `DatavaultEntryImportProvider.import_row`, so validation, type inference, value
 reuse, password handling, and permission checks are the same as in the Excel path.
+
+The producer also writes two audit tables, and both are read so a run can be checked
+before it starts:
+
+- `organize_summary` holds counts and names only (`format`, `records_read`,
+  `records_organized`, `records_skipped`, `rows_written`, `rows_capped`,
+  `max_expansions`, and the per-reason skip and reject counts). Its `format` marker is
+  `frappe_import/1`; a marker this app does not know is refused with a message naming
+  it, because a future format may change what a column means rather than its name. An
+  artifact without the table (trimmed or hand-made) is read as before.
+- `import_skipped` holds the records that could not become a row, with a value-free
+  reason (`missing_password` or `missing_identifier`).
+
+`inspect_database_api` returns that summary, the skipped breakdown, and the provider's
+preview warnings, and the import page shows them behind **Check artifact**. Nothing in
+either table holds a stored value.
 
 #### Running it
 
@@ -226,8 +250,10 @@ it needs no separate application. It polls the status about once a second and sh
 the progress bar, the ticking elapsed clock, the time left, the average speed, the
 created, updated, failed, and remaining counters, and the failed-row table. A running
 import can be paused, resumed, cancelled, retried, and paced from the page, and the
-recent imports of the current user are listed below with their state. After changing
-the frontend source, run:
+recent imports of the current user are listed below with their state. **Check artifact**
+describes the file before a run: its row count, the format marker, and what the
+organizer skipped (for example `2 missing_password`). After changing the frontend
+source, run:
 
 ```bash
 bench build

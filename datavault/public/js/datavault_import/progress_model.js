@@ -208,6 +208,30 @@ export function failureRows(status, limit = 200) {
 	}));
 }
 
+/**
+ * One line describing the artifact the organizer wrote, so a wrong path or a
+ * truncated file is visible before an import starts.
+ */
+export function artifactLine(summary) {
+	if (!summary) return "";
+	const parts = [`${formatCount(summary.rows)} ${__("rows")}`];
+	const skipped = Math.max(0, Number(summary.skipped && summary.skipped.total) || 0);
+	if (skipped) parts.push(`${formatCount(skipped)} ${__("skipped")}`);
+	const format = String(summary.format || "");
+	if (format) parts.push(format);
+	return parts.join(" · ");
+}
+
+/** Why the organizer could not turn some records into rows, most common first. */
+export function skippedReasons(summary, limit = 3) {
+	const reasons = (summary && summary.skipped && summary.skipped.reasons) || {};
+	return Object.entries(reasons)
+		.filter(([, count]) => Number(count) > 0)
+		.sort((left, right) => Number(right[1]) - Number(left[1]))
+		.slice(0, limit)
+		.map(([reason, count]) => `${formatCount(count)} ${reason}`);
+}
+
 export function pacingValue(status) {
 	const rate = Math.max(0, Number(status && status.target_rows_per_second) || 0);
 	return rate > 0 ? String(rate) : "";

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  artifactLine,
   controlsFor,
   failureRows,
   formatClock,
@@ -19,6 +20,7 @@ import {
   progressPercent,
   progressView,
   shouldPoll,
+  skippedReasons,
   staleNotice,
   stateLabel,
   stateTone,
@@ -257,6 +259,48 @@ test("failed rows are shown with the reference a person can act on", () => {
   assert.equal(failureRows(status).length, 2);
   assert.equal(failureRows(status)[1].rowId, "9");
   assert.deepEqual(failureRows(job()), []);
+});
+
+test("the artifact is described before an import starts", () => {
+  assert.equal(artifactLine(null), "");
+  assert.equal(artifactLine({ rows: 0 }), "0 rows");
+  assert.equal(
+    artifactLine({
+      rows: 12500,
+      format: "frappe_import/1",
+      skipped: { total: 0, reasons: {} },
+    }),
+    "12,500 rows · frappe_import/1"
+  );
+  assert.equal(
+    artifactLine({
+      rows: 74,
+      format: "frappe_import/1",
+      skipped: { total: 3, reasons: {} },
+    }),
+    "74 rows · 3 skipped · frappe_import/1"
+  );
+  // An artifact trimmed of its audit tables still describes its rows.
+  assert.equal(artifactLine({ rows: 5 }), "5 rows");
+});
+
+test("skipped records are explained by the organizer's own reasons", () => {
+  assert.deepEqual(skippedReasons(null), []);
+  assert.deepEqual(
+    skippedReasons({ skipped: { reasons: { missing_password: 0 } } }),
+    []
+  );
+  const summary = {
+    skipped: {
+      total: 6,
+      reasons: { missing_password: 4, missing_identifier: 2, other: 0 },
+    },
+  };
+  assert.deepEqual(skippedReasons(summary), [
+    "4 missing_password",
+    "2 missing_identifier",
+  ]);
+  assert.deepEqual(skippedReasons(summary, 1), ["4 missing_password"]);
 });
 
 test("pacing is shown, parsed, and capped", () => {

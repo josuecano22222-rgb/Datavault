@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive } from "vue";
 
 import {
+	artifactLine,
 	controlsFor,
 	failureRows,
 	formatCount,
@@ -10,6 +11,7 @@ import {
 	pacingValue,
 	parsePacing,
 	progressView,
+	skippedReasons,
 	staleNotice,
 	stateTone,
 } from "./progress_model.js";
@@ -44,6 +46,9 @@ const state = reactive({
 	pacingDraft: "",
 	pacingFor: "",
 	pacingServerValue: "",
+	// What the organizer wrote: rows, its audit summary, and the records it skipped.
+	artifact: null,
+	artifactPath: "",
 	form: {
 		source_path: "",
 		import_type: "upsert",
@@ -65,6 +70,10 @@ const view = computed(() =>
 const controls = computed(() => controlsFor(state.status || {}));
 const failures = computed(() => failureRows(state.status));
 const warning = computed(() => staleNotice(state.status));
+// A description belongs to the path it was read from, so editing the path hides it.
+const artifactSummary = computed(() =>
+	state.artifact && state.artifactPath === state.form.source_path.trim() ? state.artifact : null
+);
 const pendingRequest = computed(() => {
 	const status = state.status;
 	if (!status) return "";
@@ -182,6 +191,8 @@ async function startImport() {
 	state.busy = "start";
 	state.error = "";
 	state.notice = "";
+	state.artifact = null;
+	state.artifactPath = "";
 	try {
 		const snapshot = await call("datavault.db_import.import_database_api", {
 			source_path: state.form.source_path.trim(),
@@ -200,6 +211,31 @@ async function startImport() {
 	} finally {
 		state.busy = "";
 		state.loading = false;
+	}
+}
+
+async function checkArtifact() {
+	const path = state.form.source_path.trim();
+	if (!path) {
+		state.error = __("Enter the server path of the .sqlite artifact");
+		return;
+	}
+	state.busy = "check";
+	state.error = "";
+	state.notice = "";
+	state.artifact = null;
+	state.artifactPath = "";
+	try {
+		state.artifact = await call("datavault.db_import.inspect_database_api", {
+			source_path: path,
+			import_type: state.form.import_type,
+			limit: 50,
+		});
+		state.artifactPath = path;
+	} catch (error) {
+		state.error = messageFrom(error);
+	} finally {
+		state.busy = "";
 	}
 }
 
@@ -371,6 +407,44 @@ onBeforeUnmount(() => {
 						:placeholder="__('/home/frappe/artifacts/datavault.sqlite')"
 					/>
 				</label>
+				<div class="dvi-check-artifact">
+					<button
+						class="dvi-button is-quiet"
+						type="button"
+						:disabled="state.busy === 'check'"
+						@click="checkArtifact"
+					>
+						{{ state.busy === "check" ? __("Checking…") : __("Check artifact") }}
+					</button>
+					<span v-if="artifactSummary" class="dvi-muted">{{
+						artifactLine(artifactSummary)
+					}}</span>
+				</div>
+				<div v-if="artifactSummary" class="dvi-artifact-facts">
+					<span
+						v-for="reason in skippedReasons(artifactSummary)"
+						:key="reason"
+						class="dvi-badge is-dry"
+					>
+						{{ __("skipped: {0}", [reason]) }}
+					</span>
+					<span
+						v-if="artifactSummary.preview && artifactSummary.preview.warnings"
+						class="dvi-badge"
+					>
+						{{
+							__("{0} preview warnings", [
+								formatCount(artifactSummary.preview.warnings),
+							])
+						}}
+					</span>
+					<span
+						v-if="!artifactSummary.skipped || !artifactSummary.skipped.total"
+						class="dvi-badge"
+					>
+						{{ __("no skipped records") }}
+					</span>
+				</div>
 				<label class="dvi-field">
 					<span>{{ __("Import type") }}</span>
 					<select v-model="state.form.import_type" class="dvi-select">
@@ -761,6 +835,19 @@ onBeforeUnmount(() => {
 	font-weight: 600;
 	letter-spacing: 0.3px;
 	text-transform: uppercase;
+}
+.dvi-check-artifact {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: -4px 0 12px;
+	font-size: 11px;
+}
+.dvi-artifact-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: -4px 0 12px;
 }
 .dvi-fields {
 	display: grid;
