@@ -20,6 +20,15 @@ around the existing import paths.
   status about once a second, with a progress bar, live clock, counters, the failed-row
   table, and the pause, resume, cancel, retry, and pacing controls. It needs
   `bench build`.
+- Pin the artifact contract to the producer itself
+  ([`record_parser`](https://github.com/RussellTCrivello/record_parser)). A test writes
+  the file with its own DDL and insert statement, so a change in what `datavault
+  organize` emits fails before a site is involved.
+- Read the producer's audit tables. The import page and `inspect_database_api` report
+  the organizer's own summary and the records it could not turn into rows
+  (`missing_password`, `missing_identifier`), and an unknown `frappe_import` format
+  marker is refused with a message naming it instead of being imported as if it were
+  readable.
 
 ## 2.0.0 — 2026-12-22
 
