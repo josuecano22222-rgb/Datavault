@@ -88,9 +88,14 @@ each with a test.
    survives that is a failed row, retryable once the lanes finish. This is why the
    default lane ceiling is 8 and not 16.
 8. **Lanes are threads inside one worker process**, not extra workers. They need a real
-   Frappe to give each lane its own connection; where that is unavailable (a source-only
-   test harness), the slices run one after another and the job says one lane. Fewer lanes
-   is slower, never wrong.
+   Frappe to give each lane its own connection, and they are switched off under
+   `bench run-tests`: the test runner keeps one connection's transaction, so a second
+   connection waits on its own process's locks and dies of `LOCK_WAIT_TIMEOUT`. Where
+   they cannot run — a test run, a source-only harness — the slices run one after another
+   in one connection: slower, never wrong. CI therefore verifies the slices, the
+   counters, and the resume end to end on a real site, and the threads themselves only in
+   the source harness. Try lanes on a bounded run (`limit`) before trusting them with a
+   million rows.
 7. **Polling, not realtime.** The page asks for the status every 1.2 s. One operator costs
    nothing; it also means the page works with no websocket worker.
 8. **`import_skipped` records are never imported.** They are records the organizer could
@@ -484,6 +489,7 @@ with more lanes simply hands more of them out at once and no row is visited twic
 | CPU | about one core, busy | more lanes only add context switching past the core count |
 | Memory | ~192 MB per lane | lower the lane count on a small container |
 | Row locks | lanes collide on the same value documents | past ~8 lanes the deadlock retry costs more than the extra lane adds |
+| Naming series | `tabSeries` is one hot row that Frappe locks until the lane's batch commits | keep batches modest (500) and lanes at 4 on a series-named DocType; this is usually the real ceiling, not the cores |
 
 Two lanes can also reach the same **value** at the same time: both look it up, neither
 sees the other's uncommitted row, and one of them is refused by the unique index. That is

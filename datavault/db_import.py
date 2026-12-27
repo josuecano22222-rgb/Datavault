@@ -1360,11 +1360,20 @@ class _Board:
 def _lane_threads_available() -> bool:
 	"""Whether this process can give a lane its own Frappe connection.
 
-	A source-only test harness, and any other stand-in for Frappe, has no ``init`` or
-	``connect``. The slices then run one after another in the calling thread: slower,
-	never wrong, so the fallback is safe to take silently.
+	Three things have to hold. Frappe has to be real enough to initialise a site in a
+	thread (``init``, ``connect``, ``_dict``) — a source-only harness has none of them.
+	And it must not be a test run: the bench test runner keeps everything in one
+	connection's transaction, so a lane's second connection waits on locks this process
+	already holds and dies of ``LOCK_WAIT_TIMEOUT`` (error 1205) — a property of the
+	runner, not of an import. The slices then run one after another in the calling
+	thread: slower, never wrong, so the fallback is safe to take silently.
 	"""
 
+	if getattr(frappe, "in_test", False):
+		return False
+	flags = getattr(getattr(frappe, "local", None), "flags", None)
+	if isinstance(flags, Mapping) and flags.get("in_test"):
+		return False
 	return all(callable(getattr(frappe, name, None)) for name in ("init", "connect", "_dict"))
 
 

@@ -28,6 +28,12 @@ doing every row. It can now do several slices at once.
   while a wide import runs.
 - Internal: the batch writer is split into "import this batch" and "add its result to the
   job", so a lane and a single-threaded run share one implementation.
+- Lanes are switched off under `bench run-tests`, where the runner keeps one connection's
+  transaction and a second connection waits on this process's own locks until
+  `LOCK_WAIT_TIMEOUT`. The slices then run one after another on one connection: the bench
+  tests verify slicing, per-lane counters, and resume on a real site; the threads are
+  verified in the source harness. §2.12 says which ceiling usually binds first
+  (`tabSeries`, not the cores).
 
 ## 2.1.3 — 2026-12-26
 
