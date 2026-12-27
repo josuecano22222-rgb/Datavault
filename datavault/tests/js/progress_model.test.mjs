@@ -18,6 +18,12 @@ import {
   isActive,
   isTerminal,
   liveElapsed,
+  capacityLine,
+  capacityReasons,
+  laneSetting,
+  laneSummary,
+  laneViews,
+  parseLanes,
   pacingValue,
   parsePacing,
   progressPercent,
@@ -207,6 +213,7 @@ test("buttons follow the state and the outstanding failures", () => {
     cancel: true,
     retry: false,
     pacing: true,
+    lanes: false,
   });
   const paused = controlsFor(job({ state: "paused", retryable_failures: 2 }));
   assert.equal(paused.pause, false);
@@ -218,6 +225,10 @@ test("buttons follow the state and the outstanding failures", () => {
   const failed = controlsFor(job({ state: "failed" }));
   assert.equal(failed.resume, true);
   assert.equal(failed.cancel, true);
+  // Lanes can be chosen on a job that is not running, and never on a finished one.
+  assert.equal(paused.lanes, true);
+  assert.equal(failed.lanes, true);
+  assert.equal(controlsFor(job({ state: "completed" })).lanes, false);
   const done = controlsFor(job({ state: "completed" }));
   assert.equal(done.resume, false);
   assert.equal(done.cancel, false);
@@ -423,5 +434,90 @@ test("the start form refuses an empty path and a bad pace", () => {
   assert.match(
     formError({ source_path: "/tmp/a.sqlite", batch_size: 9000 }),
     /between 1 and 5000/
+  );
+});
+
+test("lanes are shown one row each, measured against their own slice", () => {
+  const status = {
+    worker_lanes: 3,
+    auto_lanes: true,
+    lanes: [
+      {
+        index: 0,
+        state: "done",
+        rows: 50,
+        processed: 50,
+        failed: 2,
+        last_row_id: 50,
+      },
+      { index: 1, state: "running", rows: 50, processed: 20, last_row_id: 70 },
+      { index: 2, state: "pending", rows: 0, processed: 0 },
+    ],
+  };
+  const lanes = laneViews(status);
+  assert.deepEqual(
+    lanes.map((lane) => lane.label),
+    ["Lane 1", "Lane 2", "Lane 3"]
+  );
+  assert.equal(lanes[0].percent, 100);
+  assert.equal(lanes[1].percent, 40);
+  assert.equal(lanes[1].countsText, "20 / 50");
+  assert.equal(lanes[2].percent, 0);
+  assert.deepEqual(
+    lanes.map((lane) => lane.tone),
+    ["success", "accent", "muted"]
+  );
+  assert.equal(lanes[0].failed, 2);
+  assert.equal(laneSummary(status), "3 lanes · 1 running · 1 done");
+  // A single-lane job has no strip and nothing to summarise.
+  assert.deepEqual(laneViews({ worker_lanes: 1, lanes: [] }), []);
+  assert.equal(laneSummary({ worker_lanes: 1, lanes: [] }), "");
+  assert.equal(
+    laneSetting({ worker_lanes: 4, auto_lanes: true }).text,
+    "4 lanes, measured"
+  );
+  assert.equal(
+    laneSetting({ worker_lanes: 4, auto_lanes: false }).text,
+    "4 lanes, chosen"
+  );
+  assert.equal(laneSetting({}).lanes, 1);
+});
+
+test("the capacity panel says what the server has and why", () => {
+  const capacity = {
+    cpu_cores: 8,
+    memory_available_mb: 12288,
+    database: { engine: "mariadb", limit: 151, in_use: 128, free: 23 },
+    plan: {
+      lanes: 8,
+      reasons: ["8 lanes, capped by the 8-lane ceiling", "8 CPU cores"],
+    },
+  };
+  assert.equal(
+    capacityLine(capacity),
+    "8 CPU cores · 12,288 MB free · 23 of 151 connections free"
+  );
+  assert.deepEqual(capacityReasons(capacity, 1), [
+    "8 lanes, capped by the 8-lane ceiling",
+  ]);
+  assert.equal(capacityLine({}), "");
+  assert.equal(capacityLine(null), "");
+  assert.deepEqual(capacityReasons(null), []);
+});
+
+test("a lane count is a whole number within the ceiling, and 0 means measure it", () => {
+  assert.equal(parseLanes(""), 0);
+  assert.equal(parseLanes("0"), 0);
+  assert.equal(parseLanes("6"), 6);
+  assert.throws(() => parseLanes("2.5"), /whole number/);
+  assert.throws(() => parseLanes("-1"), /negative/);
+  assert.throws(() => parseLanes("17"), /more than 16/);
+  assert.match(
+    formError({ source_path: "/tmp/a.sqlite", worker_lanes: "99" }),
+    /more than 16/
+  );
+  assert.equal(
+    formError({ source_path: "/tmp/a.sqlite", worker_lanes: "4" }),
+    ""
   );
 });

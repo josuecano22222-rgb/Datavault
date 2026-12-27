@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, reactive } from "vue";
 
 import {
 	artifactLine,
+	capacityLine,
+	capacityReasons,
 	controlsFor,
 	failureReasons,
 	failureRows,
@@ -11,7 +13,12 @@ import {
 	formatCount,
 	formError,
 	isActive,
+	laneSetting,
+	laneSummary,
+	laneViews,
+	MAX_LANES,
 	pacingValue,
+	parseLanes,
 	parsePacing,
 	progressView,
 	skippedReasons,
@@ -54,11 +61,16 @@ const state = reactive({
 	artifactPath: "",
 	// A failure reason the table is narrowed to, empty for all of them.
 	reasonFilter: "",
+	// What this server reported it can carry, and the lanes chosen for a paused job.
+	capacity: null,
+	capacityError: "",
+	lanesDraft: "",
 	form: {
 		source_path: "",
 		import_type: "upsert",
 		batch_size: 500,
 		rows_per_second: "",
+		worker_lanes: "",
 		dry_run: false,
 	},
 });
@@ -76,6 +88,15 @@ const controls = computed(() => controlsFor(state.status || {}));
 const reasons = computed(() => failureReasons(state.status));
 const failures = computed(() => failureRows(state.status, 200, state.reasonFilter));
 const retainedFailures = computed(() => (state.status?.failures || []).length);
+const lanes = computed(() => laneViews(state.status));
+const lanesLine = computed(() => laneSummary(state.status));
+const lanesChosen = computed(() => (state.status ? laneSetting(state.status).text : ""));
+const capacityText = computed(() => capacityLine(state.capacity));
+const capacityNotes = computed(() => capacityReasons(state.capacity));
+const lanePlaceholder = computed(() => {
+	const plan = state.capacity && state.capacity.plan;
+	return plan ? __("Auto ({0})", [String(plan.lanes)]) : __("Auto");
+});
 const warning = computed(() => staleNotice(state.status));
 // A description belongs to the path it was read from, so editing the path hides it.
 const artifactSummary = computed(() =>
@@ -139,6 +160,7 @@ function applyStatus(snapshot) {
 	state.status = snapshot;
 	state.fetchedAt = Date.now();
 	syncPacingDraft(snapshot);
+	state.lanesDraft = String(snapshot.worker_lanes || "");
 	state.jobs = [snapshot, ...state.jobs.filter((job) => job.job_id !== snapshot.job_id)];
 }
 
@@ -157,6 +179,7 @@ function selectJob(jobId, snapshot) {
 	state.pacingFor = "";
 	state.pacingDraft = "";
 	state.pacingServerValue = "";
+	state.lanesDraft = String((snapshot && snapshot.worker_lanes) || "");
 	syncPacingDraft(snapshot || null);
 	if (!snapshot) refreshStatus().catch((error) => (state.error = messageFrom(error)));
 }
@@ -207,6 +230,7 @@ async function startImport() {
 			import_type: state.form.import_type,
 			batch_size: Number(state.form.batch_size) || 500,
 			rows_per_second: pace,
+			worker_lanes: parseLanes(state.form.worker_lanes || ""),
 			dry_run: state.form.dry_run ? 1 : 0,
 			background: 1,
 		});
@@ -299,6 +323,54 @@ async function applyPacing() {
 			: __("Pacing cleared; the import runs as fast as it can.");
 }
 
+async function refreshCapacity() {
+	state.busy = "capacity";
+	state.capacityError = "";
+	try {
+		let requested = 0;
+		try {
+			requested = parseLanes(state.form.worker_lanes || "");
+		} catch (ignored) {
+			requested = 0;
+		}
+		state.capacity = await call("datavault.db_import.get_database_import_capacity", {
+			worker_lanes: requested,
+		});
+	} catch (error) {
+		state.capacityError = messageFrom(error);
+	} finally {
+		if (state.busy === "capacity") state.busy = "";
+	}
+}
+
+async function applyLanes() {
+	if (!state.selected) return;
+	let lanes = 0;
+	try {
+		lanes = parseLanes(state.lanesDraft || "");
+	} catch (error) {
+		state.error = error.message;
+		return;
+	}
+	state.busy = "lanes";
+	state.error = "";
+	state.notice = "";
+	try {
+		const snapshot = await call("datavault.db_import.set_database_import_lanes", {
+			job_id: state.selected,
+			worker_lanes: lanes,
+		});
+		if (snapshot && snapshot.job_id) applyStatus(snapshot);
+		state.notice = lanes
+			? __("This import will run {0} lanes when it resumes.", [String(lanes)])
+			: __("This import will measure the server again when it resumes.");
+	} catch (error) {
+		state.error = messageFrom(error);
+	} finally {
+		state.busy = "";
+	}
+}
+
 function toggleReason(reason) {
 	state.reasonFilter = state.reasonFilter === reason ? "" : reason;
 }
@@ -365,7 +437,7 @@ onMounted(async () => {
 		state.now = Date.now();
 	}, CLOCK_MS);
 	pollTimer = setInterval(pollTick, POLL_MS);
-	await refreshAll();
+	await Promise.all([refreshAll(), refreshCapacity()]);
 	emit("ready");
 });
 
@@ -503,7 +575,43 @@ onBeforeUnmount(() => {
 							:placeholder="__('No limit')"
 						/>
 					</label>
+					<label class="dvi-field">
+						<span>{{ __("Worker lanes") }}</span>
+						<input
+							v-model="state.form.worker_lanes"
+							class="dvi-input"
+							type="number"
+							min="0"
+							:max="MAX_LANES"
+							step="1"
+							:placeholder="lanePlaceholder"
+						/>
+					</label>
 				</div>
+				<div class="dvi-capacity">
+					<button
+						class="dvi-button is-quiet"
+						type="button"
+						:disabled="state.busy === 'capacity'"
+						@click="refreshCapacity"
+					>
+						{{ __("Measure this server") }}
+					</button>
+					<span v-if="capacityText" class="dvi-muted">{{ capacityText }}</span>
+					<span v-else-if="state.capacityError" class="dvi-muted is-bad">{{
+						state.capacityError
+					}}</span>
+					<span v-for="note in capacityNotes" :key="note" class="dvi-badge is-dry">{{
+						note
+					}}</span>
+				</div>
+				<p class="dvi-muted">
+					{{
+						__(
+							"One lane is one thread with its own database connection and its own slice of the artifact. Leave it empty to let the server say how many it can carry."
+						)
+					}}
+				</p>
 				<label class="dvi-check">
 					<input v-model="state.form.dry_run" type="checkbox" />
 					<span>{{ __("Dry run: report every row without writing anything") }}</span>
@@ -548,6 +656,8 @@ onBeforeUnmount(() => {
 							{{ __("Only {0} selected rows", [formatCount(view.rowFilterCount)]) }}
 						</span>
 						<span class="dvi-badge">{{ __(view.importType) }}</span>
+						<span class="dvi-badge" :title="capacityText">{{ lanesChosen }}</span>
+						<span v-if="lanesLine" class="dvi-badge">{{ lanesLine }}</span>
 					</div>
 
 					<div class="dvi-clocks">
@@ -611,6 +721,23 @@ onBeforeUnmount(() => {
 						</div>
 					</div>
 
+					<div v-if="lanes.length > 1" class="dvi-lanes">
+						<div v-for="lane in lanes" :key="lane.index" class="dvi-lane">
+							<span class="dvi-lane-name">{{ lane.label }}</span>
+							<span class="dvi-lane-bar">
+								<span
+									class="dvi-lane-fill"
+									:class="'tone-' + lane.tone"
+									:style="{ width: lane.percentText }"
+								></span>
+							</span>
+							<span class="dvi-lane-counts">{{ lane.countsText }}</span>
+							<span v-if="lane.failed" class="dvi-lane-bad">
+								{{ __("{0} failed", [formatCount(lane.failed)]) }}
+							</span>
+						</div>
+					</div>
+
 					<p v-if="pendingRequest" class="dvi-pending">{{ pendingRequest }}</p>
 					<p v-if="warning" class="dvi-alert is-warning">{{ warning }}</p>
 					<p v-if="view.error" class="dvi-alert is-error">{{ view.error }}</p>
@@ -657,6 +784,34 @@ onBeforeUnmount(() => {
 								__("Retry {0} failed rows", [formatCount(view.retryableFailures)])
 							}}
 						</button>
+					</div>
+
+					<div v-if="controls.lanes" class="dvi-pacing">
+						<label class="dvi-field">
+							<span>{{ __("Worker lanes on resume") }}</span>
+							<input
+								v-model="state.lanesDraft"
+								class="dvi-input"
+								type="number"
+								min="0"
+								:max="MAX_LANES"
+								step="1"
+								:placeholder="lanePlaceholder"
+							/>
+						</label>
+						<button
+							class="dvi-button is-quiet"
+							type="button"
+							:disabled="state.busy === 'lanes'"
+							@click="applyLanes"
+						>
+							{{ __("Apply lanes") }}
+						</button>
+						<span class="dvi-muted">{{
+							__(
+								"Takes effect when the import resumes; empty measures the server again."
+							)
+						}}</span>
 					</div>
 
 					<div v-if="controls.pacing" class="dvi-pacing">
@@ -1241,6 +1396,61 @@ onBeforeUnmount(() => {
 }
 .dvi-job-bar-fill.tone-muted {
 	background: var(--dv-muted);
+}
+.dvi-capacity {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: -2px 0 4px;
+}
+.dvi-lanes {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 4px 0 8px;
+}
+.dvi-lane {
+	display: grid;
+	grid-template-columns: 64px 1fr 110px auto;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+	color: var(--dv-muted);
+}
+.dvi-lane-name {
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dvi-lane-bar {
+	position: relative;
+	display: block;
+	height: 6px;
+	border-radius: 999px;
+	background: var(--dv-subtle);
+	overflow: hidden;
+}
+.dvi-lane-fill {
+	display: block;
+	height: 100%;
+	border-radius: 999px;
+	background: var(--dv-accent);
+	transition: width 0.2s ease;
+}
+.dvi-lane-fill.tone-success {
+	background: var(--dv-success, #2e7d32);
+}
+.dvi-lane-fill.tone-muted {
+	background: var(--dv-muted);
+}
+.dvi-lane-counts {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.dvi-lane-bad {
+	color: var(--dv-danger, #b3261e);
 }
 .dvi-failure-count {
 	flex: 1;

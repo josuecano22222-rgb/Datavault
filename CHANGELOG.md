@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.2.0 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a single row is imported.
+A 1.1-million-row run was moving at 25 rows/s — twelve hours — because one thread was
+doing every row. It can now do several slices at once.
+
+- **Worker lanes.** A job can import its rows in parallel slices: each lane is a thread
+  with its own database connection and its own contiguous range of `row_id`, planned once
+  and kept with the job. `import_database(..., worker_lanes=N)` and the Desk import form
+  set it; 0 means "measure the server and decide".
+- **The server decides, and says why.** `datavault/import_capacity.py` reads the cores and
+  memory this process may use (cgroup-aware) and the database's connection limit and free
+  connections, and returns every ceiling with its reason, the binding one, and the lane
+  count they allow (default ceiling 8, hard maximum 16). New API
+  `get_database_import_capacity`, also shown in the form.
+- **Lanes are steerable.** `set_database_import_lanes` chooses the lanes for a paused or
+  failed job; a running one must be paused first. Pause, cancel, and pacing still work
+  across lanes: the supervisor owns the controls and the heartbeat, the lanes only import,
+  and a paused lane keeps its cursor, so a resume never re-imports a row.
+- **The page shows the pool.** One bar per lane with its own counts and failures, the
+  lane count the job was given (measured or chosen), and the capacity panel with the
+  server's own words for the number it recommends.
+- `docs/DB_IMPORT_OPERATIONS.md` §2.12 covers choosing, changing, and measuring lanes, what
+  each lane costs, why the import keeps four connections in reserve, and why that matters
+  for the "Lost connection to server at 'reading authorization packet'" a busy site shows
+  while a wide import runs.
+- Internal: the batch writer is split into "import this batch" and "add its result to the
+  job", so a lane and a single-threaded run share one implementation.
+
 ## 2.1.3 — 2026-12-26
 
 No DocType, column, or validation changes, and no change to how a row is imported. From a

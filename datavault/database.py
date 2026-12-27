@@ -215,6 +215,29 @@ def query_plan(select: str, params: dict[str, Any]) -> list[dict]:
 	return _flatten_plan(plan[0]["Plan"])
 
 
+def connection_capacity() -> dict[str, Any]:
+	"""Return the connection limit, how many are in use, and what is left to spare.
+
+	Read through the server's own counters, so an import can size itself against the
+	connections this site actually has instead of guessing. A restricted database user
+	may not be allowed to read them; the caller gets ``None`` and does not constrain.
+	"""
+
+	engine_name = engine()
+	if is_postgres():
+		limit_rows = frappe.db.sql("SHOW max_connections")  # nosemgrep
+		used_rows = frappe.db.sql("SELECT COUNT(*) FROM pg_stat_activity")  # nosemgrep
+		limit = int(limit_rows[0][0]) if limit_rows else None
+		used = int(used_rows[0][0]) if used_rows else None
+	else:
+		limit_rows = frappe.db.sql("SHOW VARIABLES LIKE 'max_connections'")  # nosemgrep
+		used_rows = frappe.db.sql("SHOW STATUS LIKE 'Threads_connected'")  # nosemgrep
+		limit = int(limit_rows[0][1]) if limit_rows else None
+		used = int(used_rows[0][1]) if used_rows else None
+	free = None if limit is None or used is None else max(0, limit - used)
+	return {"engine": engine_name, "limit": limit, "in_use": used, "free": free}
+
+
 def refresh_statistics(doctypes: Iterable[str]) -> None:
 	"""Update the planner's statistics. MariaDB commits the transaction; PostgreSQL does not."""
 
