@@ -391,6 +391,22 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		with self.assertRaises(self.module.ArtifactError):
 			self.module.import_database(os.path.join(os.path.dirname(self.artifact), "gone.sqlite"))
 
+	def test_a_quoted_path_names_the_file_it_quotes(self):
+		# A path pasted from a shell command or a JSON snippet arrives with its quotes. Resolving
+		# them literally made an absolute path relative and reported a file that exists as missing:
+		# `sites/"/home/frappe/artifacts/import.sqlite"`.
+		with tempfile.TemporaryDirectory() as folder:
+			artifact = os.path.join(folder, "artifact.sqlite")
+			with open(artifact, "w", encoding="utf-8") as handle:
+				handle.write("")
+			for wrapped in (f'"{artifact}"', f"'{artifact}'", f'  "{artifact}"  '):
+				with self.subTest(path=wrapped[-8:]):
+					self.assertEqual(self.module._source_path(wrapped), artifact)
+
+			with self.assertRaises(self.module.ArtifactError) as raised:
+				self.module._source_path(folder)
+			self.assertIn("directory", str(raised.exception))
+
 	def test_import_creates_every_row_and_commits_once_per_batch(self):
 		_write_artifact(
 			self.artifact, [_email_row(row_id, email=f"user{row_id}@example.test") for row_id in range(1, 6)]

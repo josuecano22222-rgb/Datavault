@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.3.2 — 2026-12-27
+
+No DocType, column, or validation change, and no change to how a row is imported. Two errors
+from a live site's console, and the guard that keeps the first one from recurring.
+
+- **A quoted artifact path named nothing.** A path pasted from a shell command arrives with its
+  quotes, and resolving them literally turned an absolute path into a relative one, so a file
+  that exists was reported as missing:
+  `The SQLite artifact does not exist: sites/"/home/frappe/artifacts/import.sqlite"`. One layer
+  of matching quotes and a leading `~` are now part of the accepted input, and a directory is
+  refused as a directory rather than as a missing file.
+- **A page newer than the running worker said so in the wrong words.** Calling a method the
+  running server does not have yet — the worker still holds the module it imported before
+  `bench update` — answers 417 with `Failed to get method for command … has no attribute …`. The
+  capacity panel now turns that into the remedy (*run `bench restart`, and `bench update` if it
+  persists*) instead of leaving the raw validation error in the form.
+- `datavault/tests/test_api_contract.py` is the guard: every `datavault.<module>.<function>` the
+  Vue pages, the Desk pages, and the Studio API resources call must resolve to a
+  `@frappe.whitelist()` function in that module's source, read with `ast` so it needs no bench.
+  It lists the importer's eleven methods rather than sampling them, ignores a
+  `datavault.search.preferences` localStorage key, and its negative control was exercised:
+  renaming one call site failed it with the file and the method that disagree.
+
 ## 2.3.1 — 2026-12-27
 
 Test-only release. No product code, no DocType, column, validation, or search change; the

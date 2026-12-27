@@ -226,7 +226,10 @@ sqlite3 import.sqlite "SELECT row_id, type, email_address, username, phone FROM 
 ```
 
 Copy it to the server, where the app can read it. The path is resolved **on the server**;
-the browser never uploads the file.
+the browser never uploads the file. An absolute path, a path relative to the bench's `sites/`
+directory, a `~`, and one layer of surrounding quotes are all accepted — a path copied out of a
+shell command still names the file it quotes, and a directory is refused as a directory rather
+than as a missing file.
 
 ```bash
 scp import.sqlite <user>@<server>:/home/frappe/artifacts/import.sqlite

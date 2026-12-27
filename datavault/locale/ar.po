@@ -2,8 +2,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Datavault\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-26 00:00+0000\n"
-"PO-Revision-Date: 2026-12-26 00:00+0000\n"
+"POT-Creation-Date: 2026-12-27 00:00+0000\n"
+"PO-Revision-Date: 2026-12-27 00:00+0000\n"
 "Last-Translator: Datavault contributors\n"
 "Language-Team: Arabic\n"
 "Language: ar\n"
@@ -12,6 +12,7 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=6; plural=n==0?0:n==1?1:n==2?2:n%100>=3&&n%100<=10?3:n%100>=11&&n%100<=99?4:5;\n"
 "X-Generator: Datavault Frappe translation catalog\n"
+
 
 #: datavault/datavault/doctype/datavault_entry/datavault_entry.json
 #: datavault/datavault/doctype/ip_datavault/ip_datavault.json
@@ -1866,6 +1867,10 @@ msgstr "مدير النظام"
 msgid "Takes effect when the import resumes; empty measures the server again."
 msgstr "يسري عند استئناف الاستيراد؛ ويؤدي تركه فارغًا إلى قياس الخادم مرة أخرى."
 
+#: datavault/db_import.py
+msgid "That path is a directory, not a SQLite artifact: {0}"
+msgstr "هذا المسار مجلد وليس ملف أثر SQLite: {0}"
+
 #: datavault/datavault/page/datavault_console/datavault_console.js
 msgid "The Datavault console could not be loaded. Run bench build and try again."
 msgstr "تعذر تحميل وحدة تحكم Datavault. شغّل bench build ثم حاول مرة أخرى."
@@ -1958,6 +1963,10 @@ msgstr "يجب ألا يقل عدد الأيام عن 1"
 #: datavault/search/filters.py
 msgid "The operator is not valid for this field"
 msgstr "عامل التصفية غير صالح لهذا الحقل"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "The page is newer than the running server: run bench restart, and bench update if it persists."
+msgstr "الصفحة أحدث من الخادم العامل: شغّل bench restart، ثم bench update إذا استمر الأمر."
 
 #: datavault/datavault/doctype/datavault_entry/datavault_entry.py
 msgid "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself."
