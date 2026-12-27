@@ -503,7 +503,7 @@ onBeforeUnmount(() => {
 						class="dvi-input"
 						type="text"
 						spellcheck="false"
-						:placeholder="__('/home/frappe/artifacts/datavault.sqlite')"
+						:placeholder="'/home/frappe/artifacts/datavault.sqlite'"
 					/>
 				</label>
 				<div class="dvi-check-artifact">
@@ -1135,20 +1135,20 @@ onBeforeUnmount(() => {
 	padding: 10px 14px;
 	margin-bottom: 12px;
 	border: 1px solid var(--dv-line);
-	border-left-width: 3px;
+	border-inline-start-width: 3px;
 	border-radius: 6px;
 	line-height: 1.5;
 	background: var(--dv-subtle);
 }
 .dvi-alert.is-error {
-	border-left-color: var(--dv-danger);
+	border-inline-start-color: var(--dv-danger);
 	color: var(--dv-danger);
 }
 .dvi-alert.is-notice {
-	border-left-color: var(--dv-accent);
+	border-inline-start-color: var(--dv-accent);
 }
 .dvi-alert.is-warning {
-	border-left-color: var(--dv-warning);
+	border-inline-start-color: var(--dv-warning);
 	color: var(--dv-warning);
 	margin-bottom: 8px;
 }
@@ -1350,7 +1350,7 @@ onBeforeUnmount(() => {
 	border-radius: 7px;
 	background: var(--dv-surface);
 	color: var(--dv-ink);
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 }
 .dvi-job:hover {
@@ -1446,7 +1446,7 @@ onBeforeUnmount(() => {
 	background: var(--dv-muted);
 }
 .dvi-lane-counts {
-	text-align: right;
+	text-align: end;
 	font-variant-numeric: tabular-nums;
 }
 .dvi-lane-bad {
@@ -1470,7 +1470,7 @@ onBeforeUnmount(() => {
 	color: var(--dv-muted);
 	font-size: 11px;
 	font-weight: 600;
-	text-align: left;
+	text-align: start;
 	cursor: pointer;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -1495,7 +1495,7 @@ onBeforeUnmount(() => {
 .dvi-failures td {
 	padding: 7px 10px;
 	border-bottom: 1px solid var(--dv-line);
-	text-align: left;
+	text-align: start;
 	vertical-align: top;
 }
 .dvi-failures th {

@@ -30,6 +30,27 @@ from the Workspace, and the same read-only view of the vault exists as a Frappe 
   the interesting cases are shortcuts-to-pages rather than shortcuts-to-DocTypes, and lists the
   features that were considered and left out (Insights, Flow and its MCP endpoint, Web Forms,
   Server Scripts) with the reason.
+- **The Arabic interface is complete, and a test proves it.** `datavault/locale/ar.po` carries 629
+  messages — every string the Desk and Vue interfaces show — and `datavault/translations/ar.csv`
+  beside it is the catalog Frappe v16 actually loads at runtime, so Arabic applies without a
+  compile step. The extraction is Frappe's own: DocType names, field labels, descriptions, Select
+  options and role names; workspace shortcut, link, card, chart, and quick-list labels plus the
+  header and paragraph text; the sidebar; dashboards; print formats; and the Python, JavaScript,
+  and Vue call sites. Two real bugs came out of it. The workspace's specification and permission
+  text used a `text` block, which the Desk neither renders nor extracts (they are `paragraph`
+  blocks now, and their text stays the English msgid because `Paragraph` renders
+  `__(text)` — the whole stored HTML is the lookup key). And Studio page text turned out to be
+  untranslatable in v16: a page's scope holds only its resources, variables, and `{toast, call}`,
+  and `frappe/gettext/extractors/` has no Studio extractor, so a `{{ t('…') }}` binding there
+  resolves to nothing. Those pages keep their literals verbatim, the tests refuse a translator
+  binding there instead of letting the labels render blank, and the Desk surfaces carrying the
+  same information are the translated route.
+  `datavault/tests/test_translation.py` fails the build on a UI string with no entry, an entry
+  with no string, a translation that changes its source's `{0}` placeholders or HTML tags, a CSV
+  row that disagrees with the `.po`, a Studio page that binds a translator Studio does not have,
+  or a physical `left`/`right` style — Arabic is
+  right-to-left, so the app's styles use logical properties (`text-align: start`,
+  `margin-inline-start`, `border-inline-start`) and the test refuses the others.
 - `datavault/tests/test_desk_surfaces.py` is a bench-free guard on all of it: a shortcut, link,
   sidebar item, or dashboard that points at something renamed, a filter or chart over a column
   that no longer exists, a declared widget that is never placed, a page/Doctype/dashboard with

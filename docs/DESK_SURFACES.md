@@ -137,7 +137,34 @@ framework removes orphaned standard apps and pages whose files are gone
 | Web Forms | **Not adopted.** A public form that writes link-bearing entries with value-level permissions is a different security review, not a layout choice |
 | Child-table Excel importer | **Not adopted for entries.** Entries are not a child table, and the app's own importer does what the framework's does plus lanes, pacing, resume, and failure reasons |
 
-## 6. What is verified, and what is not
+## 6. Translation of these surfaces
+
+Everything above is Arabic-ready, and the release check is a test rather than a review:
+
+- **Labels** (shortcuts, links, cards, charts, quick lists, sidebar items, dashboards, DocType
+  names, field labels, descriptions, Select options, role names) are extracted by Frappe's own
+  extractors and translated in `datavault/locale/ar.po`, with `datavault/translations/ar.csv`
+  beside it for the runtime that Frappe v16 actually reads.
+- **Desk text blocks** must be `paragraph` blocks, not `text`: the Desk renders (and Frappe
+  extracts) `header` and `paragraph`, so a `text` block is invisible *and* untranslatable. This
+  release fixes that for the specification and permission blocks. Their text stays the **English
+  msgid** in the JSON, because `Paragraph` renders `__(data.text)` — the whole stored HTML is the
+  lookup key — so the catalog translates it and an English site still reads English.
+- **Studio pages are the exception, and it is a framework limit.** A Studio page's props are
+  evaluated against a scope that holds only the page's resources, variables, and
+  `{toast, call}` (`studio/frontend/src/runtime/utils/globalUtils.ts`), and
+  `frappe/gettext/extractors/` has no Studio extractor — so `{{ t('…') }}` in a page resolves to
+  nothing and the text renders verbatim. Their literals therefore stay as written, and a test
+  refuses a translator binding there rather than letting a page render blank labels. The Desk
+  workspace and dashboard that carry the same information are the translated route.
+- **Direction**: the app's own styles use logical properties (`text-align: start`,
+  `margin-inline-start`, `border-inline-start`) so the interface mirrors correctly in Arabic, and
+  a test refuses the physical `left`/`right` forms.
+
+`datavault/tests/test_translation.py` also fails when a UI string has no entry, when an entry is
+no longer used, or when a translation changes its source's `{0}` placeholders or HTML tags.
+
+## 7. What is verified, and what is not
 
 `datavault/tests/test_desk_surfaces.py` reads these files and fails when:
 
