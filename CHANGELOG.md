@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.3 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a row is imported. From a
+real 1,107,666-row run in which 69 rows failed and the page showed 69 identical lines.
+
+- Count the failed rows by reason, not just list them. Every failure is tallied as it
+  happens, across batches and pauses, and the status returns `failure_reasons` as
+  `[{reason, count}]` sorted by count. The counts cover **every** failed row, including
+  the ones past the 200-row detail cap, and at most 20 distinct reasons are reported with
+  the remainder summed into "Other reasons", so one job cannot return an unbounded list.
+- Show those reasons on the import page as chips (`62 × A URL that differs only in letter
+  case…`) above the failed-rows table. A chip filters the table; a second click, or
+  **Show all**, clears it. **Download CSV** writes the listed rows
+  (`row_id, entry, source_record_id, source_path, source_line, reason`) for a spreadsheet.
+- Document what that dominant reason means in `docs/DB_IMPORT_OPERATIONS.md` §2.11: the
+  MariaDB collation keeps one spelling per value, so a case/accent/trailing-space variant
+  of an already-imported URL or password is refused by design. The rows are duplicates,
+  not data loss; PostgreSQL stores both.
+
 ## 2.1.2 — 2026-12-26
 
 No DocType, column, or validation changes. Two fixes and one test, from a review of

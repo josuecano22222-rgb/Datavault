@@ -72,7 +72,9 @@ each with a test.
    `state: paused` (the page shows *"Pausing after the rows in flight are saved…"*), then
    resume. Resuming a job that is genuinely running is refused rather than queued twice.
 3. **Failure detail is capped**: 200 failures per job in `failures`, 900 row ids kept for
-   retry. `failed` always holds the true count.
+   retry. `failed` always holds the true count. The per-reason counts in `failure_reasons`
+   cover **every** failed row, so a run with 1,107,666 rows and 69 failures reads correctly
+   from 20 reason chips; only the row-by-row list is truncated (§2.11).
 4. **`total` is fixed at the first session.** After the 24-hour status expiry, a resume
    recounts from its own start, so the percentage restarts from that point.
 5. **Staleness is a constant** (180 s), not a site setting; a very slow first row (huge
@@ -140,7 +142,7 @@ The site database must be **MariaDB or PostgreSQL**; a Frappe site cannot run on
 cd frappe-bench
 bench get-app datavault https://github.com/josuecano22222-rgb/Datavault   # first time
 # or, for an existing checkout:
-cd apps/datavault && git fetch --tags && git checkout v2.1.2 && cd ../..
+cd apps/datavault && git fetch --tags && git checkout v2.1.3 && cd ../..
 
 bench --site <site> install-app datavault        # first time
 bench --site <site> migrate                       # after an update: registers the new page
@@ -332,7 +334,83 @@ Then in the Desk: **All Entries** for the newest rows, **Datavault Search** to f
 values, and **Export** for a spot check. Re-running the same artifact with
 `'import_type': 'upsert'` must update, not duplicate — check the entry count is unchanged.
 
-### 2.11 Troubleshooting
+### 2.11 Reading the failed rows
+
+A whole-database import of a real export fails on a few dozen rows out of a million, and
+almost all of them fail for one reason. The page reports them as **counted reasons**, not
+as a wall of identical lines:
+
+```
+Failed rows                    69 of 69 failed rows listed          [ Download CSV ]
+[ 62 × A URL that differs only in letter case, accents, or trailing… ]
+[  7 × A Password that differs only in letter case, accents, or tra… ]
+```
+
+Each chip is a reason with how many rows it accounts for; the chip filters the table below
+it, and **Download CSV** writes every listed row (`row_id, entry, source_record_id,
+source_path, source_line, reason`) for a spreadsheet or a bug report. Reasons are counted
+for every failed row (`failed` is the true total), while the *detail* stays capped at 200
+rows — the CSV can therefore hold fewer rows than the chips count. At most 20 distinct
+reasons are listed and the rest are summed into **Other reasons**; the same counts are in
+the API:
+
+```bash
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job>'}" \
+  | python3 -c "import json,sys; s=json.load(sys.stdin); print(s['failed'], 'failed'); [print(f\"{r['count']:>6} × {r['reason']}\") for r in s['failure_reasons']]"
+```
+
+#### The one reason that dominates a real run
+
+```
+A URL that differs only in letter case, accents, or trailing spaces already exists.
+The new value was not saved because it cannot be stored separately.
+```
+
+This is **not an import defect and not data loss**. MariaDB compares text columns with a
+case- and accent-insensitive collation that also pads trailing spaces, so `Example.com`,
+`example.com` and `example.com ` are the *same* index key in `tabDatavault Entry`. The
+app's own validator refuses the second one on purpose: the field has a unique index, and
+storing the variant would either fail at the database or silently overwrite the first
+value. The import reports the refusal per row and carries on. On PostgreSQL, which is
+case-sensitive here, both values are stored and no row fails.
+
+So the 69 failures mean: *the export holds 69 values that the vault can only keep once.*
+The organizer kept both spellings; the site keeps the one that arrived first.
+
+To see them, widen the CSV to the entries the rows would have collided with:
+
+```bash
+# Every failed row with the reason it failed, from the artifact, next to the stored value.
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job>'}" \
+  | python3 -c "import json,sys; s=json.load(sys.stdin); [print(r['row_id'], r['source_record_id'], r['reason'][:40]) for r in s['failures']]"
+
+# The stored entries whose URL matches case-insensitively — the ones the failed rows duplicated.
+bench --site <site> mariadb --execute "SELECT name, url, modified FROM \`tabDatavault Entry\` WHERE url IN ('example.com','EXAMPLE.COM');"
+
+# Is a given failed row really a duplicate? Ask SQLite what it holds.
+sqlite3 <artifact> "SELECT row_id, url FROM frappe_import WHERE row_id IN (256, 1563);"
+```
+
+Decide once, for the whole batch, and record the decision:
+
+1. **Keep the first spelling (the default).** Nothing to do. The rows are duplicates of
+   values already in the vault; the counts in the page are the audit trail.
+2. **Prefer the later spelling.** Update the surviving entry by hand (or with a short
+   `bench console` loop over the CSV), then re-run those rows with
+   `retry_failed_database_import` — they will succeed once the value differs.
+3. **Keep both.** Not possible on MariaDB with the current unique index: that is the
+   schema, not the importer. It would need a schema change to drop the uniqueness of the
+   value index, which this app does not ship.
+
+Trailing spaces, accents (`é`/`e`), and case are all the same family. If the reason names
+a field that is *not* URL/Password — a second distinct reason in the chips — treat it as a
+separate finding and read it row by row; a genuine data problem does not usually repeat
+exactly.
+
+After a retry, compare: `failed` on the new job should be the number of rows that are
+still unrepresentable, and the entry count should not have moved.
+
+### 2.12 Troubleshooting
 
 | Message | Cause | Action |
 | --- | --- | --- |
@@ -340,7 +418,7 @@ values, and **Export** for a spot check. Re-running the same artifact with
 | `The artifact is locked by another process; try again once it is free` | a copy still in flight, or a busy share | wait for the copy to finish, retry |
 | `The artifact is not a readable SQLite database` | not a SQLite file, or truncated | re-run `datavault organize`; check with `sqlite3 <artifact> "PRAGMA integrity_check;"` |
 | `The artifact is missing columns: …` | older or hand-made file | regenerate with the organizer; the missing names are listed |
-| `This artifact is format frappe_import/2; this app reads frappe_import/1` | the organizer is newer than the app | update the app (`git checkout v2.1.2` + `bench migrate`) |
+| `This artifact is format frappe_import/2; this app reads frappe_import/1` | the organizer is newer than the app | update the app (`git checkout v2.1.3` + `bench migrate`) |
 | `The artifact has no frappe_import table` | wrong file | point at the organizer's output, not the vault |
 | `This import is still running` on resume | the pause has not landed yet | wait for `paused` |
 | `This import has already finished` | completed jobs cannot be resumed or paced | start a new job, or retry the failed rows |
@@ -349,15 +427,17 @@ values, and **Export** for a spot check. Re-running the same artifact with
 | the job stays `queued` | no worker on the `long` queue | `bench --site <site> worker --queue long` |
 | `is_stale: true` | the worker stopped reporting | check `bench doctor` / the worker log; resume if it is gone |
 | the page says it could not be loaded | assets were not built | `bench build` (then hard-refresh the browser) |
+| `A <field> that differs only in letter case, accents, or trailing spaces already exists` | the vault keeps one spelling per value on MariaDB; the export has a variant | expected — see §2.11; the row is a duplicate, not data loss |
+| `No listed row matches this reason.` | the chosen chip's rows fell outside the 200 kept | read the chip count, or the CSV, not the table |
 
-### 2.12 Roll back
+### 2.13 Roll back
 
 ```bash
 # Stop the import first, if one is running.
 bench --site <site> execute datavault.db_import.cancel_database_import --kwargs "{'job_id': '<job>'}"
 
 # Return to the previous release.
-cd apps/datavault && git checkout v2.1.1 && cd ../..
+cd apps/datavault && git checkout v2.1.2 && cd ../..
 bench --site <site> migrate && bench build && bench --site <site> clear-cache
 ```
 

@@ -198,14 +198,83 @@ export function staleNotice(status) {
 	);
 }
 
-export function failureRows(status, limit = 200) {
+export function failureRows(status, limit = 200, reason = "") {
 	const rows = (status && status.failures) || [];
-	return rows.slice(0, limit).map((row) => ({
-		rowId: row.row_id === null || row.row_id === undefined ? "" : String(row.row_id),
-		entryName: row.entry_name || "",
-		sourceRecord: row.source_record_id || "",
-		error: row.error || "",
-	}));
+	return rows
+		.filter((row) => !reason || String(row.error || "") === reason)
+		.slice(0, limit)
+		.map((row) => ({
+			rowId: row.row_id === null || row.row_id === undefined ? "" : String(row.row_id),
+			entryName: row.entry_name || "",
+			sourceRecord: row.source_record_id || "",
+			error: row.error || "",
+		}));
+}
+
+/** A long validation message, shortened for a chip; the full text stays in the tooltip. */
+export function shortenReason(reason, max = 64) {
+	const text = String(reason || "").trim();
+	if (text.length <= max) return text;
+	return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * How often each failure reason occurred, most common first.
+ *
+ * The server counts every failed row, so a run with 69 identical messages reads as one
+ * line here even when only the first 200 rows are listed below.
+ */
+export function failureReasons(status, limit = 6) {
+	return ((status && status.failure_reasons) || [])
+		.map((entry) => {
+			const short = shortenReason(entry && entry.reason);
+			return {
+				reason: String((entry && entry.reason) || ""),
+				count: Math.max(0, Number(entry && entry.count) || 0),
+				short,
+				label: `${formatCount(entry && entry.count)} × ${short}`,
+			};
+		})
+		.slice(0, limit);
+}
+
+function csvCell(value) {
+	const text = value === null || value === undefined ? "" : String(value);
+	return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** The retained failed rows as CSV, so the operator can work through them offline. */
+export function failuresCsv(status) {
+	const rows = (status && status.failures) || [];
+	const columns = [
+		"row_id",
+		"entry",
+		"source_record_id",
+		"source_path",
+		"source_line",
+		"reason",
+	];
+	const lines = [columns.join(",")];
+	for (const row of rows) {
+		lines.push(
+			[
+				row.row_id,
+				row.entry_name,
+				row.source_record_id,
+				row.source_path,
+				row.source_line,
+				row.error,
+			]
+				.map(csvCell)
+				.join(",")
+		);
+	}
+	return lines.join("\r\n");
+}
+
+export function failuresFileName(status) {
+	const jobId = String((status && status.job_id) || "job").slice(0, 8);
+	return `datavault-import-${jobId}-failures.csv`;
 }
 
 /**

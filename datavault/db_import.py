@@ -72,6 +72,14 @@ MAX_REPORTED_ROWS: int = 200
 #: 999-parameter limit for the reader's IN() filter.
 MAX_RETRY_ROWS: int = 900
 
+#: How many distinct failure reasons a job counts separately. A long import fails for a
+#: handful of reasons repeated thousands of times, so these counts stay small; anything
+#: beyond this is counted together instead of growing the status without bound.
+MAX_REPORTED_REASONS: int = 20
+
+#: The bucket for failure reasons beyond ``MAX_REPORTED_REASONS``.
+OTHER_REASON: str = "Other reasons"
+
 #: Jobs remembered per user for the Desk import page.
 MAX_JOB_HISTORY: int = 20
 
@@ -601,6 +609,8 @@ def _new_status(
 		"failed": 0,
 		# Only MAX_REPORTED_ROWS failures are kept; ``failed`` is the real total.
 		"failures": [],
+		# Every failure is counted by its reason, so 69 identical rows read as one line.
+		"failure_reasons": {},
 		# Only MAX_RETRY_ROWS ids are kept, for retry_failed_database_import.
 		"failed_row_ids": [],
 		# Set for a job that only visits the rows that failed before.
@@ -691,6 +701,12 @@ def _status_snapshot(job_id: str | None, status: Mapping[str, Any]) -> dict[str,
 	snapshot["retryable_failures"] = len(status.get("failed_row_ids") or [])
 	snapshot.pop("failed_row_ids", None)
 	snapshot["failures"] = list(status.get("failures") or [])
+	snapshot["failure_reasons"] = [
+		{"reason": reason, "count": count}
+		for reason, count in sorted(
+			(status.get("failure_reasons") or {}).items(), key=lambda item: (-item[1], item[0])
+		)
+	]
 	control = _control(job_id)
 	snapshot["pause_requested"] = bool(control.get("pause"))
 	snapshot["cancel_requested"] = bool(control.get("cancel"))
@@ -704,10 +720,24 @@ def _status_snapshot(job_id: str | None, status: Mapping[str, Any]) -> dict[str,
 	return snapshot
 
 
-def _record_failures(status: dict[str, Any], failures: Sequence[dict[str, Any]]) -> None:
+def _record_failures(
+	status: dict[str, Any],
+	failures: Sequence[dict[str, Any]],
+	reasons: Mapping[str, int] | None = None,
+) -> None:
 	room = MAX_REPORTED_ROWS - len(status["failures"])
 	if room > 0:
 		status["failures"].extend(failures[:room])
+	counts = status.setdefault("failure_reasons", {})
+	# A batch counts every failed row, which may be far more rows than the failures kept
+	# above, so the totals come from ``reasons`` and never from the retained samples.
+	for message, count in (reasons or {}).items():
+		if message in counts:
+			counts[message] += count
+		elif len(counts) < MAX_REPORTED_REASONS:
+			counts[message] = count
+		else:
+			counts[OTHER_REASON] = counts.get(OTHER_REASON, 0) + count
 	retryable = status.setdefault("failed_row_ids", [])
 	for failure in failures:
 		row_id = failure.get("row_id")
@@ -722,7 +752,13 @@ def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict
 
 	from frappe.core.doctype.data_import.importer import ACTION_UPDATE
 
-	result: dict[str, Any] = {"created": 0, "updated": 0, "failed": 0, "failures": []}
+	result: dict[str, Any] = {
+		"created": 0,
+		"updated": 0,
+		"failed": 0,
+		"failures": [],
+		"reasons": {},
+	}
 	for row in rows:
 		reference = row_reference(row)
 		savepoint = f"datavault_db_import_{frappe.generate_hash(length=8)}"
@@ -742,8 +778,10 @@ def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict
 				f"Datavault database import row {reference['row_id']} failed: {type(exc).__name__}"
 			)
 			result["failed"] += 1
+			message = _safe_error(exc)
+			result["reasons"][message] = result["reasons"].get(message, 0) + 1
 			if len(result["failures"]) < MAX_REPORTED_ROWS:
-				result["failures"].append({**reference, "error": _safe_error(exc)})
+				result["failures"].append({**reference, "error": message})
 			continue
 		if action == ACTION_UPDATE:
 			result["updated"] += 1
@@ -781,17 +819,13 @@ def _run_write_batch(
 	frappe.logger("datavault.db_import").warning(
 		f"Datavault database import batch of job {job_id or 'inline'} failed: repeated transaction conflicts"
 	)
+	conflict = _("Another transaction changed this entry at the same moment")
 	return {
 		"created": 0,
 		"updated": 0,
 		"failed": len(rows),
-		"failures": [
-			{
-				**row_reference(row),
-				"error": _("Another transaction changed this entry at the same moment"),
-			}
-			for row in rows[:MAX_REPORTED_ROWS]
-		],
+		"reasons": {conflict: len(rows)},
+		"failures": [{**row_reference(row), "error": conflict} for row in rows[:MAX_REPORTED_ROWS]],
 	}
 
 
@@ -835,11 +869,18 @@ def _plan_row(provider, row: Mapping[str, Any], import_type: str) -> tuple[str |
 
 
 def _plan_batch(provider, rows: Sequence[Mapping[str, Any]], import_type: str) -> dict[str, Any]:
-	result: dict[str, Any] = {"created": 0, "updated": 0, "failed": 0, "failures": []}
+	result: dict[str, Any] = {
+		"created": 0,
+		"updated": 0,
+		"failed": 0,
+		"failures": [],
+		"reasons": {},
+	}
 	for row in rows:
 		action, message = _plan_row(provider, row, import_type)
 		if message:
 			result["failed"] += 1
+			result["reasons"][message] = result["reasons"].get(message, 0) + 1
 			if len(result["failures"]) < MAX_REPORTED_ROWS:
 				result["failures"].append({**row_reference(row), "error": message})
 		elif action == "update":
@@ -927,7 +968,7 @@ def _run_batch(
 		result = _run_write_batch(provider, importer, rows, job_id)
 	for key in ("created", "updated", "failed"):
 		status[key] += result[key]
-	_record_failures(status, result["failures"])
+	_record_failures(status, result["failures"], result.get("reasons"))
 	status["processed"] += len(rows)
 	status["last_row_id"] = row_reference(rows[-1])["row_id"]
 	_beat(job_id)

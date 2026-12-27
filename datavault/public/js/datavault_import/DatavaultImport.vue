@@ -4,7 +4,10 @@ import { computed, onBeforeUnmount, onMounted, reactive } from "vue";
 import {
 	artifactLine,
 	controlsFor,
+	failureReasons,
 	failureRows,
+	failuresCsv,
+	failuresFileName,
 	formatCount,
 	formError,
 	isActive,
@@ -49,6 +52,8 @@ const state = reactive({
 	// What the organizer wrote: rows, its audit summary, and the records it skipped.
 	artifact: null,
 	artifactPath: "",
+	// A failure reason the table is narrowed to, empty for all of them.
+	reasonFilter: "",
 	form: {
 		source_path: "",
 		import_type: "upsert",
@@ -68,7 +73,9 @@ const view = computed(() =>
 	progressView(state.status || {}, { now: state.now, since: state.fetchedAt })
 );
 const controls = computed(() => controlsFor(state.status || {}));
-const failures = computed(() => failureRows(state.status));
+const reasons = computed(() => failureReasons(state.status));
+const failures = computed(() => failureRows(state.status, 200, state.reasonFilter));
+const retainedFailures = computed(() => (state.status?.failures || []).length);
 const warning = computed(() => staleNotice(state.status));
 // A description belongs to the path it was read from, so editing the path hides it.
 const artifactSummary = computed(() =>
@@ -127,6 +134,7 @@ function syncPacingDraft(snapshot) {
 
 function applyStatus(snapshot) {
 	if (!snapshot || !snapshot.job_id) return;
+	if (snapshot.job_id !== state.status?.job_id) state.reasonFilter = "";
 	state.selected = snapshot.job_id;
 	state.status = snapshot;
 	state.fetchedAt = Date.now();
@@ -289,6 +297,25 @@ async function applyPacing() {
 		state.notice = rate
 			? __("Pacing set to {0} rows per second.", [formatCount(rate)])
 			: __("Pacing cleared; the import runs as fast as it can.");
+}
+
+function toggleReason(reason) {
+	state.reasonFilter = state.reasonFilter === reason ? "" : reason;
+}
+
+function downloadFailures() {
+	const csv = failuresCsv(state.status);
+	if (!csv) return;
+	const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+	const url = URL.createObjectURL(blob);
+	const link = document.createElement("a");
+	link.href = url;
+	link.download = failuresFileName(state.status);
+	document.body.appendChild(link);
+	link.click();
+	document.body.removeChild(link);
+	URL.revokeObjectURL(url);
+	state.notice = __("Downloaded the listed failed rows.");
 }
 
 function rowView(job) {
@@ -698,17 +725,48 @@ onBeforeUnmount(() => {
 			</p>
 		</section>
 
-		<section v-if="failures.length" class="dvi-panel">
+		<section v-if="state.status && view.failed" class="dvi-panel">
 			<div class="dvi-panel-head">
 				<h2>{{ __("Failed rows") }}</h2>
-				<span class="dvi-muted">{{
-					__("Showing {0} of {1}", [
-						formatCount(failures.length),
-						formatCount(view.failed),
-					])
-				}}</span>
+				<span class="dvi-muted dvi-failure-count">
+					{{
+						__("{0} of {1} failed rows listed", [
+							formatCount(retainedFailures),
+							formatCount(view.failed),
+						])
+					}}
+				</span>
+				<button
+					class="dvi-button is-quiet"
+					type="button"
+					:disabled="!retainedFailures"
+					@click="downloadFailures"
+				>
+					{{ __("Download CSV") }}
+				</button>
 			</div>
-			<table class="dvi-failures">
+			<div v-if="reasons.length" class="dvi-reasons">
+				<button
+					v-for="entry in reasons"
+					:key="entry.reason"
+					type="button"
+					class="dvi-reason"
+					:class="{ 'is-active': state.reasonFilter === entry.reason }"
+					:title="entry.reason"
+					@click="toggleReason(entry.reason)"
+				>
+					{{ entry.label }}
+				</button>
+				<button
+					v-if="state.reasonFilter"
+					type="button"
+					class="dvi-reason is-clear"
+					@click="state.reasonFilter = ''"
+				>
+					{{ __("Show all") }}
+				</button>
+			</div>
+			<table v-if="failures.length" class="dvi-failures">
 				<thead>
 					<tr>
 						<th>{{ __("Row") }}</th>
@@ -726,6 +784,7 @@ onBeforeUnmount(() => {
 					</tr>
 				</tbody>
 			</table>
+			<p v-else class="dvi-empty">{{ __("No listed row matches this reason.") }}</p>
 		</section>
 	</div>
 </template>
@@ -1182,6 +1241,40 @@ onBeforeUnmount(() => {
 }
 .dvi-job-bar-fill.tone-muted {
 	background: var(--dv-muted);
+}
+.dvi-failure-count {
+	flex: 1;
+}
+.dvi-reasons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: -4px 0 12px;
+}
+.dvi-reason {
+	max-width: 100%;
+	padding: 4px 10px;
+	border: 1px solid var(--dv-line);
+	border-radius: 999px;
+	background: var(--dv-subtle);
+	color: var(--dv-muted);
+	font-size: 11px;
+	font-weight: 600;
+	text-align: left;
+	cursor: pointer;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.dvi-reason:hover {
+	border-color: var(--dv-accent);
+}
+.dvi-reason.is-active {
+	border-color: var(--dv-accent);
+	color: var(--dv-accent);
+}
+.dvi-reason.is-clear {
+	border-style: dashed;
 }
 .dvi-failures {
 	width: 100%;

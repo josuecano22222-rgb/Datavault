@@ -5,12 +5,15 @@ import test from "node:test";
 import {
   artifactLine,
   controlsFor,
+  failureReasons,
   failureRows,
   formatClock,
   formatCount,
   formatDuration,
   formatPercent,
   formatRate,
+  failuresCsv,
+  failuresFileName,
   formError,
   isActive,
   isTerminal,
@@ -19,6 +22,7 @@ import {
   parsePacing,
   progressPercent,
   progressView,
+  shortenReason,
   shouldPoll,
   skippedReasons,
   staleNotice,
@@ -301,6 +305,90 @@ test("skipped records are explained by the organizer's own reasons", () => {
     "2 missing_identifier",
   ]);
   assert.deepEqual(skippedReasons(summary, 1), ["4 missing_password"]);
+});
+
+test("failure reasons collapse thousands of identical messages into one line", () => {
+  const status = {
+    failure_reasons: [
+      {
+        reason:
+          "A URL that differs only in letter case, accents, or trailing spaces already exists.",
+        count: 62,
+      },
+      {
+        reason: "A Password that differs only in letter case already exists.",
+        count: 7,
+      },
+      { reason: "never seen", count: 0 },
+    ],
+  };
+  const reasons = failureReasons(status);
+  assert.equal(reasons.length, 3);
+  assert.equal(reasons[0].count, 62);
+  assert.match(reasons[0].label, /^62 × A URL that differs/);
+  assert.equal(reasons[2].label, "0 × never seen");
+  // A long message is shortened for the chip but kept whole in the value.
+  assert.ok(reasons[0].short.endsWith("…"));
+  assert.ok(reasons[0].reason.endsWith("exists."));
+  assert.deepEqual(failureReasons(null), []);
+  assert.equal(failureReasons(status, 1).length, 1);
+});
+
+test("short reasons keep messages that fit untouched", () => {
+  assert.equal(shortenReason("Password is required"), "Password is required");
+  assert.equal(shortenReason("  spaced  "), "spaced");
+  assert.equal(shortenReason("x".repeat(100)).length, 64);
+});
+
+test("the failed rows download as CSV an operator can open", () => {
+  const status = {
+    job_id: "0141e00811112222",
+    failures: [
+      {
+        row_id: 256,
+        entry_name: "",
+        source_record_id: "299",
+        source_path: "/vault/a.txt",
+        source_line: "12",
+        error: 'A URL that differs only in "case", or spaces',
+      },
+      { row_id: 7, source_record_id: "8", error: "Password is required" },
+    ],
+  };
+  const lines = failuresCsv(status).split("\r\n");
+  assert.equal(
+    lines[0],
+    "row_id,entry,source_record_id,source_path,source_line,reason"
+  );
+  assert.equal(
+    lines[1],
+    '256,,299,/vault/a.txt,12,"A URL that differs only in ""case"", or spaces"'
+  );
+  assert.equal(lines[2], "7,,8,,,Password is required");
+  assert.equal(
+    failuresCsv({ failures: [] }),
+    "row_id,entry,source_record_id,source_path,source_line,reason"
+  );
+  assert.equal(
+    failuresFileName(status),
+    "datavault-import-0141e008-failures.csv"
+  );
+  assert.equal(failuresFileName(null), "datavault-import-job-failures.csv");
+});
+
+test("the failed rows can be filtered to one reason", () => {
+  const status = {
+    failures: [
+      { row_id: 1, error: "A URL that differs" },
+      { row_id: 2, error: "Password is required" },
+      { row_id: 3, error: "A URL that differs" },
+    ],
+  };
+  assert.equal(failureRows(status).length, 3);
+  assert.deepEqual(
+    failureRows(status, 200, "A URL that differs").map((row) => row.rowId),
+    ["1", "3"]
+  );
 });
 
 test("pacing is shown, parsed, and capped", () => {

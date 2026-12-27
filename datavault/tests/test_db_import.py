@@ -728,6 +728,50 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		with self.assertRaises(self.frappe.ValidationError):
 			self.module.set_database_import_pacing(job_id, "fast")
 
+	def test_failure_reasons_count_every_failed_row(self):
+		rows = self._rows(250, password="")
+		_write_artifact(self.artifact, rows)
+		result = self.module.import_database(self.artifact, batch_size=300)
+		self.assertEqual((result["failed"], len(result["failures"])), (250, 200))
+		reasons = result["failure_reasons"]
+		self.assertEqual(len(reasons), 1)
+		self.assertEqual(reasons[0]["count"], 250)
+		self.assertIn("Password", reasons[0]["reason"])
+
+	def test_failure_reasons_are_capped_and_bucket_the_rest(self):
+		status = self.module._new_status(None, "/tmp/a.sqlite", self.module.INSERT, False, 0)
+		# 25 distinct reasons, the commonest last: 20 are kept, 5 fall into the bucket.
+		for index in range(25):
+			self.module._record_failures(status, [], {f"reason {index:02d}": index + 1})
+		reasons = self.module._status_snapshot(None, status)["failure_reasons"]
+		self.assertEqual(len(reasons), 21)
+		self.assertEqual(reasons[0], {"reason": self.module.OTHER_REASON, "count": 115})
+		kept = {entry["reason"] for entry in reasons}
+		self.assertIn("reason 00", kept)
+		self.assertIn("reason 19", kept)
+		self.assertNotIn("reason 20", kept)
+
+	def test_failure_reasons_add_up_across_a_pause(self):
+		# Every second row has no password, so each batch both imports and fails rows.
+		rows = [
+			_email_row(
+				row_id, email=f"user{row_id}@example.test", password="" if row_id % 2 == 0 else "secret"
+			)
+			for row_id in range(1, 121)
+		]
+		job_id, kwargs = self._queued_job(rows, batch_size=100)
+		self.provider.hook = lambda doc: self.module._set_control(job_id, pause=True)
+		paused = self.module.run_background(**kwargs)
+		self.assertEqual((paused["state"], paused["processed"], paused["failed"]), ("paused", 100, 50))
+		self.assertEqual(paused["failure_reasons"][0]["count"], 50)
+		self.provider.hook = None
+		resumed = self.module.resume_database_import(job_id, background=False)
+		self.assertEqual(
+			(resumed["state"], resumed["processed"], resumed["failed"]), ("completed_with_errors", 120, 60)
+		)
+		# The counts belong to the job, not to the session that saw the failure.
+		self.assertEqual(resumed["failure_reasons"][0]["count"], 60)
+
 	def test_retry_imports_only_the_failed_rows(self):
 		rows = self._rows(4)
 		rows[1]["password"] = ""
