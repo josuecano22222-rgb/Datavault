@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.3.0 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a row is imported or searched.
+This release is about the surfaces: every view, page, and dashboard the app ships is one click
+from the Workspace, and the same read-only view of the vault exists as a Frappe Studio app.
+
+- **A shortcut for every surface.** The workspace goes from 5 shortcuts to 17: new entry, all
+  entries, drafts, submitted entries, Excel import, the database importer, advanced search, the
+  Vue console, the Vault dashboard, and one list per value DocType. Filtered shortcuts use the
+  framework's `stats_filter`, so the count under the shortcut and the list it opens are the same
+  filter — and both go through `frappe.client.get_count`, which checks read permission.
+- **More of the same widgets.** Four new number cards (submitted entries, URL, password, and
+  email values, each with a monthly percentage stat), two new charts (entries over time as a
+  monthly time series, and entries by document status), two new quick lists (recent drafts,
+  recent URL values), and a standard **Vault Overview** dashboard that gathers all of it.
+- **A Frappe Studio app.** `studio/vault/` is a standard Studio app with two pages: **Vault
+  Home** (`/vault/home`) and **Import Cockpit** (`/vault/import`). Both read the existing
+  whitelisted methods — `list_database_import_jobs` and `frappe.client.get_list` — show the
+  current user's imports with their counters, clock, rate, and failures, and open the Desk
+  surfaces with plain URLs. `bench migrate` imports the app (`frappe.studio.sync.after_migrate`)
+  and `bench build` bundles it; a production site serves it and cannot edit it, which is
+  Studio's design. The importer keeps its engine and its controls on the Desk page.
+- **The sidebar knows about them.** The module sidebar gains the Vault dashboard, a filtered
+  Draft Entries link (`route_options`), the Vault Studio app, and the Studio import cockpit.
+- **`docs/DESK_SURFACES.md`** maps every surface to the Frappe v16 feature behind it, says why
+  the interesting cases are shortcuts-to-pages rather than shortcuts-to-DocTypes, and lists the
+  features that were considered and left out (Insights, Flow and its MCP endpoint, Web Forms,
+  Server Scripts) with the reason.
+- `datavault/tests/test_desk_surfaces.py` is a bench-free guard on all of it: a shortcut, link,
+  sidebar item, or dashboard that points at something renamed, a filter or chart over a column
+  that no longer exists, a declared widget that is never placed, a page/Doctype/dashboard with
+  no way in from the workspace, and a Studio page whose blocks, resources, bindings, routes, or
+  `datavault.*` API resource names do not hold together.
+
 ## 2.2.0 — 2026-12-26
 
 No DocType, column, or validation changes, and no change to how a single row is imported.

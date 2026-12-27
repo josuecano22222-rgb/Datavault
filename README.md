@@ -23,10 +23,23 @@ Workspace, a module Sidebar, and an app Dock for current Frappe v16 Desk
 navigation. Open **Apps → Datavault** to reach the Workspace and the **Datavault
 Console**. The legacy Desktop Icon grid is not required for new installations.
 
+The Workspace is the app's index: a shortcut for every list people open (all
+entries, drafts, submitted entries, and one per value DocType), a shortcut for every
+Page, a shortcut to the **Vault Dashboard**, six number cards, four charts, three
+quick lists, and link cards. Filtered shortcuts use the framework's own
+`stats_filter`, so the number under the shortcut and the list it opens are the same
+filter, and both are permission-checked. A **Vault** app built in Frappe Studio
+ships in `studio/vault/` and is served at `/vault`; `bench migrate` imports it and
+`bench build` bundles it, and it reads the same APIs as the Desk.
+
 The console and search page use Vue single-file components bundled by Frappe;
 run `bench build` after changing frontend source. Native Workspace number cards,
 charts, recent-entry quick lists, tool cards, and specification blocks use the
 same DocType permissions as the rest of Desk.
+
+[Desk surfaces and the Studio app](docs/DESK_SURFACES.md) lists every surface this
+app ships, why each one exists, which Frappe v16 feature it uses, and which
+features were deliberately left out.
 
 ### Excel import
 
