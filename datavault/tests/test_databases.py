@@ -42,9 +42,21 @@ class _DatabaseTestCase(IntegrationTestCase):
 		return create_entry(data={"type": kind}, values=values)
 
 	def names(self, *args, **kwargs):
-		result = global_search(*args, page_size=200, **kwargs)
-		self.assertEqual(result["total"], len(result["results"]))
-		return {row["name"] for row in result["results"]}
+		"""Every name the search returns, paged the way a caller pages it.
+
+		`total` counts the whole site, not this test's rows, and another test class may have left
+		more than one page of matches behind, so a single page cannot stand for the result set.
+		"""
+		names, total = set(), None
+		for page in range(1, 21):
+			result = global_search(*args, page=page, page_size=200, **kwargs)
+			total = result["total"]
+			names.update(row["name"] for row in result["results"])
+			if page * 200 >= total or not result["results"]:
+				# The count the API reports is the number of rows a caller can actually reach.
+				self.assertEqual(len(names), total)
+				return names
+		self.fail(f"the search reports {total} rows, more than this helper walks")
 
 
 @unittest.skipIf(frappe is None, "Frappe bench is not available")
