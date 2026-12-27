@@ -337,7 +337,14 @@ async function refreshCapacity() {
 			worker_lanes: requested,
 		});
 	} catch (error) {
-		state.capacityError = messageFrom(error);
+		// A page built from a newer app than the running worker answers 417 here — the worker
+		// still holds the module it imported before the update — so say what fixes it.
+		const message = messageFrom(error);
+		state.capacityError = /has no attribute|Failed to get method/.test(message)
+			? __(
+					"The page is newer than the running server: run bench restart, and bench update if it persists."
+			  )
+			: message;
 	} finally {
 		if (state.busy === "capacity") state.busy = "";
 	}

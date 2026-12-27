@@ -263,12 +263,25 @@ def _validated_lanes(value: Any) -> int:
 
 
 def _source_path(source_path: Any) -> str:
-	"""Return the artifact's absolute path, after checking that it is a file."""
+	"""Return the artifact's absolute path, after checking that it is a file.
+
+	A path copied from a shell command, a JSON snippet, or a database row often arrives wrapped in
+	quotes; resolving that literally turned an absolute path into a relative one and reported a
+	file that exists as missing (`sites/"/home/frappe/artifacts/import.sqlite"`). One layer of
+	matching quotes and a leading `~` are therefore part of the accepted input.
+	"""
 
 	path = str(source_path or "").strip()
+	for quote in ('"', "'"):
+		if len(path) > 1 and path[0] == quote and path[-1] == quote:
+			path = path[1:-1].strip()
 	if not path:
 		frappe.throw(_("Provide the path of the SQLite artifact"), ArtifactError)
-	absolute = os.path.abspath(path)
+	absolute = os.path.abspath(os.path.expanduser(path))
+	if os.path.isdir(absolute):
+		frappe.throw(
+			_("That path is a directory, not a SQLite artifact: {0}").format(absolute), ArtifactError
+		)
 	if not os.path.isfile(absolute):
 		frappe.throw(_("The SQLite artifact does not exist: {0}").format(absolute), ArtifactError)
 	return absolute

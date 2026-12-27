@@ -442,6 +442,7 @@ Suffix,لاحقة
 Synthetic generation requires an empty Datavault Entry table,يتطلب إنشاء البيانات الاصطناعية أن يكون جدول سجلات Datavault فارغًا
 System Manager,مدير النظام
 Takes effect when the import resumes; empty measures the server again.,يسري عند استئناف الاستيراد؛ ويؤدي تركه فارغًا إلى قياس الخادم مرة أخرى.
+"That path is a directory, not a SQLite artifact: {0}",هذا المسار مجلد وليس ملف أثر SQLite: {0}
 The Datavault console could not be loaded. Run bench build and try again.,تعذر تحميل وحدة تحكم Datavault. شغّل bench build ثم حاول مرة أخرى.
 The Datavault import page could not be loaded. Run bench build and try again.,تعذّر تحميل صفحة استيراد Datavault. شغّل bench build وحاول مرة أخرى.
 The Datavault search interface could not be loaded. Run bench build and try again.,تعذر تحميل واجهة بحث Datavault. شغّل bench build ثم حاول مرة أخرى.
@@ -465,6 +466,7 @@ The filter contains too many conditions,يتضمن عامل التصفية شر�
 The filter nesting is too deep,تداخل مجموعات التصفية أعمق من المسموح
 The number of days must be at least 1,يجب ألا يقل عدد الأيام عن 1
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل
+"The page is newer than the running server: run bench restart, and bench update if it persists.",الصفحة أحدث من الخادم العامل: شغّل bench restart، ثم bench update إذا استمر الأمر.
 "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself.",كلمة المرور هي معرّف سجل كلمة مرور موجود. لنسخ إدخال برمجيًا، استخدم datavault.api.entries.create_entry مع links؛ وإلا فأدخل كلمة المرور نفسها.
 The request failed,فشل الطلب
 "The row needs an ID or a value that identifies the entry, such as an email address",يحتاج الصف إلى معرّف أو قيمة تحدد السجل، مثل عنوان البريد الإلكتروني
