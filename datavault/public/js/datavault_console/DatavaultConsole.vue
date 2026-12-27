@@ -764,7 +764,7 @@ onMounted(() => {
 	display: inline-block;
 	width: 14px;
 	height: 14px;
-	margin-right: 7px;
+	margin-inline-end: 7px;
 	border: 2px solid var(--dv-line);
 	border-top-color: var(--dv-accent);
 	border-radius: 50%;
@@ -791,7 +791,7 @@ onMounted(() => {
 .dv-table td {
 	padding: 9px 10px;
 	border-bottom: 1px solid var(--dv-line);
-	text-align: left;
+	text-align: start;
 }
 .dv-table th {
 	color: var(--dv-muted);
@@ -930,7 +930,7 @@ onMounted(() => {
 	color: var(--dv-ink);
 	background: var(--dv-subtle);
 	cursor: pointer;
-	text-align: left;
+	text-align: start;
 }
 .dv-tool-grid button:hover {
 	border-color: var(--dv-accent);

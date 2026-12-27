@@ -1,0 +1,24 @@
+{
+ "based_on": "creation",
+ "chart_name": "Entries Over Time",
+ "chart_type": "Count",
+ "doctype": "Dashboard Chart",
+ "document_type": "Datavault Entry",
+ "empty_state_message": "No Datavault entries were created in the last year.",
+ "filters_json": "[]",
+ "is_public": 1,
+ "is_standard": 1,
+ "module": "Datavault",
+ "name": "Entries Over Time",
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ],
+ "show_values_over_chart": 1,
+ "time_interval": "Monthly",
+ "timeseries": 1,
+ "timespan": "Last Year",
+ "type": "Bar",
+ "use_report_chart": 0
+}

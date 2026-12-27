@@ -74,6 +74,11 @@ class NavigationFixtureTests(unittest.TestCase):
 				self.assertTrue((MODULE_ROOT / "doctype" / folder / f"{folder}.json").is_file())
 			elif item["link_type"] == "Workspace":
 				self.assertEqual(item["link_to"], "Datavault Home")
+			elif item["link_type"] == "Dashboard":
+				dashboard = load_json("datavault/dashboard/datavault_overview/datavault_overview.json")
+				self.assertEqual(item["link_to"], dashboard["dashboard_name"])
+			elif item["link_type"] == "URL":
+				self.assertTrue(item["url"].startswith("/"), item["url"])
 			else:
 				self.fail(f"Unexpected Sidebar link type: {item['link_type']}")
 
@@ -111,7 +116,7 @@ class NavigationFixtureTests(unittest.TestCase):
 		for row in workspace["links"]:
 			if row["type"] == "Link":
 				self.assertTrue(row["link_to"])
-				self.assertIn(row["link_type"], {"DocType", "Page", "Report"})
+				self.assertIn(row["link_type"], {"DocType", "Page", "Report", "Dashboard"})
 		for row in workspace["shortcuts"]:
 			self.assertTrue(row["link_to"])
 		for row in workspace["number_cards"]:

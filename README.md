@@ -23,10 +23,23 @@ Workspace, a module Sidebar, and an app Dock for current Frappe v16 Desk
 navigation. Open **Apps → Datavault** to reach the Workspace and the **Datavault
 Console**. The legacy Desktop Icon grid is not required for new installations.
 
+The Workspace is the app's index: a shortcut for every list people open (all
+entries, drafts, submitted entries, and one per value DocType), a shortcut for every
+Page, a shortcut to the **Vault Dashboard**, six number cards, four charts, three
+quick lists, and link cards. Filtered shortcuts use the framework's own
+`stats_filter`, so the number under the shortcut and the list it opens are the same
+filter, and both are permission-checked. A **Vault** app built in Frappe Studio
+ships in `studio/vault/` and is served at `/vault`; `bench migrate` imports it and
+`bench build` bundles it, and it reads the same APIs as the Desk.
+
 The console and search page use Vue single-file components bundled by Frappe;
 run `bench build` after changing frontend source. Native Workspace number cards,
 charts, recent-entry quick lists, tool cards, and specification blocks use the
 same DocType permissions as the rest of Desk.
+
+[Desk surfaces and the Studio app](docs/DESK_SURFACES.md) lists every surface this
+app ships, why each one exists, which Frappe v16 feature it uses, and which
+features were deliberately left out.
 
 ### Excel import
 
@@ -314,12 +327,41 @@ and scope settings.
 
 Datavault uses Frappe's gettext workflow rather than a separate translation
 runtime. Python validation and API messages use `_()`, Desk JavaScript and Vue
-strings use `__()`, and DocType, workspace, sidebar, and print-template text is
-provided through Frappe's standard extractors. Translation values and secret
-Datavault data are kept separate; saved values are never treated as UI messages.
+strings use `__()`, and DocType, workspace, sidebar, print-format, and Studio
+text is provided through Frappe's standard extractors. Translation values and
+secret Datavault data are kept separate; saved values are never treated as UI
+messages.
 
-The complete Arabic catalog is maintained at `datavault/locale/ar.po`. To
-compile it on a Frappe bench:
+Two catalogs carry the Arabic interface, and `datavault/tests/test_translation.py`
+keeps them honest:
+
+- **`datavault/translations/ar.csv`** is what Frappe v16 loads at runtime
+  (`get_translations_from_csv`). It is generated from the `.po`, so Arabic works
+  on a site without a compile step.
+- **`datavault/locale/ar.po`** is the source catalog and the input for
+  `bench compile-po-to-mo`. Frappe loads a compiled `.mo` on top of the CSV; both
+  come from the same 629 messages, so they agree whichever one a site uses.
+
+Every string the Desk and the Vue interfaces show has an entry: the workspace
+(shortcut, link, card, chart and quick-list labels, and the header and paragraph
+text blocks, which the Desk translates through `__()`), number cards, charts,
+dashboards, the sidebar, DocType names, field labels, descriptions, Select
+options, role names, print formats, and the Vue console, search, and import
+pages. One exception is documented rather than hidden: **Frappe Studio page
+text is not translatable in v16** — `studio/frontend/src/runtime/utils/globalUtils.ts`
+puts only `toast` and `call` in a page's scope, and there is no Studio extractor
+in `frappe/gettext/extractors/`, so a `{{ t('…') }}` binding there resolves to
+nothing. The Studio pages therefore carry their text verbatim, and the Desk
+workspace and dashboard that show the same information are the translated
+route. The same test fails the build if a new UI string has
+no entry, if an entry is no longer used, or if a translation changes the
+placeholders (`{0}`) or the HTML tags of its source.
+
+Arabic is right-to-left, so the app's own styles use logical properties
+(`text-align: start`, `margin-inline-start`, `border-inline-start`) rather than
+`left`/`right`; the test refuses the physical ones.
+
+To regenerate after adding or changing translatable source text, on a bench:
 
 ```bash
 bench generate-pot-file --app datavault
@@ -328,10 +370,11 @@ bench compile-po-to-mo --app datavault --locale ar
 bench build --app datavault
 ```
 
-Set the site user's language to Arabic (`ar`) to preview it. The same workflow
-applies to other locales; create a new catalog with `bench create-po-file <locale>
---app datavault`. After adding or changing translatable source text, regenerate
-the POT and sync PO files before compiling.
+Then regenerate `datavault/translations/ar.csv` from the PO — the test shows
+every message it must contain. Set the site user's language to Arabic (`ar`) to
+preview it. The same workflow applies to other locales; create a new catalog with
+`bench create-po-file <locale> --app datavault`, and add its CSV beside the
+Arabic one. A locale without a catalog falls back to the English source.
 
 To update an existing bench checkout, run these commands from its app directory (with no uncommitted local changes):
 

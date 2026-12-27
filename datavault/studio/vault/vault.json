@@ -1,0 +1,13 @@
+{
+ "app_home": "page-3f81c2a7",
+ "app_name": "vault",
+ "app_title": "Vault",
+ "doctype": "Studio App",
+ "frappe_app": "datavault",
+ "is_standard": 1,
+ "name": "vault",
+ "owner": "Administrator",
+ "publish_as_island": 0,
+ "route": "vault",
+ "show_on_desktop": 1
+}

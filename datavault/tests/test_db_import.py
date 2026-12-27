@@ -19,6 +19,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
 import types
 import unittest
 
@@ -172,6 +173,9 @@ class _Provider:
 		self.imported = []
 		self.targets = {}
 		self.duplicate_markers = set()
+		# Rows whose value another lane is importing at the same time: the first
+		# attempt loses the race, and the value exists by the second.
+		self.flaky_duplicates = set()
 		self.conflict_markers = set()
 		self.conflicts = 0
 		self.validated = 0
@@ -184,6 +188,11 @@ class _Provider:
 		analysis = analyze_import_row(dict(doc))
 		if analysis.errors:
 			raise self.frappe.ValidationError("; ".join(analysis.errors))
+		if doc.get("username") in self.flaky_duplicates:
+			self.flaky_duplicates.discard(doc.get("username"))
+			raise self.frappe.DuplicateEntryError(
+				f"Duplicate entry '{doc.get('password')}' for key 'username'"
+			)
 		if doc.get("username") in self.duplicate_markers:
 			# The database quotes the stored value in this message.
 			raise self.frappe.DuplicateEntryError(
@@ -728,6 +737,270 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		with self.assertRaises(self.frappe.ValidationError):
 			self.module.set_database_import_pacing(job_id, "fast")
 
+	def test_failure_reasons_count_every_failed_row(self):
+		rows = self._rows(250, password="")
+		_write_artifact(self.artifact, rows)
+		result = self.module.import_database(self.artifact, batch_size=300)
+		self.assertEqual((result["failed"], len(result["failures"])), (250, 200))
+		reasons = result["failure_reasons"]
+		self.assertEqual(len(reasons), 1)
+		self.assertEqual(reasons[0]["count"], 250)
+		self.assertIn("Password", reasons[0]["reason"])
+
+	def test_failure_reasons_are_capped_and_bucket_the_rest(self):
+		status = self.module._new_status(None, "/tmp/a.sqlite", self.module.INSERT, False, 0)
+		# 25 distinct reasons, the commonest last: 20 are kept, 5 fall into the bucket.
+		for index in range(25):
+			self.module._record_failures(status, [], {f"reason {index:02d}": index + 1})
+		reasons = self.module._status_snapshot(None, status)["failure_reasons"]
+		self.assertEqual(len(reasons), 21)
+		self.assertEqual(reasons[0], {"reason": self.module.OTHER_REASON, "count": 115})
+		kept = {entry["reason"] for entry in reasons}
+		self.assertIn("reason 00", kept)
+		self.assertIn("reason 19", kept)
+		self.assertNotIn("reason 20", kept)
+
+	def test_failure_reasons_add_up_across_a_pause(self):
+		# Every second row has no password, so each batch both imports and fails rows.
+		rows = [
+			_email_row(
+				row_id, email=f"user{row_id}@example.test", password="" if row_id % 2 == 0 else "secret"
+			)
+			for row_id in range(1, 121)
+		]
+		job_id, kwargs = self._queued_job(rows, batch_size=100)
+		self.provider.hook = lambda doc: self.module._set_control(job_id, pause=True)
+		paused = self.module.run_background(**kwargs)
+		self.assertEqual((paused["state"], paused["processed"], paused["failed"]), ("paused", 100, 50))
+		self.assertEqual(paused["failure_reasons"][0]["count"], 50)
+		self.provider.hook = None
+		resumed = self.module.resume_database_import(job_id, background=False)
+		self.assertEqual(
+			(resumed["state"], resumed["processed"], resumed["failed"]), ("completed_with_errors", 120, 60)
+		)
+		# The counts belong to the job, not to the session that saw the failure.
+		self.assertEqual(resumed["failure_reasons"][0]["count"], 60)
+
+	def _thread_support(self):
+		"""Give the stub the three calls a lane needs before it can open a connection."""
+
+		def init(**_kwargs):
+			return None
+
+		def connect(**_kwargs):
+			return None
+
+		def destroy():
+			return None
+
+		self.frappe.init = init
+		self.frappe.connect = connect
+		self.frappe.destroy = destroy
+		self.addCleanup(
+			lambda: [
+				delattr(self.frappe, name)
+				for name in ("init", "connect", "destroy")
+				if hasattr(self.frappe, name)
+			]
+		)
+
+	def test_threaded_lanes_import_every_row_once(self):
+		self._thread_support()
+		_write_artifact(self.artifact, self._rows(200))
+		result = self.module.import_database(self.artifact, batch_size=20, worker_lanes=4)
+		self.assertEqual(result["state"], "completed")
+		self.assertEqual((result["processed"], result["created"]), (200, 200))
+		self.assertEqual(len(result["lanes"]), 4)
+		self.assertEqual([lane["state"] for lane in result["lanes"]], ["done"] * 4)
+		self.assertEqual(sum(lane["processed"] for lane in result["lanes"]), 200)
+		imported = [doc["email_address"] for _action, doc in self.provider.imported]
+		self.assertEqual(len(imported), 200)
+		self.assertEqual(len(set(imported)), 200)
+		# The lanes are joined before the job is finished, so none is left behind.
+		self.assertFalse(
+			[thread for thread in threading.enumerate() if thread.name.startswith("datavault-import-")]
+		)
+
+	def _named_rows(self, count, *, shared=None):
+		"""Username rows with a value of their own, and one two lanes will both write."""
+
+		rows = [
+			_row(row_id, type="USERNAME_PASSWORD", username=f"name{row_id}", password="secret")
+			for row_id in range(1, count + 1)
+		]
+		if shared is not None:
+			rows[shared]["username"] = "shared-value"
+		return rows
+
+	def test_a_row_that_loses_a_race_for_a_shared_value_is_retried(self):
+		_write_artifact(self.artifact, self._named_rows(3, shared=1))
+		self.provider.flaky_duplicates.add("shared-value")
+		result = self.module.import_database(self.artifact, import_type="upsert")
+		self.assertEqual((result["state"], result["created"], result["failed"]), ("completed", 3, 0))
+		# The lost race cost one extra attempt, not a failed row.
+		self.assertEqual(len(self.provider.imported), 4)
+		self.assertNotIn("secret", json.dumps(result))
+
+	def test_an_insert_import_is_not_rescued_by_the_retry(self):
+		_write_artifact(self.artifact, self._named_rows(2, shared=0))
+		self.provider.flaky_duplicates.add("shared-value")
+		result = self.module.import_database(self.artifact, import_type="insert")
+		# An insert must still refuse a row that already exists; no second attempt.
+		self.assertEqual((result["created"], result["failed"]), (1, 1))
+		self.assertEqual(len(self.provider.imported), 2)
+
+	def test_lanes_cover_every_row_exactly_once(self):
+		_write_artifact(self.artifact, self._rows(500))
+		with sqlite3.connect(self.artifact) as connection:
+			shards = self.module._plan_shards(connection, 0, 0, None, 4)
+		self.assertEqual([shard["index"] for shard in shards], [0, 1, 2, 3])
+		# Contiguous and closed at the top: one lane ends where the next begins.
+		for first, second in itertools.pairwise(shards):
+			self.assertEqual(first["end_row_id"], second["first_row_id"])
+		self.assertIsNone(shards[-1]["end_row_id"])
+		self.assertEqual(sum(shard["rows"] for shard in shards), 500)
+		self.assertTrue(all(shard["rows"] > 0 for shard in shards))
+		covered = []
+		for shard in shards:
+			covered.extend(range(shard["first_row_id"] + 1, (shard["end_row_id"] or 500) + 1))
+		self.assertEqual(covered, list(range(1, 501)))
+
+	def test_a_row_limit_stops_every_lane_at_the_cap(self):
+		_write_artifact(self.artifact, self._rows(500))
+		result = self.module.import_database(self.artifact, batch_size=20, limit=100, worker_lanes=3)
+		self.assertEqual(result["state"], "completed")
+		self.assertEqual((result["total"], result["processed"], result["created"]), (100, 100, 100))
+		self.assertLessEqual(result["last_row_id"], 100)
+		self.assertEqual(len(self.provider.imported), 100)
+
+	def test_a_retry_list_is_split_between_the_lanes_too(self):
+		row_ids = list(range(10, 110))
+		with sqlite3.connect(self.artifact) as connection:
+			shards = self.module._plan_shards(connection, 0, 0, row_ids, 3)
+		self.assertEqual(len(shards), 3)
+		split = [row_id for shard in shards for row_id in shard["row_ids"]]
+		self.assertEqual(split, row_ids)
+		self.assertEqual(sum(shard["rows"] for shard in shards), 100)
+		self.assertLessEqual(
+			max(shard["rows"] for shard in shards) - min(shard["rows"] for shard in shards), 1
+		)
+
+	def test_lanes_import_every_row_once_and_report_each_lane(self):
+		_write_artifact(self.artifact, self._rows(300))
+		result = self.module.import_database(self.artifact, batch_size=50, worker_lanes=3)
+		self.assertEqual(result["state"], "completed")
+		self.assertEqual((result["total"], result["processed"], result["created"]), (300, 300, 300))
+		self.assertEqual(result["worker_lanes"], 3)
+		self.assertFalse(result["auto_lanes"])
+		self.assertEqual([lane["index"] for lane in result["lanes"]], [0, 1, 2])
+		self.assertEqual([lane["state"] for lane in result["lanes"]], ["done"] * 3)
+		self.assertEqual(sum(lane["rows"] for lane in result["lanes"]), 300)
+		self.assertEqual(sum(lane["processed"] for lane in result["lanes"]), 300)
+		self.assertEqual(sum(lane["created"] for lane in result["lanes"]), 300)
+		self.assertNotIn("shards", result)
+		imported = [doc["email_address"] for _action, doc in self.provider.imported]
+		self.assertEqual(len(imported), 300)
+		self.assertEqual(len(set(imported)), 300)
+
+	def test_auto_lanes_measure_the_server_and_say_so(self):
+		_write_artifact(self.artifact, self._rows(20))
+		result = self.module.import_database(self.artifact)
+		self.assertTrue(result["auto_lanes"])
+		self.assertGreaterEqual(result["worker_lanes"], 1)
+		# The plan is what the server allows; the lane count is that, cut to what can
+		# actually run here (this test has no threads to give a lane a connection).
+		self.assertLessEqual(result["worker_lanes"], result["capacity"]["plan"]["lanes"])
+		self.assertTrue(result["capacity"]["plan"]["reasons"])
+		# A source run has no Frappe connection to give a thread, so there are no
+		# slices: the rows are read and imported in order, one lane's worth.
+		self.assertEqual(result["lanes"], [])
+
+	def test_a_lane_job_pauses_and_resumes_without_repeating_a_row(self):
+		job_id, kwargs = self._queued_job(self._rows(400), batch_size=25, worker_lanes=2)
+		self.provider.hook = (
+			lambda doc: self.module._set_control(job_id, pause=True)
+			if len(self.provider.imported) >= 60
+			else None
+		)
+		paused = self.module.run_background(**kwargs)
+		self.assertEqual(paused["state"], "paused")
+		self.assertGreater(paused["processed"], 0)
+		self.assertLess(paused["processed"], 400)
+		self.assertEqual(len(paused["lanes"]), 2)
+		self.assertEqual(sum(lane["processed"] for lane in paused["lanes"]), paused["processed"])
+
+		self.provider.hook = None
+		resumed = self.module.resume_database_import(job_id, background=False)
+		self.assertEqual(resumed["state"], "completed")
+		self.assertEqual((resumed["processed"], resumed["created"]), (400, 400))
+		imported = [doc["email_address"] for _action, doc in self.provider.imported]
+		self.assertEqual(len(imported), 400)
+		self.assertEqual(len(set(imported)), 400)
+
+	def test_lanes_keep_their_slices_across_a_resume(self):
+		job_id, kwargs = self._queued_job(self._rows(200), batch_size=25, worker_lanes=2)
+		self.provider.hook = (
+			lambda doc: self.module._set_control(job_id, pause=True)
+			if len(self.provider.imported) >= 50
+			else None
+		)
+		self.module.run_background(**kwargs)
+		before = [dict(shard) for shard in self.cache.values[self.module._cache_key(job_id)]["shards"]]
+		self.provider.hook = None
+		self.module.resume_database_import(job_id, background=False)
+		after = self.cache.values[self.module._cache_key(job_id)]["shards"]
+		# Same slices, same boundaries: a resume continues each lane, it does not
+		# re-cut the artifact under the rows already imported.
+		self.assertEqual(
+			[(shard["first_row_id"], shard["end_row_id"]) for shard in after],
+			[(shard["first_row_id"], shard["end_row_id"]) for shard in before],
+		)
+		self.assertGreaterEqual(after[0]["last_row_id"] + after[1]["last_row_id"], 200)
+		self.assertEqual([shard["state"] for shard in after], ["done", "done"])
+
+	def test_lanes_are_refused_above_the_maximum(self):
+		_write_artifact(self.artifact, self._rows(4))
+		with self.assertRaises(self.frappe.ValidationError):
+			self.module.import_database(self.artifact, worker_lanes=self.module.import_capacity.MAX_LANES + 1)
+
+	def test_lanes_cannot_be_changed_while_the_import_runs(self):
+		job_id, kwargs = self._queued_job(self._rows(50), batch_size=10)
+		refusals = []
+
+		def hook(doc):
+			if len(self.provider.imported) > 1:
+				return
+			try:
+				self.module.set_database_import_lanes(job_id, 4)
+			except Exception as exc:
+				refusals.append(exc)
+
+		self.provider.hook = hook
+		self.module.run_background(**kwargs)
+		self.assertEqual(len(refusals), 1)
+		self.assertIn("Pause", str(refusals[0]))
+
+	def test_lanes_can_be_set_on_a_paused_job(self):
+		job_id, _worker = self._queued_job(self._rows(120), batch_size=10)
+		self.module.pause_database_import(job_id)
+		chosen = self.module.set_database_import_lanes(job_id, 3)
+		self.assertEqual(
+			(chosen["state"], chosen["worker_lanes"], chosen["auto_lanes"]), ("paused", 3, False)
+		)
+		back_to_auto = self.module.set_database_import_lanes(job_id, 0)
+		self.assertTrue(back_to_auto["auto_lanes"])
+
+	def test_capacity_reports_a_plan_with_its_reasons(self):
+		capacity = self.module.get_database_import_capacity()
+		plan = capacity["plan"]
+		self.assertGreaterEqual(plan["lanes"], 1)
+		self.assertLessEqual(plan["lanes"], self.module.import_capacity.MAX_LANES)
+		self.assertTrue(plan["reasons"])
+		self.assertTrue(all(limit["reason"] for limit in plan["limits"]))
+		smallest = min(plan["limits"], key=lambda limit: limit["lanes"])
+		self.assertEqual(plan["binding"], smallest["name"])
+		self.assertEqual(plan["suggested"], smallest["lanes"])
+
 	def test_retry_imports_only_the_failed_rows(self):
 		rows = self._rows(4)
 		rows[1]["password"] = ""
@@ -1236,6 +1509,23 @@ class DatabaseImportIntegrationTests(unittest.TestCase):
 		self.assertEqual(result["failures"][0]["row_id"], 2)
 		self.assertNotIn(self._password(1), json.dumps(result))
 		self.assertEqual(self._entry_count(self._email(3)), 1)
+
+	def test_lanes_import_every_row_once_on_a_real_site(self):
+		rows = [
+			_email_row(row_id, email=self._email(row_id), password=self._password(row_id))
+			for row_id in range(1, 61)
+		]
+		self._artifact(rows)
+		result = self.db_import.import_database(self.artifact, batch_size=10, worker_lanes=3)
+		self.assertEqual(result["state"], "completed")
+		self.assertEqual((result["total"], result["processed"], result["created"]), (60, 60, 60))
+		self.assertEqual((result["failed"], result["worker_lanes"]), (0, 3))
+		self.assertEqual(len(result["lanes"]), 3)
+		self.assertEqual([lane["state"] for lane in result["lanes"]], ["done"] * 3)
+		self.assertEqual(sum(lane["processed"] for lane in result["lanes"]), 60)
+		# Three threads, three connections, one entry per row and no duplicates.
+		for row_id in range(1, 61):
+			self.assertEqual(self._entry_count(self._email(row_id)), 1)
 
 	def test_dry_run_changes_nothing(self):
 		self._artifact([_email_row(1, email=self._email(1), password=self._password(1))])

@@ -165,6 +165,8 @@ export function progressView(status, options = {}) {
 		retryOf: (status && status.retry_of) || "",
 		rowFilterCount: Math.max(0, Number(status && status.row_filter_count) || 0),
 		targetRate: Math.max(0, Number(status && status.target_rows_per_second) || 0),
+		workerLanes: Math.max(1, Number(status && status.worker_lanes) || 1),
+		autoLanes: !status || status.auto_lanes !== false,
 		error: (status && status.error) || "",
 	};
 }
@@ -180,6 +182,8 @@ export function controlsFor(status) {
 		// A cancelled job still keeps its failed rows, so they can be retried too.
 		retry: !active && Math.max(0, Number(status && status.retryable_failures) || 0) > 0,
 		pacing: active || state === "paused",
+		// A running job cannot grow threads it was not started with: pause first.
+		lanes: state === "paused" || state === "failed",
 	};
 }
 
@@ -198,14 +202,83 @@ export function staleNotice(status) {
 	);
 }
 
-export function failureRows(status, limit = 200) {
+export function failureRows(status, limit = 200, reason = "") {
 	const rows = (status && status.failures) || [];
-	return rows.slice(0, limit).map((row) => ({
-		rowId: row.row_id === null || row.row_id === undefined ? "" : String(row.row_id),
-		entryName: row.entry_name || "",
-		sourceRecord: row.source_record_id || "",
-		error: row.error || "",
-	}));
+	return rows
+		.filter((row) => !reason || String(row.error || "") === reason)
+		.slice(0, limit)
+		.map((row) => ({
+			rowId: row.row_id === null || row.row_id === undefined ? "" : String(row.row_id),
+			entryName: row.entry_name || "",
+			sourceRecord: row.source_record_id || "",
+			error: row.error || "",
+		}));
+}
+
+/** A long validation message, shortened for a chip; the full text stays in the tooltip. */
+export function shortenReason(reason, max = 64) {
+	const text = String(reason || "").trim();
+	if (text.length <= max) return text;
+	return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * How often each failure reason occurred, most common first.
+ *
+ * The server counts every failed row, so a run with 69 identical messages reads as one
+ * line here even when only the first 200 rows are listed below.
+ */
+export function failureReasons(status, limit = 6) {
+	return ((status && status.failure_reasons) || [])
+		.map((entry) => {
+			const short = shortenReason(entry && entry.reason);
+			return {
+				reason: String((entry && entry.reason) || ""),
+				count: Math.max(0, Number(entry && entry.count) || 0),
+				short,
+				label: `${formatCount(entry && entry.count)} × ${short}`,
+			};
+		})
+		.slice(0, limit);
+}
+
+function csvCell(value) {
+	const text = value === null || value === undefined ? "" : String(value);
+	return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** The retained failed rows as CSV, so the operator can work through them offline. */
+export function failuresCsv(status) {
+	const rows = (status && status.failures) || [];
+	const columns = [
+		"row_id",
+		"entry",
+		"source_record_id",
+		"source_path",
+		"source_line",
+		"reason",
+	];
+	const lines = [columns.join(",")];
+	for (const row of rows) {
+		lines.push(
+			[
+				row.row_id,
+				row.entry_name,
+				row.source_record_id,
+				row.source_path,
+				row.source_line,
+				row.error,
+			]
+				.map(csvCell)
+				.join(",")
+		);
+	}
+	return lines.join("\r\n");
+}
+
+export function failuresFileName(status) {
+	const jobId = String((status && status.job_id) || "job").slice(0, 8);
+	return `datavault-import-${jobId}-failures.csv`;
 }
 
 /**
@@ -230,6 +303,104 @@ export function skippedReasons(summary, limit = 3) {
 		.sort((left, right) => Number(right[1]) - Number(left[1]))
 		.slice(0, limit)
 		.map(([reason, count]) => `${formatCount(count)} ${reason}`);
+}
+
+export const MAX_LANES = 16;
+
+/** The lane count to show for a job, and whether it was measured or asked for. */
+export function laneSetting(status) {
+	const lanes = Math.max(0, Number(status && status.worker_lanes) || 0);
+	const auto = !status || status.auto_lanes !== false;
+	const count = lanes || 1;
+	return {
+		lanes: count,
+		auto,
+		text: auto
+			? __("{0} lanes, measured").replace("{0}", String(count))
+			: __("{0} lanes, chosen").replace("{0}", String(count)),
+	};
+}
+
+/** What the server has: cores, memory, and free database connections, in one line. */
+export function capacityLine(capacity) {
+	if (!capacity) return "";
+	const parts = [];
+	const cores = Number(capacity.cpu_cores) || 0;
+	if (cores) parts.push(__("{0} CPU cores").replace("{0}", formatCount(cores)));
+	const memory = Number(capacity.memory_available_mb) || 0;
+	if (memory) parts.push(__("{0} MB free").replace("{0}", formatCount(memory)));
+	const database = capacity.database || {};
+	const free = Number(database.free);
+	if (Number.isFinite(free) && database.limit)
+		parts.push(
+			__("{0} of {1} connections free")
+				.replace("{0}", formatCount(free))
+				.replace("{1}", formatCount(database.limit))
+		);
+	return parts.join(" · ");
+}
+
+/** Why that many lanes, in the server's own words. */
+export function capacityReasons(capacity, limit = 3) {
+	const plan = (capacity && capacity.plan) || {};
+	return (plan.reasons || []).filter(Boolean).slice(0, limit);
+}
+
+/**
+ * One row per lane: how far its slice has come.
+ *
+ * A lane's percentage is measured against the rows it was given, which the server
+ * counted when it cut the artifact, so four lanes on a gappy id space do not all read
+ * 100% until they are actually done.
+ */
+export function laneViews(status) {
+	const lanes = (status && status.lanes) || [];
+	return lanes.map((lane) => {
+		const processed = Math.max(0, Number(lane.processed) || 0);
+		const rows = Math.max(0, Number(lane.rows) || 0);
+		const done = lane.state === "done";
+		const percent = rows > 0 ? Math.min(100, (processed / rows) * 100) : done ? 100 : 0;
+		return {
+			index: Number(lane.index) || 0,
+			label: __("Lane {0}").replace("{0}", String((Number(lane.index) || 0) + 1)),
+			state: lane.state || "pending",
+			tone: done ? "success" : lane.state === "running" ? "accent" : "muted",
+			rows,
+			processed,
+			failed: Math.max(0, Number(lane.failed) || 0),
+			percent,
+			percentText: formatPercent(percent),
+			countsText: `${formatCount(processed)} / ${formatCount(rows)}`,
+			lastRowId: Number(lane.last_row_id) || 0,
+		};
+	});
+}
+
+/** "4 lanes · 3 running · 1 done", or nothing when the job has a single lane. */
+export function laneSummary(status) {
+	const lanes = (status && status.lanes) || [];
+	if (lanes.length < 2) return "";
+	const running = lanes.filter((lane) => lane.state === "running").length;
+	const done = lanes.filter((lane) => lane.state === "done").length;
+	const parts = [__("{0} lanes").replace("{0}", String(lanes.length))];
+	if (running) parts.push(__("{0} running").replace("{0}", String(running)));
+	if (done) parts.push(__("{0} done").replace("{0}", String(done)));
+	return parts.join(" · ");
+}
+
+/** A lane count typed by hand: 0 (or empty) means "measure the server for me". */
+export function parseLanes(value, maxLanes = MAX_LANES) {
+	const text = String(value === null || value === undefined ? "" : value).trim();
+	if (!text) return 0;
+	const lanes = Number(text);
+	if (!Number.isFinite(lanes) || !Number.isInteger(lanes))
+		throw new Error(__("Enter worker lanes as a whole number"));
+	if (lanes < 0) throw new Error(__("Worker lanes cannot be negative"));
+	if (lanes > maxLanes)
+		throw new Error(
+			__("Worker lanes cannot be more than {0}").replace("{0}", String(maxLanes))
+		);
+	return lanes;
 }
 
 export function pacingValue(status) {
@@ -265,5 +436,10 @@ export function formError(form) {
 	const batchSize = Number((form && form.batch_size) || 0);
 	if (batchSize && (batchSize < 1 || batchSize > 5000))
 		return __("Batch size must be between 1 and 5000");
+	try {
+		parseLanes((form && form.worker_lanes) || "");
+	} catch (error) {
+		return error.message;
+	}
 	return "";
 }

@@ -72,14 +72,30 @@ each with a test.
    `state: paused` (the page shows *"Pausing after the rows in flight are saved…"*), then
    resume. Resuming a job that is genuinely running is refused rather than queued twice.
 3. **Failure detail is capped**: 200 failures per job in `failures`, 900 row ids kept for
-   retry. `failed` always holds the true count.
+   retry. `failed` always holds the true count. The per-reason counts in `failure_reasons`
+   cover **every** failed row, so a run with 1,107,666 rows and 69 failures reads correctly
+   from 20 reason chips; only the row-by-row list is truncated (§2.11).
 4. **`total` is fixed at the first session.** After the 24-hour status expiry, a resume
    recounts from its own start, so the percentage restarts from that point.
 5. **Staleness is a constant** (180 s), not a site setting; a very slow first row (huge
    value, slow disk) can look stale. The message tells the operator to pause or resume.
+   With lanes, the supervisor publishes for the whole job, so the heartbeat follows the
+   slowest lane rather than any single one.
 6. **Two jobs may read the same artifact at once.** Nothing locks the file. With
    `import_type=upsert` that is safe; with `insert`, the second job reports the duplicates
    as failures. Do not start the same artifact twice.
+7. **Two lanes may race for one value.** The row is retried once in place (§2.12); what
+   survives that is a failed row, retryable once the lanes finish. This is why the
+   default lane ceiling is 8 and not 16.
+8. **Lanes are threads inside one worker process**, not extra workers. They need a real
+   Frappe to give each lane its own connection, and they are switched off under
+   `bench run-tests`: the test runner keeps one connection's transaction, so a second
+   connection waits on its own process's locks and dies of `LOCK_WAIT_TIMEOUT`. Where
+   they cannot run — a test run, a source-only harness — the slices run one after another
+   in one connection: slower, never wrong. CI therefore verifies the slices, the
+   counters, and the resume end to end on a real site, and the threads themselves only in
+   the source harness. Try lanes on a bounded run (`limit`) before trusting them with a
+   million rows.
 7. **Polling, not realtime.** The page asks for the status every 1.2 s. One operator costs
    nothing; it also means the page works with no websocket worker.
 8. **`import_skipped` records are never imported.** They are records the organizer could
@@ -91,13 +107,18 @@ each with a test.
 Local, in this repository (no bench available here):
 
 ```
-python3 -m unittest datavault.tests.test_db_import   → Ran 58 tests … OK (skipped=9)
-pytest datavault/tests -q                            → 220 passed, 97 skipped, 189 subtests
-node --test datavault/tests/js/*.test.mjs            → 30 pass, 0 fail
-ruff check datavault/ ; ruff format --check          → clean (97 files)
+python3 -m unittest datavault.tests.test_db_import   → Ran 73 tests … OK (skipped=9)
+python3 -m unittest datavault.tests.test_import_capacity → Ran 19 tests … OK
+pytest datavault/tests -q                            → 253 passed, 98 skipped, 189 subtests
+node --test datavault/tests/js/*.test.mjs            → 37 pass, 0 fail
+ruff check datavault/ ; ruff format --check          → clean (99 files)
 prettier 2.7.1 / eslint 8.44                         → clean
-@vue/compiler-sfc 3.5.48 + jsdom mount               → page renders, pause/pacing/check calls the API
+@vue/compiler-sfc 3.5.48 + jsdom mount               → page renders; lanes, capacity, failures,
+                                                       pause/pacing/check/CSV all call the API
 ```
+
+The counts above are this branch (2.2.0). The 2.1.1 review that follows was the state of the
+code at `v2.1.1`; the 1.4 limitations and 2.x sections below describe the current release.
 
 On GitHub Actions, on a real bench with six databases:
 
@@ -140,7 +161,7 @@ The site database must be **MariaDB or PostgreSQL**; a Frappe site cannot run on
 cd frappe-bench
 bench get-app datavault https://github.com/josuecano22222-rgb/Datavault   # first time
 # or, for an existing checkout:
-cd apps/datavault && git fetch --tags && git checkout v2.1.2 && cd ../..
+cd apps/datavault && git fetch --tags && git checkout v2.2.0 && cd ../..
 
 bench --site <site> install-app datavault        # first time
 bench --site <site> migrate                       # after an update: registers the new page
@@ -332,7 +353,186 @@ Then in the Desk: **All Entries** for the newest rows, **Datavault Search** to f
 values, and **Export** for a spot check. Re-running the same artifact with
 `'import_type': 'upsert'` must update, not duplicate — check the entry count is unchanged.
 
-### 2.11 Troubleshooting
+### 2.11 Reading the failed rows
+
+A whole-database import of a real export fails on a few dozen rows out of a million, and
+almost all of them fail for one reason. The page reports them as **counted reasons**, not
+as a wall of identical lines:
+
+```
+Failed rows                    69 of 69 failed rows listed          [ Download CSV ]
+[ 62 × A URL that differs only in letter case, accents, or trailing… ]
+[  7 × A Password that differs only in letter case, accents, or tra… ]
+```
+
+Each chip is a reason with how many rows it accounts for; the chip filters the table below
+it, and **Download CSV** writes every listed row (`row_id, entry, source_record_id,
+source_path, source_line, reason`) for a spreadsheet or a bug report. Reasons are counted
+for every failed row (`failed` is the true total), while the *detail* stays capped at 200
+rows — the CSV can therefore hold fewer rows than the chips count. At most 20 distinct
+reasons are listed and the rest are summed into **Other reasons**; the same counts are in
+the API:
+
+```bash
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job>'}" \
+  | python3 -c "import json,sys; s=json.load(sys.stdin); print(s['failed'], 'failed'); [print(f\"{r['count']:>6} × {r['reason']}\") for r in s['failure_reasons']]"
+```
+
+#### The one reason that dominates a real run
+
+```
+A URL that differs only in letter case, accents, or trailing spaces already exists.
+The new value was not saved because it cannot be stored separately.
+```
+
+This is **not an import defect and not data loss**. MariaDB compares text columns with a
+case- and accent-insensitive collation that also pads trailing spaces, so `Example.com`,
+`example.com` and `example.com ` are the *same* index key in `tabDatavault Entry`. The
+app's own validator refuses the second one on purpose: the field has a unique index, and
+storing the variant would either fail at the database or silently overwrite the first
+value. The import reports the refusal per row and carries on. On PostgreSQL, which is
+case-sensitive here, both values are stored and no row fails.
+
+So the 69 failures mean: *the export holds 69 values that the vault can only keep once.*
+The organizer kept both spellings; the site keeps the one that arrived first.
+
+To see them, widen the CSV to the entries the rows would have collided with:
+
+```bash
+# Every failed row with the reason it failed, from the artifact, next to the stored value.
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job>'}" \
+  | python3 -c "import json,sys; s=json.load(sys.stdin); [print(r['row_id'], r['source_record_id'], r['reason'][:40]) for r in s['failures']]"
+
+# The stored entries whose URL matches case-insensitively — the ones the failed rows duplicated.
+bench --site <site> mariadb --execute "SELECT name, url, modified FROM \`tabDatavault Entry\` WHERE url IN ('example.com','EXAMPLE.COM');"
+
+# Is a given failed row really a duplicate? Ask SQLite what it holds.
+sqlite3 <artifact> "SELECT row_id, url FROM frappe_import WHERE row_id IN (256, 1563);"
+```
+
+Decide once, for the whole batch, and record the decision:
+
+1. **Keep the first spelling (the default).** Nothing to do. The rows are duplicates of
+   values already in the vault; the counts in the page are the audit trail.
+2. **Prefer the later spelling.** Update the surviving entry by hand (or with a short
+   `bench console` loop over the CSV), then re-run those rows with
+   `retry_failed_database_import` — they will succeed once the value differs.
+3. **Keep both.** Not possible on MariaDB with the current unique index: that is the
+   schema, not the importer. It would need a schema change to drop the uniqueness of the
+   value index, which this app does not ship.
+
+Trailing spaces, accents (`é`/`e`), and case are all the same family. If the reason names
+a field that is *not* URL/Password — a second distinct reason in the chips — treat it as a
+separate finding and read it row by row; a genuine data problem does not usually repeat
+exactly.
+
+After a retry, compare: `failed` on the new job should be the number of rows that are
+still unrepresentable, and the entry count should not have moved.
+
+### 2.12 Tuning the import: lanes, pacing, and batch size
+
+The import is one row at a time through the provider — a lookup, the entry, its value
+links, a savepoint — so a single lane is bounded by what one CPU and one connection can
+push through Python in a second. On a real run that was **25 rows/s**, which is
+12 hours for 1.1 million rows. The fix is not a faster row; it is **more lanes doing
+rows at the same time**.
+
+A **lane** is one thread with its own database connection, importing its own contiguous
+slice of the artifact. Four lanes on a four-core box with four spare connections is
+close to four times the rows per second, because nothing is shared except the status
+counters (which are written under one lock).
+
+#### How many?
+
+```bash
+# What this server can carry, and the reason for each ceiling.
+bench --site <site> execute datavault.db_import.get_database_import_capacity
+```
+
+```
+{'cpu_cores': 8, 'memory_available_mb': 12288,
+ 'database': {'engine': 'mariadb', 'limit': 151, 'in_use': 128, 'free': 23},
+ 'plan': {'lanes': 8, 'auto': True, 'suggested': 8, 'ceiling': 8, 'binding': 'ceiling',
+          'reasons': ['8 lanes, capped by the 8-lane ceiling'],
+          'limits': [{'name': 'cpu', 'lanes': 8, 'reason': '8 CPU cores'},
+                     {'name': 'memory', 'lanes': 64, 'reason': '12288 MB free, 192 MB per lane'},
+                     {'name': 'connections', 'lanes': 19, 'reason': '23 of 151 database connections free, 4 kept in reserve'},
+                     {'name': 'ceiling', 'lanes': 8, 'reason': 'the 8-lane ceiling'}]}}
+```
+
+Four ceilings apply and the smallest wins: **cores** (the work is CPU-bound in Python),
+**memory** (192 MB per lane, for the batch in flight), **database connections** (one per
+lane, with four kept back for the web workers and the scheduler), and a **default ceiling
+of 8** because lanes contend on the same value documents. The hard maximum is 16. Leave
+`worker_lanes` at 0 and this plan is used; the decision is recorded with the job, so the
+page and `get_database_import_status` say *why* it picked that number.
+
+```bash
+# Start wide, deliberately, in the background.
+bench --site <site> execute datavault.db_import.import_database --kwargs \
+  "{'source_path': '<artifact>', 'import_type': 'upsert', 'worker_lanes': 6, 'background': True}"
+
+# Same thing from the page: the Worker lanes field, or the lanes control on a paused job.
+bench --site <site> execute datavault.db_import.set_database_import_lanes --kwargs \
+  "{'job_id': '<job>', 'worker_lanes': 6}"
+```
+
+Lanes cannot be changed while a job is *running* — a running process cannot grow threads
+it did not start with. Pause it, set the lanes, resume; the slices are kept, so a resume
+with more lanes simply hands more of them out at once and no row is visited twice.
+
+#### What a wide import costs, and where it stops scaling
+
+| Resource | Cost per lane | What to do when it binds |
+| --- | --- | --- |
+| Database connections | 1, held for the whole job | raise `max_connections`, or lower the lane count; the plan already reserves four |
+| CPU | about one core, busy | more lanes only add context switching past the core count |
+| Memory | ~192 MB per lane | lower the lane count on a small container |
+| Row locks | lanes collide on the same value documents | past ~8 lanes the deadlock retry costs more than the extra lane adds |
+| Naming series | `tabSeries` is one hot row that Frappe locks until the lane's batch commits | keep batches modest (500) and lanes at 4 on a series-named DocType; this is usually the real ceiling, not the cores |
+
+Two lanes can also reach the same **value** at the same time: both look it up, neither
+sees the other's uncommitted row, and one of them is refused by the unique index. That is
+not a defect and not a lost row — the losing row is retried once with the other lane's
+commit visible, which makes it the update it should have been. A row that still loses
+(and every row of an `insert` import, which must refuse duplicates) is reported as a failed
+row like any other; `retry_failed_database_import` after the lanes finish clears them.
+
+The import also leaves **four connections free** on purpose. A site that runs out of
+connections shows exactly the error your operator saw while a 1.1-million-row import was
+running — `Lost connection to server at 'reading authorization packet'` from an unrelated
+app's `before_request` hook (`siraj_research` in that traceback), because MariaDB refused
+a *new* connection. It is not the import failing: it is the site being asked for more
+connections than the server allows while the import holds its own.
+
+#### Pacing across lanes
+
+`rows_per_second` is a ceiling for the **job**, not per lane: the supervisor divides it by
+the number of active lanes, so `rows_per_second=100` with four lanes means about 25 rows
+per second each. Use it when the database must stay responsive for other traffic; leave it
+at 0 to run as fast as the server allows.
+
+#### Batch size
+
+`batch_size` (default 500, max 5000) is the rows per commit *per lane*. Bigger batches
+mean fewer commits and less overhead, at the cost of more work lost if the worker dies and
+more memory per lane. With lanes, the effective commit rate is `lanes × batch_size`, so
+four lanes at 500 commit 2,000 rows at a time — keep the **total** at or below a few
+thousand when the database is also serving the site.
+
+#### Measuring what you got
+
+```bash
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job>'}" \
+  | python3 -c "import json,sys; s=json.load(sys.stdin); print(s['rows_per_second'], 'rows/s'); print(s['worker_lanes'], 'lanes'); [print(l['index'], l['state'], l['processed'], '/', l['rows']) for l in s['lanes']]"
+```
+
+The page shows the same per lane: one bar per slice, with its own counts, plus the lane a
+job was given (`6 lanes, measured` or `6 lanes, chosen`). If one lane lags, the slices are
+uneven (a gappy `row_id` space); if all of them are slow, the bottleneck is the database,
+not the lane count.
+
+### 2.13 Troubleshooting
 
 | Message | Cause | Action |
 | --- | --- | --- |
@@ -340,7 +540,7 @@ values, and **Export** for a spot check. Re-running the same artifact with
 | `The artifact is locked by another process; try again once it is free` | a copy still in flight, or a busy share | wait for the copy to finish, retry |
 | `The artifact is not a readable SQLite database` | not a SQLite file, or truncated | re-run `datavault organize`; check with `sqlite3 <artifact> "PRAGMA integrity_check;"` |
 | `The artifact is missing columns: …` | older or hand-made file | regenerate with the organizer; the missing names are listed |
-| `This artifact is format frappe_import/2; this app reads frappe_import/1` | the organizer is newer than the app | update the app (`git checkout v2.1.2` + `bench migrate`) |
+| `This artifact is format frappe_import/2; this app reads frappe_import/1` | the organizer is newer than the app | update the app (`git checkout v2.2.0` + `bench migrate`) |
 | `The artifact has no frappe_import table` | wrong file | point at the organizer's output, not the vault |
 | `This import is still running` on resume | the pause has not landed yet | wait for `paused` |
 | `This import has already finished` | completed jobs cannot be resumed or paced | start a new job, or retry the failed rows |
@@ -349,15 +549,17 @@ values, and **Export** for a spot check. Re-running the same artifact with
 | the job stays `queued` | no worker on the `long` queue | `bench --site <site> worker --queue long` |
 | `is_stale: true` | the worker stopped reporting | check `bench doctor` / the worker log; resume if it is gone |
 | the page says it could not be loaded | assets were not built | `bench build` (then hard-refresh the browser) |
+| `A <field> that differs only in letter case, accents, or trailing spaces already exists` | the vault keeps one spelling per value on MariaDB; the export has a variant | expected — see §2.11; the row is a duplicate, not data loss |
+| `No listed row matches this reason.` | the chosen chip's rows fell outside the 200 kept | read the chip count, or the CSV, not the table |
 
-### 2.12 Roll back
+### 2.14 Roll back
 
 ```bash
 # Stop the import first, if one is running.
 bench --site <site> execute datavault.db_import.cancel_database_import --kwargs "{'job_id': '<job>'}"
 
 # Return to the previous release.
-cd apps/datavault && git checkout v2.1.1 && cd ../..
+cd apps/datavault && git checkout v2.1.2 && cd ../..
 bench --site <site> migrate && bench build && bench --site <site> clear-cache
 ```
 

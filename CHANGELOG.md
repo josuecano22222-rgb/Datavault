@@ -1,5 +1,116 @@
 # Changelog
 
+## 2.3.0 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a row is imported or searched.
+This release is about the surfaces: every view, page, and dashboard the app ships is one click
+from the Workspace, and the same read-only view of the vault exists as a Frappe Studio app.
+
+- **A shortcut for every surface.** The workspace goes from 5 shortcuts to 17: new entry, all
+  entries, drafts, submitted entries, Excel import, the database importer, advanced search, the
+  Vue console, the Vault dashboard, and one list per value DocType. Filtered shortcuts use the
+  framework's `stats_filter`, so the count under the shortcut and the list it opens are the same
+  filter — and both go through `frappe.client.get_count`, which checks read permission.
+- **More of the same widgets.** Four new number cards (submitted entries, URL, password, and
+  email values, each with a monthly percentage stat), two new charts (entries over time as a
+  monthly time series, and entries by domain), two new quick lists (recent drafts, recent URL
+  values), and a standard **Vault Overview** dashboard that gathers all of it. The domain chart
+  replaced a document-status chart: `docstatus` is a real column, but Frappe's chart `get` reads
+  the grouped column's fieldtype and raises on it, which the bench test caught.
+- **A Frappe Studio app.** `studio/vault/` is a standard Studio app with two pages: **Vault
+  Home** (`/vault/home`) and **Import Cockpit** (`/vault/import`). Both read the existing
+  whitelisted methods — `list_database_import_jobs` and `frappe.client.get_list` — show the
+  current user's imports with their counters, clock, rate, and failures, and open the Desk
+  surfaces with plain URLs. `bench migrate` imports the app (`frappe.studio.sync.after_migrate`)
+  and `bench build` bundles it; a production site serves it and cannot edit it, which is
+  Studio's design. The importer keeps its engine and its controls on the Desk page.
+- **The sidebar knows about them.** The module sidebar gains the Vault dashboard, a filtered
+  Draft Entries link (`route_options`), the Vault Studio app, and the Studio import cockpit.
+- **`docs/DESK_SURFACES.md`** maps every surface to the Frappe v16 feature behind it, says why
+  the interesting cases are shortcuts-to-pages rather than shortcuts-to-DocTypes, and lists the
+  features that were considered and left out (Insights, Flow and its MCP endpoint, Web Forms,
+  Server Scripts) with the reason.
+- **The Arabic interface is complete, and a test proves it.** `datavault/locale/ar.po` carries 629
+  messages — every string the Desk and Vue interfaces show — and `datavault/translations/ar.csv`
+  beside it is the catalog Frappe v16 actually loads at runtime, so Arabic applies without a
+  compile step. The extraction is Frappe's own: DocType names, field labels, descriptions, Select
+  options and role names; workspace shortcut, link, card, chart, and quick-list labels plus the
+  header and paragraph text; the sidebar; dashboards; print formats; and the Python, JavaScript,
+  and Vue call sites. Two real bugs came out of it. The workspace's specification and permission
+  text used a `text` block, which the Desk neither renders nor extracts (they are `paragraph`
+  blocks now, and their text stays the English msgid because `Paragraph` renders
+  `__(text)` — the whole stored HTML is the lookup key). And Studio page text turned out to be
+  untranslatable in v16: a page's scope holds only its resources, variables, and `{toast, call}`,
+  and `frappe/gettext/extractors/` has no Studio extractor, so a `{{ t('…') }}` binding there
+  resolves to nothing. Those pages keep their literals verbatim, the tests refuse a translator
+  binding there instead of letting the labels render blank, and the Desk surfaces carrying the
+  same information are the translated route.
+  `datavault/tests/test_translation.py` fails the build on a UI string with no entry, an entry
+  with no string, a translation that changes its source's `{0}` placeholders or HTML tags, a CSV
+  row that disagrees with the `.po`, a Studio page that binds a translator Studio does not have,
+  or a physical `left`/`right` style — Arabic is
+  right-to-left, so the app's styles use logical properties (`text-align: start`,
+  `margin-inline-start`, `border-inline-start`) and the test refuses the others.
+- `datavault/tests/test_desk_surfaces.py` is a bench-free guard on all of it: a shortcut, link,
+  sidebar item, or dashboard that points at something renamed, a filter or chart over a column
+  that no longer exists, a declared widget that is never placed, a page/Doctype/dashboard with
+  no way in from the workspace, and a Studio page whose blocks, resources, bindings, routes, or
+  `datavault.*` API resource names do not hold together.
+
+## 2.2.0 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a single row is imported.
+A 1.1-million-row run was moving at 25 rows/s — twelve hours — because one thread was
+doing every row. It can now do several slices at once.
+
+- **Worker lanes.** A job can import its rows in parallel slices: each lane is a thread
+  with its own database connection and its own contiguous range of `row_id`, planned once
+  and kept with the job. `import_database(..., worker_lanes=N)` and the Desk import form
+  set it; 0 means "measure the server and decide".
+- **The server decides, and says why.** `datavault/import_capacity.py` reads the cores and
+  memory this process may use (cgroup-aware) and the database's connection limit and free
+  connections, and returns every ceiling with its reason, the binding one, and the lane
+  count they allow (default ceiling 8, hard maximum 16). New API
+  `get_database_import_capacity`, also shown in the form.
+- **Lanes are steerable.** `set_database_import_lanes` chooses the lanes for a paused or
+  failed job; a running one must be paused first. Pause, cancel, and pacing still work
+  across lanes: the supervisor owns the controls and the heartbeat, the lanes only import,
+  and a paused lane keeps its cursor, so a resume never re-imports a row.
+- **The page shows the pool.** One bar per lane with its own counts and failures, the
+  lane count the job was given (measured or chosen), and the capacity panel with the
+  server's own words for the number it recommends.
+- `docs/DB_IMPORT_OPERATIONS.md` §2.12 covers choosing, changing, and measuring lanes, what
+  each lane costs, why the import keeps four connections in reserve, and why that matters
+  for the "Lost connection to server at 'reading authorization packet'" a busy site shows
+  while a wide import runs.
+- Internal: the batch writer is split into "import this batch" and "add its result to the
+  job", so a lane and a single-threaded run share one implementation.
+- Lanes are switched off under `bench run-tests`, where the runner keeps one connection's
+  transaction and a second connection waits on this process's own locks until
+  `LOCK_WAIT_TIMEOUT`. The slices then run one after another on one connection: the bench
+  tests verify slicing, per-lane counters, and resume on a real site; the threads are
+  verified in the source harness. §2.12 says which ceiling usually binds first
+  (`tabSeries`, not the cores).
+
+## 2.1.3 — 2026-12-26
+
+No DocType, column, or validation changes, and no change to how a row is imported. From a
+real 1,107,666-row run in which 69 rows failed and the page showed 69 identical lines.
+
+- Count the failed rows by reason, not just list them. Every failure is tallied as it
+  happens, across batches and pauses, and the status returns `failure_reasons` as
+  `[{reason, count}]` sorted by count. The counts cover **every** failed row, including
+  the ones past the 200-row detail cap, and at most 20 distinct reasons are reported with
+  the remainder summed into "Other reasons", so one job cannot return an unbounded list.
+- Show those reasons on the import page as chips (`62 × A URL that differs only in letter
+  case…`) above the failed-rows table. A chip filters the table; a second click, or
+  **Show all**, clears it. **Download CSV** writes the listed rows
+  (`row_id, entry, source_record_id, source_path, source_line, reason`) for a spreadsheet.
+- Document what that dominant reason means in `docs/DB_IMPORT_OPERATIONS.md` §2.11: the
+  MariaDB collation keeps one spelling per value, so a case/accent/trailing-space variant
+  of an already-imported URL or password is refused by design. The rows are duplicates,
+  not data loss; PostgreSQL stores both.
+
 ## 2.1.2 — 2026-12-26
 
 No DocType, column, or validation changes. Two fixes and one test, from a review of

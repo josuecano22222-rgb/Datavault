@@ -1,0 +1,383 @@
+{
+ "allow_guest": 0,
+ "blocks": [
+  {
+   "children": [
+    {
+     "blockName": "body",
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "componentId": "TextBlock-vault-home-title",
+           "componentName": "TextBlock",
+           "componentProps": {
+            "fontSize": "text-2xl",
+            "tag": "h1",
+            "text": "Datavault"
+           }
+          },
+          {
+           "classes": [
+            "text-ink-gray-6",
+            "text-sm"
+           ],
+           "componentId": "TextBlock-vault-home-subtitle",
+           "componentName": "TextBlock",
+           "componentProps": {
+            "tag": "p",
+            "text": "Every value in one place: entries, search, Excel transfer, and the database importer."
+           }
+          }
+         ],
+         "classes": [
+          "flex",
+          "flex-col",
+          "gap-1"
+         ],
+         "componentId": "container-vault-home-title",
+         "componentName": "div",
+         "originalElement": "div"
+        },
+        {
+         "children": [
+          {
+           "componentEvents": {
+            "click": {
+             "action": "Run Script",
+             "event": "click",
+             "script": "window.location.href = \"/app/datavault-entry/new\""
+            }
+           },
+           "componentId": "Button-vault-new-entry",
+           "componentName": "Button",
+           "componentProps": {
+            "icon": "lucide-plus",
+            "label": "New Entry",
+            "variant": "solid"
+           }
+          },
+          {
+           "componentEvents": {
+            "click": {
+             "action": "Run Script",
+             "event": "click",
+             "script": "window.location.href = \"/app/datavault-search\""
+            }
+           },
+           "componentId": "Button-vault-search",
+           "componentName": "Button",
+           "componentProps": {
+            "icon": "lucide-search",
+            "label": "Advanced Search",
+            "variant": "outline"
+           }
+          },
+          {
+           "componentEvents": {
+            "click": {
+             "action": "Run Script",
+             "event": "click",
+             "script": "window.location.href = \"/app/datavault-import\""
+            }
+           },
+           "componentId": "Button-vault-import",
+           "componentName": "Button",
+           "componentProps": {
+            "icon": "lucide-upload",
+            "label": "Database Import",
+            "variant": "outline"
+           }
+          },
+          {
+           "componentEvents": {
+            "click": {
+             "action": "Run Script",
+             "event": "click",
+             "script": "window.location.href = \"/app/datavault-console\""
+            }
+           },
+           "componentId": "Button-vault-console",
+           "componentName": "Button",
+           "componentProps": {
+            "icon": "lucide-layout-dashboard",
+            "label": "Console",
+            "variant": "outline"
+           }
+          }
+         ],
+         "classes": [
+          "flex",
+          "flex-row",
+          "items-center",
+          "gap-2",
+          "flex-wrap"
+         ],
+         "componentId": "container-vault-home-actions",
+         "componentName": "div",
+         "originalElement": "div"
+        }
+       ],
+       "classes": [
+        "flex",
+        "flex-row",
+        "items-start",
+        "justify-between",
+        "gap-4",
+        "flex-wrap"
+       ],
+       "componentId": "container-vault-home-header",
+       "componentName": "div",
+       "originalElement": "div"
+      },
+      {
+       "componentId": "Alert-vault-studio",
+       "componentName": "Alert",
+       "componentProps": {
+        "description": "It reads the same permission-checked APIs as the Desk. The importer keeps its engine, its lanes, and its pause and resume controls on the Desk page these buttons open.",
+        "theme": "blue",
+        "title": "This page is built in Frappe Studio"
+       }
+      },
+      {
+       "children": [
+        {
+         "componentId": "TextBlock-vault-imports-title",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "fontSize": "text-lg",
+          "tag": "h2",
+          "text": "Latest imports"
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "componentId": "TextBlock-vault-import-state",
+             "componentName": "TextBlock",
+             "componentProps": {
+              "tag": "p",
+              "text": "{{ dataItem.state }}"
+             }
+            },
+            {
+             "children": [
+              {
+               "classes": [
+                "text-ink-gray-6",
+                "text-sm"
+               ],
+               "componentId": "TextBlock-vault-import-progress",
+               "componentName": "TextBlock",
+               "componentProps": {
+                "tag": "p",
+                "text": "{{ dataItem.processed }} / {{ dataItem.total }} rows"
+               }
+              },
+              {
+               "classes": [
+                "text-ink-gray-6",
+                "text-sm"
+               ],
+               "componentId": "TextBlock-vault-import-percent",
+               "componentName": "TextBlock",
+               "componentProps": {
+                "tag": "p",
+                "text": "{{ dataItem.percent }}%"
+               }
+              },
+              {
+               "classes": [
+                "text-ink-gray-6",
+                "text-sm"
+               ],
+               "componentId": "TextBlock-vault-import-failed",
+               "componentName": "TextBlock",
+               "componentProps": {
+                "tag": "p",
+                "text": "{{ dataItem.failed }} failed"
+               }
+              }
+             ],
+             "classes": [
+              "flex",
+              "flex-row",
+              "items-center",
+              "gap-4",
+              "flex-wrap"
+             ],
+             "componentId": "container-vault-import-numbers",
+             "componentName": "div",
+             "originalElement": "div"
+            }
+           ],
+           "classes": [
+            "flex",
+            "flex-row",
+            "items-center",
+            "justify-between",
+            "gap-3",
+            "flex-wrap",
+            "rounded-lg",
+            "border",
+            "border-outline-gray-1",
+            "bg-surface-white",
+            "px-4",
+            "py-3"
+           ],
+           "componentId": "container-vault-import-row",
+           "componentName": "div",
+           "originalElement": "div"
+          }
+         ],
+         "componentId": "Repeater-vault-imports",
+         "componentName": "Repeater",
+         "componentProps": {
+          "data": "{{ jobs.data || [] }}",
+          "dataKey": "job_id",
+          "emptyStateMessage": "No database imports have run for this user yet."
+         }
+        }
+       ],
+       "classes": [
+        "flex",
+        "flex-col",
+        "gap-3"
+       ],
+       "componentId": "container-vault-home-imports",
+       "componentName": "div",
+       "originalElement": "div"
+      },
+      {
+       "children": [
+        {
+         "componentId": "TextBlock-vault-entries-title",
+         "componentName": "TextBlock",
+         "componentProps": {
+          "fontSize": "text-lg",
+          "tag": "h2",
+          "text": "Recent entries"
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [
+            {
+             "componentId": "TextBlock-vault-entry-name",
+             "componentName": "TextBlock",
+             "componentProps": {
+              "tag": "span",
+              "text": "{{ dataItem.name }}"
+             }
+            },
+            {
+             "componentId": "Badge-vault-entry-type",
+             "componentName": "Badge",
+             "componentProps": {
+              "label": "{{ dataItem.type }}",
+              "theme": "gray"
+             }
+            }
+           ],
+           "classes": [
+            "flex",
+            "flex-row",
+            "items-center",
+            "justify-between",
+            "gap-3",
+            "flex-wrap",
+            "rounded-lg",
+            "border",
+            "border-outline-gray-1",
+            "bg-surface-white",
+            "px-4",
+            "py-3"
+           ],
+           "componentId": "container-vault-entry-row",
+           "componentName": "div",
+           "originalElement": "div"
+          }
+         ],
+         "componentId": "Repeater-vault-entries",
+         "componentName": "Repeater",
+         "componentProps": {
+          "data": "{{ recent.data || [] }}",
+          "dataKey": "name",
+          "emptyStateMessage": "No entries yet."
+         }
+        }
+       ],
+       "classes": [
+        "flex",
+        "flex-col",
+        "gap-3"
+       ],
+       "componentId": "container-vault-home-entries",
+       "componentName": "div",
+       "originalElement": "div"
+      }
+     ],
+     "classes": [
+      "flex",
+      "flex-col",
+      "gap-6",
+      "w-full",
+      "mx-auto",
+      "max-w-6xl"
+     ],
+     "componentId": "container-vault-home-stack",
+     "componentName": "div",
+     "originalElement": "div"
+    }
+   ],
+   "classes": [
+    "flex",
+    "flex-col",
+    "w-full",
+    "min-h-screen",
+    "bg-surface-base",
+    "p-6"
+   ],
+   "componentId": "container-vault-home-body",
+   "componentName": "div",
+   "originalElement": "div"
+  }
+ ],
+ "doctype": "Studio Page",
+ "frappe_app": "datavault",
+ "is_standard": 1,
+ "name": "vault_home",
+ "page_name": "page-3f81c2a7",
+ "page_title": "Vault Home",
+ "published": 1,
+ "resources": [
+  {
+   "auto": 1,
+   "fetch_document_using_filters": 0,
+   "limit": 0,
+   "method": "GET",
+   "params": "{}",
+   "resource_name": "jobs",
+   "resource_type": "API Resource",
+   "url": "datavault.db_import.list_database_import_jobs"
+  },
+  {
+   "auto": 1,
+   "fetch_document_using_filters": 0,
+   "limit": 0,
+   "method": "GET",
+   "params": "{\"doctype\": \"Datavault Entry\", \"fields\": \"[\\\"name\\\", \\\"type\\\", \\\"modified\\\"]\", \"order_by\": \"modified desc\", \"limit_page_length\": 8}",
+   "resource_name": "recent",
+   "resource_type": "API Resource",
+   "url": "frappe.client.get_list"
+  }
+ ],
+ "route": "/vault/home",
+ "studio_app": "vault",
+ "tab_title": "Vault"
+}

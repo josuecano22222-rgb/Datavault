@@ -26,13 +26,15 @@ from __future__ import annotations
 import contextlib
 import os
 import sqlite3
+import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import frappe
 
+from datavault import import_capacity
 from datavault.api.security import has_permission, is_true, require_authentication, require_permission
 from datavault.api.transactions import (
 	MAX_ATTEMPTS,
@@ -72,8 +74,26 @@ MAX_REPORTED_ROWS: int = 200
 #: 999-parameter limit for the reader's IN() filter.
 MAX_RETRY_ROWS: int = 900
 
+#: How many distinct failure reasons a job counts separately. A long import fails for a
+#: handful of reasons repeated thousands of times, so these counts stay small; anything
+#: beyond this is counted together instead of growing the status without bound.
+MAX_REPORTED_REASONS: int = 20
+
+#: The bucket for failure reasons beyond ``MAX_REPORTED_REASONS``.
+OTHER_REASON: str = "Other reasons"
+
 #: Jobs remembered per user for the Desk import page.
 MAX_JOB_HISTORY: int = 20
+
+#: Lanes are the unit of speed: each one is a thread with its own database connection,
+#: importing its own slice of the artifact. ``import_capacity`` decides how many fit.
+DEFAULT_WORKER_LANES: int = 0
+
+#: How often the supervisor reads the controls and publishes progress while lanes run.
+LANE_TICK_SECONDS: float = 0.25
+
+#: How often a lane publishes progress itself, so a wide import is still watchable.
+LANE_PUBLISH_SECONDS: float = 1.0
 
 STATUS_TTL_SECONDS: int = 24 * 60 * 60
 
@@ -228,6 +248,20 @@ def _validated_rate(value: Any) -> float:
 	return round(rate, 2)
 
 
+def _validated_lanes(value: Any) -> int:
+	"""Return a lane count, where 0 means "measure the server and decide"."""
+
+	if value in (None, "", False):
+		return 0
+	lanes = _whole_number(value, label=_("Worker lanes"))
+	if lanes > import_capacity.MAX_LANES:
+		frappe.throw(
+			_("Set at most {0} worker lanes").format(import_capacity.MAX_LANES),
+			frappe.ValidationError,
+		)
+	return lanes
+
+
 def _source_path(source_path: Any) -> str:
 	"""Return the artifact's absolute path, after checking that it is a file."""
 
@@ -339,14 +373,24 @@ def _stream_rows(
 	batch_size: int,
 	limit: int,
 	row_ids: Sequence[int] | None = None,
+	until_row_id: int | None = None,
 ) -> Iterator[Mapping[str, Any]]:
-	"""Yield rows after ``after_row_id`` in ``row_id`` order, one batch at a time."""
+	"""Yield rows after ``after_row_id`` in ``row_id`` order, one batch at a time.
+
+	``until_row_id`` closes the range at the top: it is the boundary of the next lane's
+	slice, so two lanes never import the same row.
+	"""
 
 	# Only module constants are interpolated; the cursor value stays bound.
 	select = ", ".join(f'"{column}"' for column in ARTIFACT_COLUMNS)
 	restriction, values = _row_filter(row_ids)
-	sql = f"SELECT {select} FROM {ARTIFACT_TABLE} WHERE row_id > ?{restriction} ORDER BY row_id"  # nosemgrep
-	cursor = connection.execute(sql, (int(after_row_id or 0), *values))
+	ceiling = "" if until_row_id is None else " AND row_id <= ?"
+	bound = [] if until_row_id is None else [int(until_row_id)]
+	sql = (
+		f"SELECT {select} FROM {ARTIFACT_TABLE} WHERE row_id > ?{restriction}{ceiling} "
+		"ORDER BY row_id"
+	)  # nosemgrep
+	cursor = connection.execute(sql, (int(after_row_id or 0), *values, *bound))
 	remaining = limit
 	while True:
 		size = batch_size if not remaining else min(batch_size, remaining)
@@ -601,12 +645,22 @@ def _new_status(
 		"failed": 0,
 		# Only MAX_REPORTED_ROWS failures are kept; ``failed`` is the real total.
 		"failures": [],
+		# Every failure is counted by its reason, so 69 identical rows read as one line.
+		"failure_reasons": {},
 		# Only MAX_RETRY_ROWS ids are kept, for retry_failed_database_import.
 		"failed_row_ids": [],
 		# Set for a job that only visits the rows that failed before.
 		"row_ids": [],
 		"retry_of": None,
 		"validation": {"warnings": 0, "samples": []},
+		# How many lanes to run, whether that number was chosen or asked for, and what
+		# the server looked like when it was chosen.
+		"worker_lanes": 1,
+		"auto_lanes": True,
+		"capacity": {},
+		# The slices of the artifact, one per lane. Their cursors are what a resume
+		# continues from, so they outlive a pause.
+		"shards": [],
 		# The clock stops while a job is paused, so elapsed time is time spent working.
 		"elapsed_before": 0.0,
 		"active_since": None,
@@ -691,6 +745,32 @@ def _status_snapshot(job_id: str | None, status: Mapping[str, Any]) -> dict[str,
 	snapshot["retryable_failures"] = len(status.get("failed_row_ids") or [])
 	snapshot.pop("failed_row_ids", None)
 	snapshot["failures"] = list(status.get("failures") or [])
+	snapshot["failure_reasons"] = [
+		{"reason": reason, "count": count}
+		for reason, count in sorted(
+			(status.get("failure_reasons") or {}).items(), key=lambda item: (-item[1], item[0])
+		)
+	]
+	snapshot["worker_lanes"] = int(status.get("worker_lanes") or 1)
+	snapshot["auto_lanes"] = bool(status.get("auto_lanes", True))
+	snapshot["capacity"] = dict(status.get("capacity") or {})
+	# One entry per lane, for the page's lane strip: how far each slice has come.
+	snapshot["lanes"] = [
+		{
+			"index": int(shard.get("index") or 0),
+			"state": shard.get("state") or "pending",
+			"rows": int(shard.get("rows") or 0),
+			"processed": int(shard.get("processed") or 0),
+			"created": int(shard.get("created") or 0),
+			"updated": int(shard.get("updated") or 0),
+			"failed": int(shard.get("failed") or 0),
+			"first_row_id": int(shard.get("first_row_id") or 0),
+			"last_row_id": int(shard.get("last_row_id") or 0),
+			"end_row_id": shard.get("end_row_id"),
+		}
+		for shard in status.get("shards") or []
+	]
+	snapshot.pop("shards", None)
 	control = _control(job_id)
 	snapshot["pause_requested"] = bool(control.get("pause"))
 	snapshot["cancel_requested"] = bool(control.get("cancel"))
@@ -704,10 +784,24 @@ def _status_snapshot(job_id: str | None, status: Mapping[str, Any]) -> dict[str,
 	return snapshot
 
 
-def _record_failures(status: dict[str, Any], failures: Sequence[dict[str, Any]]) -> None:
+def _record_failures(
+	status: dict[str, Any],
+	failures: Sequence[dict[str, Any]],
+	reasons: Mapping[str, int] | None = None,
+) -> None:
 	room = MAX_REPORTED_ROWS - len(status["failures"])
 	if room > 0:
 		status["failures"].extend(failures[:room])
+	counts = status.setdefault("failure_reasons", {})
+	# A batch counts every failed row, which may be far more rows than the failures kept
+	# above, so the totals come from ``reasons`` and never from the retained samples.
+	for message, count in (reasons or {}).items():
+		if message in counts:
+			counts[message] += count
+		elif len(counts) < MAX_REPORTED_REASONS:
+			counts[message] = count
+		else:
+			counts[OTHER_REASON] = counts.get(OTHER_REASON, 0) + count
 	retryable = status.setdefault("failed_row_ids", [])
 	for failure in failures:
 		row_id = failure.get("row_id")
@@ -717,12 +811,59 @@ def _record_failures(status: dict[str, Any], failures: Sequence[dict[str, Any]])
 			retryable.append(row_id)
 
 
+#: Exceptions that mean "another transaction created this value first", by class name.
+_SHARED_VALUE_ERRORS: frozenset[str] = frozenset(
+	{"DuplicateEntryError", "UniqueValidationError", "IntegrityError"}
+)
+
+
+def _is_shared_value_error(exc: BaseException) -> bool:
+	""" "Return whether another transaction won the race for a value this row writes."""
+
+	if any(cls.__name__ in _SHARED_VALUE_ERRORS for cls in type(exc).__mro__):
+		return True
+	# PostgreSQL says it with SQLSTATE 23505 rather than an exception class.
+	return getattr(exc, "pgcode", None) == "23505"
+
+
+def _retry_shared_value(provider, importer, row: Mapping[str, Any], exc: BaseException) -> str | None:
+	"""Try a row once more after a duplicate-key failure, and return what it did.
+
+	Two lanes can pass the provider's "does this value already exist?" lookup at the same
+	instant and then race to create it. The loser gets a duplicate-key error even though
+	the row now has a perfectly good target, so one short retry — with the other lane's
+	commit visible — turns a lost race into the update it should have been. An ``insert``
+	import is not retried: there, a row that already exists must be refused.
+	"""
+
+	if not _is_shared_value_error(exc) or importer.get("import_type") == INSERT:
+		return None
+	wait_before_retry(0)
+	savepoint = f"datavault_db_import_{frappe.generate_hash(length=8)}"
+	frappe.db.savepoint(savepoint)
+	try:
+		_document, action = provider.import_row(importer, row_to_import(row))
+		frappe.db.release_savepoint(savepoint)
+	except Exception as again:
+		rollback_to_savepoint(savepoint, again)
+		if is_conflict(again) or _is_job_timeout(again):
+			raise
+		return None
+	return action
+
+
 def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 	"""Import one batch, isolating a failing row behind its own savepoint."""
 
 	from frappe.core.doctype.data_import.importer import ACTION_UPDATE
 
-	result: dict[str, Any] = {"created": 0, "updated": 0, "failed": 0, "failures": []}
+	result: dict[str, Any] = {
+		"created": 0,
+		"updated": 0,
+		"failed": 0,
+		"failures": [],
+		"reasons": {},
+	}
 	for row in rows:
 		reference = row_reference(row)
 		savepoint = f"datavault_db_import_{frappe.generate_hash(length=8)}"
@@ -737,13 +878,24 @@ def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict
 			if is_conflict(exc) or _is_job_timeout(exc):
 				# The database may have discarded earlier rows of this batch too.
 				raise
+			# A row that lost a race for a shared value is tried once more before it is
+			# called a failure; with lanes, that race is normal rather than exceptional.
+			action = _retry_shared_value(provider, importer, row, exc)
+			if action is not None:
+				if action == ACTION_UPDATE:
+					result["updated"] += 1
+				else:
+					result["created"] += 1
+				continue
 			# The exception type is safe to log; its text could contain a value.
 			frappe.logger("datavault.db_import").warning(
 				f"Datavault database import row {reference['row_id']} failed: {type(exc).__name__}"
 			)
 			result["failed"] += 1
+			message = _safe_error(exc)
+			result["reasons"][message] = result["reasons"].get(message, 0) + 1
 			if len(result["failures"]) < MAX_REPORTED_ROWS:
-				result["failures"].append({**reference, "error": _safe_error(exc)})
+				result["failures"].append({**reference, "error": message})
 			continue
 		if action == ACTION_UPDATE:
 			result["updated"] += 1
@@ -781,17 +933,13 @@ def _run_write_batch(
 	frappe.logger("datavault.db_import").warning(
 		f"Datavault database import batch of job {job_id or 'inline'} failed: repeated transaction conflicts"
 	)
+	conflict = _("Another transaction changed this entry at the same moment")
 	return {
 		"created": 0,
 		"updated": 0,
 		"failed": len(rows),
-		"failures": [
-			{
-				**row_reference(row),
-				"error": _("Another transaction changed this entry at the same moment"),
-			}
-			for row in rows[:MAX_REPORTED_ROWS]
-		],
+		"reasons": {conflict: len(rows)},
+		"failures": [{**row_reference(row), "error": conflict} for row in rows[:MAX_REPORTED_ROWS]],
 	}
 
 
@@ -835,11 +983,18 @@ def _plan_row(provider, row: Mapping[str, Any], import_type: str) -> tuple[str |
 
 
 def _plan_batch(provider, rows: Sequence[Mapping[str, Any]], import_type: str) -> dict[str, Any]:
-	result: dict[str, Any] = {"created": 0, "updated": 0, "failed": 0, "failures": []}
+	result: dict[str, Any] = {
+		"created": 0,
+		"updated": 0,
+		"failed": 0,
+		"failures": [],
+		"reasons": {},
+	}
 	for row in rows:
 		action, message = _plan_row(provider, row, import_type)
 		if message:
 			result["failed"] += 1
+			result["reasons"][message] = result["reasons"].get(message, 0) + 1
 			if len(result["failures"]) < MAX_REPORTED_ROWS:
 				result["failures"].append({**row_reference(row), "error": message})
 		elif action == "update":
@@ -907,6 +1062,51 @@ def _validate_rows(provider, rows: Sequence[Mapping[str, Any]], import_type: str
 	return {"warnings": len(warnings), "samples": samples}
 
 
+def _import_rows(
+	provider,
+	importer,
+	rows: Sequence[Mapping[str, Any]],
+	dry_run: bool,
+	job_id: str | None,
+) -> dict[str, Any]:
+	"""Import, or plan, one batch and return what it did.
+
+	Nothing is published here: a lane holds the books for its own batch, and the caller
+	decides when the result becomes part of the job's status.
+	"""
+
+	if dry_run:
+		result = _plan_batch(provider, rows, importer.import_type)
+		# Dry run still exercises the provider's own preview warnings, in memory.
+		result["validation"] = _validate_rows(provider, rows, importer.import_type)
+	else:
+		result = _run_write_batch(provider, importer, rows, job_id)
+		result["validation"] = None
+	return result
+
+
+def _apply_result(
+	status: dict[str, Any], rows: Sequence[Mapping[str, Any]], result: Mapping[str, Any]
+) -> None:
+	"""Add one batch's outcome to a status dictionary.
+
+	The caller owns the lock when several lanes share the status.
+	"""
+
+	validation = result.get("validation")
+	if validation:
+		status["validation"]["warnings"] += validation["warnings"]
+		room = MAX_REPORTED_ROWS - len(status["validation"]["samples"])
+		if room > 0:
+			status["validation"]["samples"].extend(validation["samples"][:room])
+	for key in ("created", "updated", "failed"):
+		status[key] += result[key]
+	_record_failures(status, result["failures"], result.get("reasons"))
+	status["processed"] += len(rows)
+	if rows:
+		status["last_row_id"] = row_reference(rows[-1])["row_id"]
+
+
 def _run_batch(
 	provider,
 	importer,
@@ -915,24 +1115,480 @@ def _run_batch(
 	dry_run: bool,
 	job_id: str | None,
 ) -> None:
-	if dry_run:
-		result = _plan_batch(provider, rows, importer.import_type)
-		# Dry run still exercises the provider's own preview warnings, in memory.
-		validation = _validate_rows(provider, rows, importer.import_type)
-		status["validation"]["warnings"] += validation["warnings"]
-		room = MAX_REPORTED_ROWS - len(status["validation"]["samples"])
-		if room > 0:
-			status["validation"]["samples"].extend(validation["samples"][:room])
-	else:
-		result = _run_write_batch(provider, importer, rows, job_id)
-	for key in ("created", "updated", "failed"):
-		status[key] += result[key]
-	_record_failures(status, result["failures"])
-	status["processed"] += len(rows)
-	status["last_row_id"] = row_reference(rows[-1])["row_id"]
+	result = _import_rows(provider, importer, rows, dry_run, job_id)
+	_apply_result(status, rows, result)
 	_beat(job_id)
 	if job_id:
 		_set_status(job_id, status)
+
+
+def _shard(index: int, first_row_id: int, end_row_id: int | None, row_ids: Sequence[int] = ()) -> dict:
+	"""Return one lane's slice of the artifact, and the cursor it resumes from."""
+
+	ids = [int(row_id) for row_id in row_ids]
+	return {
+		"index": index,
+		"first_row_id": int(first_row_id or 0),
+		# ``None`` means "to the end", which is only true for the last slice.
+		"end_row_id": None if end_row_id is None else int(end_row_id),
+		"last_row_id": int(first_row_id or 0),
+		"row_ids": ids,
+		"cursor": 0,
+		"rows": len(ids) if ids else 0,
+		"processed": 0,
+		"created": 0,
+		"updated": 0,
+		"failed": 0,
+		"state": "pending",
+	}
+
+
+def _shard_done(shard: Mapping[str, Any]) -> bool:
+	"""Return whether a lane has nothing left to do."""
+
+	if shard.get("row_ids"):
+		return int(shard.get("cursor") or 0) >= len(shard["row_ids"])
+	return shard.get("state") == "done"
+
+
+def _count_range(connection: sqlite3.Connection, first_row_id: int, end_row_id: int | None) -> int:
+	"""Return how many rows a slice holds, which is what its progress is measured against."""
+
+	ceiling = "" if end_row_id is None else " AND row_id <= ?"
+	bound = () if end_row_id is None else (int(end_row_id),)
+	sql = f"SELECT COUNT(*) FROM {ARTIFACT_TABLE} WHERE row_id > ?{ceiling}"  # nosemgrep
+	return int(connection.execute(sql, (int(first_row_id or 0), *bound)).fetchone()[0] or 0)
+
+
+def _split_evenly(values: Sequence[int], parts: int) -> list[list[int]]:
+	"""Split a list into at most ``parts`` contiguous chunks, as evenly as possible."""
+
+	size = len(values)
+	if not size:
+		return []
+	parts = max(1, min(parts, size))
+	step = size / parts
+	chunks = []
+	for index in range(parts):
+		start = round(step * index)
+		stop = size if index == parts - 1 else round(step * (index + 1))
+		if stop > start:
+			chunks.append(list(values[start:stop]))
+	return chunks
+
+
+def _plan_shards(
+	connection: sqlite3.Connection,
+	start_after: int,
+	limit: int,
+	row_ids: Sequence[int] | None,
+	lanes: int,
+) -> list[dict]:
+	"""Cut a job's rows into one contiguous slice per lane.
+
+	The slices are separated by ``row_id`` boundaries found with ``OFFSET``, so no row
+	can belong to two lanes and a lane's own cursor is a complete description of what
+	it has done. A retry job carries an explicit list of row ids instead of a range,
+	which is split the same way.
+	"""
+
+	lanes = max(1, min(int(lanes or 1), import_capacity.MAX_LANES))
+	if row_ids:
+		return [
+			_shard(index, 0, None, chunk)
+			for index, chunk in enumerate(_split_evenly([int(row_id) for row_id in row_ids], lanes))
+		]
+	total = _count_rows(connection, start_after, limit, None)
+	if total <= 0:
+		return [_shard(0, start_after, None)]
+	step = total / lanes
+	edges: list[int] = [int(start_after or 0)]
+	sql = (
+		f"SELECT row_id FROM {ARTIFACT_TABLE} WHERE row_id > ? ORDER BY row_id LIMIT 1 OFFSET ?"  # nosemgrep
+	)
+	for index in range(1, lanes):
+		offset = min(round(step * index), total - 1)
+		found = connection.execute(sql, (int(start_after or 0), offset)).fetchone()
+		if found is None:
+			break
+		row_id = int(found[0])
+		# A boundary must move forward, or two lanes would share a slice.
+		if row_id > edges[-1]:
+			edges.append(row_id)
+	if limit:
+		# A capped job stops at one row, not at the end of the file, so its last slice
+		# must be closed on that row or the lane would import past the cap.
+		capped = connection.execute(sql, (int(start_after or 0), total - 1)).fetchone()
+		edges.append(int(capped[0]) if capped else None)
+	else:
+		edges.append(None)
+	shards = [_shard(index, edges[index], edges[index + 1]) for index in range(len(edges) - 1)]
+	for shard in shards:
+		shard["rows"] = _count_range(connection, shard["first_row_id"], shard["end_row_id"])
+	return shards
+
+
+class _Board:
+	"""The books of one job's lanes: what is left, what is done, and what to do next.
+
+	Every lane records its own batches here, under one lock, so a reader always sees a
+	consistent total instead of a half-applied sum, and the status dictionary is written
+	by one thread at a time. Lanes never touch the cache: pause, cancel, and pacing are
+	pushed to them by whoever owns the job, which keeps a lane to one database
+	connection and no Redis traffic.
+	"""
+
+	def __init__(self, status: dict[str, Any], *, self_polling: bool = False):
+		self._lock = threading.Lock()
+		self._status = status
+		# True when the shards run one after another in this very thread, so nobody
+		# else is going to read the controls for them.
+		self.self_polling = self_polling
+		self._pending = [shard for shard in status.get("shards") or [] if not _shard_done(shard)]
+		self._active = 0
+		self._decision = "run"
+		self._rate = 0.0
+		self._errors: list[BaseException] = []
+		self._published = 0.0
+
+	@property
+	def status(self) -> dict[str, Any]:
+		return self._status
+
+	def remaining(self) -> int:
+		with self._lock:
+			return len(self._pending)
+
+	def next_shard(self) -> dict | None:
+		with self._lock:
+			if self._decision != "run" or not self._pending:
+				return None
+			return self._pending.pop(0)
+
+	def start_shard(self, shard: dict) -> None:
+		with self._lock:
+			shard["state"] = "running"
+			self._active += 1
+
+	def park_shard(self, shard: dict) -> None:
+		"""Put an interrupted slice back at the front, to be resumed where it stopped."""
+
+		with self._lock:
+			shard["state"] = "pending"
+			self._pending.insert(0, shard)
+			self._active = max(0, self._active - 1)
+
+	def finish_shard(self, shard: dict) -> None:
+		with self._lock:
+			shard["state"] = "done"
+			self._active = max(0, self._active - 1)
+
+	def record(
+		self,
+		shard: dict,
+		rows: Sequence[Mapping[str, Any]],
+		result: Mapping[str, Any],
+	) -> None:
+		"""Add one committed batch to the job and to the lane that imported it."""
+
+		with self._lock:
+			_apply_result(self._status, rows, result)
+			if rows:
+				row_id = row_reference(rows[-1])["row_id"]
+				if isinstance(row_id, int):
+					shard["last_row_id"] = row_id
+			for key in ("created", "updated", "failed"):
+				shard[key] = int(shard.get(key) or 0) + int(result.get(key) or 0)
+			shard["processed"] = int(shard.get("processed") or 0) + len(rows)
+			if shard.get("row_ids"):
+				shard["cursor"] = int(shard.get("cursor") or 0) + len(rows)
+
+	def record_error(self, exc: BaseException) -> None:
+		with self._lock:
+			self._errors.append(exc)
+
+	def errors(self) -> list[BaseException]:
+		with self._lock:
+			return list(self._errors)
+
+	def refresh(self, control: Mapping[str, Any]) -> str:
+		"""Take the operator's latest wish, and hand it to the lanes."""
+
+		with self._lock:
+			self._decision = _decision(control)
+			self._rate = _rate(control)
+			return self._decision
+
+	def decision(self) -> str:
+		with self._lock:
+			return self._decision
+
+	def rate_share(self) -> float:
+		"""Return this lane's share of the requested rows per second, 0 for no ceiling."""
+
+		with self._lock:
+			if self._rate <= 0:
+				return 0.0
+			return self._rate / max(1, self._active)
+
+	def publish(self, job_id: str | None, *, force: bool = False) -> None:
+		"""Write the status out, at most once per ``LANE_PUBLISH_SECONDS`` unless forced."""
+
+		now = time.time()
+		with self._lock:
+			if not force and now - self._published < LANE_PUBLISH_SECONDS:
+				return
+			self._published = now
+			_beat(job_id)
+			if job_id:
+				_set_status(job_id, self._status)
+
+	def hold(self, seconds: float) -> str:
+		"""Sleep, but return early when a pause or a cancel is asked for."""
+
+		until = time.time() + max(0.0, seconds)
+		while True:
+			decision = self.decision()
+			if decision != "run":
+				return decision
+			left = until - time.time()
+			if left <= 0:
+				return "run"
+			time.sleep(min(left, PACING_SLICE_SECONDS))
+
+
+def _lane_threads_available() -> bool:
+	"""Whether this process can give a lane its own Frappe connection.
+
+	Three things have to hold. Frappe has to be real enough to initialise a site in a
+	thread (``init``, ``connect``, ``_dict``) — a source-only harness has none of them.
+	And it must not be a test run: the bench test runner keeps everything in one
+	connection's transaction, so a lane's second connection waits on locks this process
+	already holds and dies of ``LOCK_WAIT_TIMEOUT`` (error 1205) — a property of the
+	runner, not of an import. The slices then run one after another in the calling
+	thread: slower, never wrong, so the fallback is safe to take silently.
+	"""
+
+	if getattr(frappe, "in_test", False):
+		return False
+	flags = getattr(getattr(frappe, "local", None), "flags", None)
+	if isinstance(flags, Mapping) and flags.get("in_test"):
+		return False
+	return all(callable(getattr(frappe, name, None)) for name in ("init", "connect", "_dict"))
+
+
+def _lane_hold(board: _Board, rows: int, started: float) -> str:
+	"""Hold one lane to its share of the requested pace, and report a stop."""
+
+	while True:
+		decision = board.decision()
+		if decision != "run":
+			return decision
+		rate = board.rate_share()
+		if rate <= 0:
+			return "run"
+		ahead = rows / rate - (time.time() - started)
+		if ahead <= 0:
+			return "run"
+		decision = board.hold(min(ahead, PACING_SLICE_SECONDS))
+		if decision != "run":
+			return decision
+
+
+def _run_shard(
+	board: _Board,
+	connection: sqlite3.Connection,
+	shard: dict,
+	provider,
+	importer,
+	batch_size: int,
+	dry_run: bool,
+	job_id: str | None,
+) -> bool:
+	"""Import one slice. Returns True when a pause or cancel interrupted it."""
+
+	row_ids = shard.get("row_ids") or None
+	if row_ids:
+		# A retry slice resumes after the ids it already consumed.
+		row_ids = row_ids[int(shard.get("cursor") or 0) :]
+	pending: list[Mapping[str, Any]] = []
+	rows_done = 0
+	started = time.time()
+	for row in _stream_rows(
+		connection,
+		int(shard.get("last_row_id") or 0),
+		batch_size,
+		0,
+		row_ids,
+		shard.get("end_row_id"),
+	):
+		pending.append(row)
+		if len(pending) < batch_size:
+			continue
+		board.record(shard, pending, _import_rows(provider, importer, pending, dry_run, job_id))
+		rows_done += len(pending)
+		pending = []
+		if board.self_polling:
+			board.refresh(_control(job_id))
+		board.publish(job_id)
+		if _lane_hold(board, rows_done, started) != "run":
+			return True
+	if pending:
+		board.record(shard, pending, _import_rows(provider, importer, pending, dry_run, job_id))
+		board.publish(job_id, force=True)
+		if _lane_hold(board, rows_done + len(pending), started) != "run":
+			return True
+	return False
+
+
+def _lane_body(
+	board: _Board,
+	*,
+	source_path: str,
+	import_type: str,
+	batch_size: int,
+	dry_run: bool,
+	job_id: str | None,
+) -> None:
+	"""Import the slices this lane is handed, until there are none or a stop is asked."""
+
+	provider = _provider()
+	importer = frappe._dict(import_type=import_type)
+	with contextlib.closing(_connect(source_path)) as connection:
+		while True:
+			if board.self_polling:
+				board.refresh(_control(job_id))
+			shard = board.next_shard()
+			if shard is None:
+				return
+			board.start_shard(shard)
+			if _run_shard(board, connection, shard, provider, importer, batch_size, dry_run, job_id):
+				board.park_shard(shard)
+				return
+			board.finish_shard(shard)
+			board.publish(job_id, force=True)
+
+
+def _lane_entry(board: _Board, options: Mapping[str, Any]) -> Callable[[], None]:
+	"""Return one lane thread's target, with the parent's site and user captured.
+
+	A thread starts with an empty ``frappe.local``, so it re-initialises the site and
+	opens its own database connection; that connection is its own transaction, which is
+	what makes the lanes independent. The user is carried over so the rows are owned by
+	whoever started the import.
+	"""
+
+	local = getattr(frappe, "local", None)
+	site = getattr(local, "site", None)
+	sites_path = getattr(local, "sites_path", None) or "."
+	user = getattr(getattr(local, "session", None), "user", None) or getattr(
+		getattr(frappe, "session", None), "user", "Administrator"
+	)
+
+	def target() -> None:
+		try:
+			frappe.init(site=site, sites_path=sites_path)
+			frappe.connect()
+			frappe.local.session = frappe._dict(user=user, data=frappe._dict(user=user), sid=None)
+			frappe.local.user = user
+			_lane_body(board, **options)
+		except BaseException as exc:
+			board.record_error(exc)
+		finally:
+			with contextlib.suppress(Exception):
+				frappe.destroy()
+
+	return target
+
+
+def _run_lanes(
+	*,
+	source_path: str,
+	import_type: str,
+	batch_size: int,
+	dry_run: bool,
+	job_id: str | None,
+	status: dict[str, Any],
+) -> dict[str, Any]:
+	"""Run a job's slices on as many lanes as this server can carry.
+
+	The supervisor loop owns the controls: it reads pause, cancel, and pacing from the
+	cache, hands them to the board, and publishes the counter snapshot the page reads.
+	Lanes only import, so a slow lane can never make the job look stale.
+	"""
+
+	threaded = _lane_threads_available()
+	options = {
+		"source_path": source_path,
+		"import_type": import_type,
+		"batch_size": batch_size,
+		"dry_run": dry_run,
+		"job_id": job_id,
+	}
+	board = _Board(status, self_polling=not threaded)
+	if not board.remaining():
+		return _finish_job(job_id, status)
+	if not threaded:
+		# One connection, one slice at a time, in this thread.
+		try:
+			_lane_body(board, **options)
+		except Exception as exc:
+			board.record_error(exc)
+		board.publish(job_id, force=True)
+		if board.errors():
+			raise board.errors()[0]
+		if any(not _shard_done(shard) for shard in status["shards"]):
+			return _stop_job(job_id, status, board.decision())
+		return _finish_job(job_id, status)
+
+	lanes = max(1, min(int(status.get("worker_lanes") or 1), board.remaining()))
+	threads = [
+		threading.Thread(target=_lane_entry(board, options), name=f"datavault-import-{index}", daemon=True)
+		for index in range(lanes)
+	]
+	for thread in threads:
+		thread.start()
+	try:
+		while any(thread.is_alive() for thread in threads):
+			board.refresh(_control(job_id))
+			board.publish(job_id)
+			time.sleep(LANE_TICK_SECONDS)
+	finally:
+		for thread in threads:
+			thread.join()
+	board.publish(job_id, force=True)
+	if board.errors():
+		raise board.errors()[0]
+	decision = board.decision()
+	if decision != "run" and not all(_shard_done(shard) for shard in status["shards"] or []):
+		return _stop_job(job_id, status, decision)
+	return _finish_job(job_id, status)
+
+
+def _resolve_lanes(status: dict[str, Any], requested: int = 0) -> int:
+	"""Return how many lanes this session may run, recording the plan in the status."""
+
+	wanted = int(requested or 0)
+	if wanted > 0:
+		lanes = max(1, min(wanted, import_capacity.MAX_LANES))
+		status["auto_lanes"] = False
+		status["worker_lanes"] = lanes
+		return lanes
+	if not status.get("auto_lanes", True):
+		stored = int(status.get("worker_lanes") or 0)
+		if stored:
+			return max(1, min(stored, import_capacity.MAX_LANES))
+	capacity = import_capacity.detect()
+	planned = import_capacity.plan(capacity)
+	status["capacity"] = {**capacity, "plan": planned}
+	status["auto_lanes"] = True
+	lanes = int(planned["lanes"])
+	if not _lane_threads_available():
+		# Slices without threads are imported one after another, which is slower and
+		# harder to resume. One lane is the honest answer where lanes cannot run.
+		lanes = 1
+	status["worker_lanes"] = lanes
+	return lanes
 
 
 def _pace_and_check(job_id: str | None, status: dict[str, Any], taken: int) -> str:
@@ -1042,8 +1698,15 @@ def _import_artifact(
 	dry_run: bool,
 	job_id: str | None,
 	status: dict[str, Any] | None = None,
+	worker_lanes: int = DEFAULT_WORKER_LANES,
 ) -> dict[str, Any]:
-	"""Import the artifact, publishing progress and honouring pause, cancel, and pacing."""
+	"""Import the artifact, publishing progress and honouring pause, cancel, and pacing.
+
+	With more than one lane the rows are cut into slices, and each slice is imported on
+	its own thread with its own database connection; the totals, the failures, and the
+	progress are shared. ``worker_lanes`` of 0 asks ``import_capacity`` how many this
+	server can carry, which is also what a resumed job remembers.
+	"""
 
 	provider = _provider()
 	importer = frappe._dict(import_type=import_type)
@@ -1060,6 +1723,7 @@ def _import_artifact(
 	# ``row_limit`` belongs to the job, not to this session: resuming passes what is
 	# left of it, so writing that back would shrink the cap on every resume.
 	row_ids = _job_row_ids(status)
+	lanes = _resolve_lanes(status, worker_lanes)
 	_start_clock(status, start_after)
 	_beat(job_id)
 	if job_id:
@@ -1073,6 +1737,20 @@ def _import_artifact(
 			decision = _control_decision(job_id)
 			if decision != "run":
 				return _stop_job(job_id, status, decision)
+			if not status.get("shards") and lanes > 1:
+				# The slices are planned once and kept with the job: a resume continues
+				# each lane from its own cursor instead of guessing where to restart.
+				status["shards"] = _plan_shards(connection, status["start_row_id"], limit, row_ids, lanes)
+				_set_status(job_id, status)
+			if status.get("shards"):
+				return _run_lanes(
+					source_path=source_path,
+					import_type=import_type,
+					batch_size=batch_size,
+					dry_run=dry_run,
+					job_id=job_id,
+					status=status,
+				)
 			pending: list[Mapping[str, Any]] = []
 			for row in _stream_rows(connection, start_after, batch_size, limit, row_ids):
 				pending.append(row)
@@ -1126,6 +1804,7 @@ def _enqueue(
 	start_after: int,
 	limit: int,
 	dry_run: bool,
+	worker_lanes: int = 0,
 ) -> None:
 	frappe.enqueue(
 		"datavault.db_import.run_background",
@@ -1135,6 +1814,7 @@ def _enqueue(
 		start_after=start_after,
 		row_limit=limit,
 		dry_run=dry_run,
+		worker_lanes=worker_lanes,
 		# Not ``job_id``: enqueue keeps that name for itself and would drop it.
 		import_job_id=job_id,
 		user=frappe.session.user,
@@ -1151,6 +1831,7 @@ def _new_job(
 	batch_size: int,
 	limit: int,
 	retry_of: str | None = None,
+	worker_lanes: int = 0,
 ) -> tuple[str, dict[str, Any]]:
 	"""Create, publish, and remember a new job, so progress is watchable either way."""
 
@@ -1159,6 +1840,10 @@ def _new_job(
 	status["batch_size"] = batch_size
 	status["row_limit"] = limit
 	status["retry_of"] = retry_of
+	# 0 means "decide when the job starts", so the answer is measured then, on the
+	# machine that will actually run it.
+	status["worker_lanes"] = max(0, min(int(worker_lanes or 0), import_capacity.MAX_LANES))
+	status["auto_lanes"] = not status["worker_lanes"]
 	_set_status(job_id, status)
 	_remember_job(job_id)
 	return job_id, status
@@ -1182,6 +1867,7 @@ def import_database(
 	dry_run: bool = False,
 	background: bool = False,
 	rows_per_second: float = 0,
+	worker_lanes: int = DEFAULT_WORKER_LANES,
 ) -> dict[str, Any]:
 	"""Import every row of a ``datavault organize`` artifact.
 
@@ -1198,6 +1884,11 @@ def import_database(
 	Every run gets a job id, even inline, so its progress can be read with
 	``get_database_import_status`` while it works or after it ends. ``rows_per_second``
 	sets a pace at the start; ``set_database_import_pacing`` changes it while running.
+
+	``worker_lanes`` is how many slices to import at once. Leave it at 0 and
+	``import_capacity`` measures the server — cores, memory, and free database
+	connections — and says how many lanes fit, with its reasons. A number is honoured
+	up to ``import_capacity.MAX_LANES``, even past what this server suggests.
 	"""
 
 	path, label, size, resume_from, row_limit = _normalize(
@@ -1205,13 +1896,14 @@ def import_database(
 	)
 	rate = _validated_rate(rows_per_second)
 	dry_run_flag = is_true(dry_run)
-	job_id, status = _new_job(path, label, dry_run_flag, resume_from, size, row_limit)
+	lanes = _validated_lanes(worker_lanes)
+	job_id, status = _new_job(path, label, dry_run_flag, resume_from, size, row_limit, worker_lanes=lanes)
 	if rate:
 		_set_control(job_id, rows_per_second=rate)
 	if is_true(background):
-		_enqueue(job_id, path, label, size, resume_from, row_limit, dry_run_flag)
+		_enqueue(job_id, path, label, size, resume_from, row_limit, dry_run_flag, lanes)
 		return _status_snapshot(job_id, status)
-	return _import_artifact(path, label, size, resume_from, row_limit, dry_run_flag, job_id, status)
+	return _import_artifact(path, label, size, resume_from, row_limit, dry_run_flag, job_id, status, lanes)
 
 
 def run_background(
@@ -1223,6 +1915,7 @@ def run_background(
 	dry_run: bool = False,
 	import_job_id: str | None = None,
 	user: str | None = None,
+	worker_lanes: int = DEFAULT_WORKER_LANES,
 ) -> dict[str, Any]:
 	"""Run or resume one queued database import, as the user who queued it."""
 
@@ -1241,6 +1934,7 @@ def run_background(
 			is_true(dry_run),
 			import_job_id,
 			_stored_status(import_job_id),
+			_validated_lanes(worker_lanes),
 		)
 	except Exception as exc:
 		status = _stored_status(import_job_id) if import_job_id else None
@@ -1312,7 +2006,10 @@ def resume_database_import(job_id: str, background: bool = True) -> dict[str, An
 	dry_run = is_true(status.get("dry_run"))
 	start_after = int(status.get("last_row_id") or 0)
 	if is_true(background):
-		_enqueue(job_id, path, label, size, start_after, limit, dry_run)
+		# An automatic job measures the server again on resume; a job the operator
+		# sized keeps the number it was given.
+		lanes = 0 if status.get("auto_lanes", True) else int(status.get("worker_lanes") or 0)
+		_enqueue(job_id, path, label, size, start_after, limit, dry_run, lanes)
 		return _status_snapshot(job_id, status)
 	return _import_artifact(path, label, size, start_after, limit, dry_run, job_id, status)
 
@@ -1350,6 +2047,56 @@ def set_database_import_pacing(job_id: str, rows_per_second: float = 0) -> dict[
 		frappe.throw(_("This import has already finished"), frappe.ValidationError)
 	_set_control(job_id, rows_per_second=_validated_rate(rows_per_second))
 	return _status_snapshot(job_id, status)
+
+
+@frappe.whitelist(methods=["POST"])
+def set_database_import_lanes(job_id: str, worker_lanes: int = 0) -> dict[str, Any]:
+	"""Choose how many lanes a job runs, where 0 asks the server how many it can carry.
+
+	A running import cannot grow threads it was not started with, so this is refused
+	while it runs: pause it, set the lanes, resume. The slices themselves are kept, so
+	a resume with more lanes simply hands more of them out at once.
+	"""
+
+	_require_import_permission()
+	job_id = _job_name(job_id)
+	status = _require_status(job_id)
+	state = status.get("state")
+	if state == "running":
+		frappe.throw(_("Pause this import before changing its worker lanes"), frappe.ValidationError)
+	if state in FINISHED_STATES:
+		frappe.throw(_("This import has already finished"), frappe.ValidationError)
+	lanes = _validated_lanes(worker_lanes)
+	if lanes:
+		# More lanes than slices would leave threads with nothing to do, so the plan is
+		# cut to the work that is left.
+		remaining = len([shard for shard in status.get("shards") or [] if not _shard_done(shard)])
+		if status.get("shards") and remaining:
+			lanes = min(lanes, remaining)
+	elif status.get("shards"):
+		# Going back to "decide for me" re-measures on the next resume, but the slices
+		# already planned stay as they are: their cursors are what a resume reads.
+		lanes = 0
+	status["worker_lanes"] = lanes
+	status["auto_lanes"] = not lanes
+	if not lanes:
+		status["capacity"] = {}
+	_set_status(job_id, status)
+	return _status_snapshot(job_id, status)
+
+
+@frappe.whitelist()
+def get_database_import_capacity(worker_lanes: int = 0) -> dict[str, Any]:
+	"""Measure this server and say how many import lanes it can carry, and why.
+
+	Reads the cores and memory the process may use, the database's connection limit
+	and how many are free, and returns every ceiling considered. Nothing is written and
+	no value is read from the artifact, so it is safe to call from the page while an
+	import runs.
+	"""
+
+	_require_import_permission()
+	return import_capacity.describe(requested=_validated_lanes(worker_lanes))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1416,11 +2163,14 @@ def import_database_api(
 	dry_run: bool = False,
 	background: bool = True,
 	rows_per_second: float = 0,
+	worker_lanes: int = DEFAULT_WORKER_LANES,
 ) -> dict[str, Any]:
 	"""Start a whole-database import from an artifact already on the server.
 
 	The path is resolved on the server, so this API is for an operator who has put the
 	file there; it still requires the same permission as the Desk import.
+	``worker_lanes`` of 0 measures the server and decides (see
+	``get_database_import_capacity``).
 	"""
 
 	return import_database(
@@ -1432,6 +2182,7 @@ def import_database_api(
 		dry_run=dry_run,
 		background=background,
 		rows_per_second=rows_per_second,
+		worker_lanes=worker_lanes,
 	)
 
 
