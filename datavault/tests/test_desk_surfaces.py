@@ -166,9 +166,13 @@ def doctypes():
 	return found
 
 
+def docfields(doctype):
+	"""The columns a DocType defines. `docstatus` and friends are not among them."""
+	return {field["fieldname"] for field in doctypes()[doctype].get("fields", [])}
+
+
 def fieldnames(doctype):
-	doc = doctypes()[doctype]
-	return {field["fieldname"] for field in doc.get("fields", [])} | STANDARD_COLUMNS
+	return docfields(doctype) | STANDARD_COLUMNS
 
 
 def pages():
@@ -330,11 +334,15 @@ class WorkspaceTests(unittest.TestCase):
 
 class ChartAndCardTests(unittest.TestCase):
 	def test_a_group_by_chart_groups_by_a_column_that_exists(self):
+		"""`get` reads the column's fieldtype, so a group-by column has to be a DocType field.
+
+		`docstatus` is a real column and still not allowed: the chart crashes on it.
+		"""
 		for name, chart in dashboard_charts().items():
 			if chart["chart_type"] != "Group By":
 				continue
 			with self.subTest(chart=name):
-				self.assertIn(chart["group_by_based_on"], fieldnames(chart["document_type"]))
+				self.assertIn(chart["group_by_based_on"], docfields(chart["document_type"]))
 				self.assertIn(chart["group_by_type"], {"Count", "Sum", "Average"})
 
 	def test_a_timeseries_chart_has_a_date_column_and_an_interval(self):
@@ -342,6 +350,7 @@ class ChartAndCardTests(unittest.TestCase):
 			if not chart.get("timeseries"):
 				continue
 			with self.subTest(chart=name):
+				# A timeseries may count over a standard column such as `creation`.
 				self.assertIn(chart["based_on"], fieldnames(chart["document_type"]))
 				self.assertIn(chart["timespan"], {"Last Year", "Last Quarter", "Last Month", "Last Week"})
 				self.assertIn(chart["time_interval"], {"Yearly", "Quarterly", "Monthly", "Weekly", "Daily"})

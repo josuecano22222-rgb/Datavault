@@ -13,8 +13,10 @@ from the Workspace, and the same read-only view of the vault exists as a Frappe 
   filter — and both go through `frappe.client.get_count`, which checks read permission.
 - **More of the same widgets.** Four new number cards (submitted entries, URL, password, and
   email values, each with a monthly percentage stat), two new charts (entries over time as a
-  monthly time series, and entries by document status), two new quick lists (recent drafts,
-  recent URL values), and a standard **Vault Overview** dashboard that gathers all of it.
+  monthly time series, and entries by domain), two new quick lists (recent drafts, recent URL
+  values), and a standard **Vault Overview** dashboard that gathers all of it. The domain chart
+  replaced a document-status chart: `docstatus` is a real column, but Frappe's chart `get` reads
+  the grouped column's fieldtype and raises on it, which the bench test caught.
 - **A Frappe Studio app.** `studio/vault/` is a standard Studio app with two pages: **Vault
   Home** (`/vault/home`) and **Import Cockpit** (`/vault/import`). Both read the existing
   whitelisted methods — `list_database_import_jobs` and `frappe.client.get_list` — show the

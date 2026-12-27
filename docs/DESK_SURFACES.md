@@ -62,10 +62,12 @@ job would be a link to a snapshot that goes stale on the next batch.
   and the three value types people ask about first (URL, password, email). The value cards turn
   on `show_percentage_stats: Monthly`, so "URL Values 41,208" also says whether that is up or
   down on last month.
-- **Charts** are `Group By` over `type` and `naming_series`, a monthly `Count` timeseries over
-  `creation` for the last year, and a `Donut` over `docstatus`. All four read columns that
-  exist on **Datavault Entry** — `datavault/tests/test_desk_surfaces.py` fails if a column is
-  renamed out from under one of them.
+- **Charts** are `Group By` over `type`, `naming_series`, and `domain_name`, plus a monthly
+  `Count` timeseries over `creation` for the last year. All four read columns that exist on
+  **Datavault Entry** — `datavault/tests/test_desk_surfaces.py` fails if a column is renamed out
+  from under one of them, and it holds group-by charts to the stricter rule: Frappe's chart `get`
+  reads the grouped column's fieldtype, so a group-by chart over `docstatus` — a real column, but
+  not a DocType field — raises instead of charting.
 - **Quick lists** show the eight most recent rows of a DocType: recent entries, recent drafts
   (`{"docstatus": 0}`), and recent URL values.
 - **The dashboard** exists because a workspace is a page you scroll and a dashboard is a page a

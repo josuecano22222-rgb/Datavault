@@ -300,6 +300,7 @@ class TestSearchEquivalence(_DatabaseTestCase):
 			with self.subTest(chart=chart):
 				data = get_chart(chart_name=chart, refresh=1)
 				self.assertEqual(sum(data["datasets"][0]["values"]), total)
+				# `get` reads the column's fieldtype, so a group-by chart can only use a docfield.
 				fieldname = frappe.db.get_value("Dashboard Chart", chart, "group_by_based_on")
 				counted = dict(zip(data["labels"], data["datasets"][0]["values"], strict=True))
 				if fieldname == "type":
@@ -308,12 +309,13 @@ class TestSearchEquivalence(_DatabaseTestCase):
 						frappe.db.count(PRIMARY_DOCTYPE, {"type": "EMAIL_PASSWORD"}),
 					)
 		cards = frappe.get_all("Number Card", {"module": "Datavault"}, pluck="name")
-		self.assertEqual(len(cards), 2)
+		# Every card counts its own DocType, so a new card is checked the day it is added.
+		self.assertTrue({"Datavault Entries", "Draft Entries"} <= set(cards))
 		for card in cards:
 			with self.subTest(card=card):
 				doc = frappe.get_doc("Number Card", card)
 				filters = json.loads(doc.filters_json or "[]")
-				self.assertEqual(get_result(doc, filters), frappe.db.count(PRIMARY_DOCTYPE, filters))
+				self.assertEqual(get_result(doc, filters), frappe.db.count(doc.document_type, filters))
 
 	def test_user_permissions_limit_the_search(self):
 		user = frappe.get_doc(
