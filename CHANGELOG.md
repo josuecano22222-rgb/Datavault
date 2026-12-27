@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.3.1 — 2026-12-27
+
+Test-only release. No product code, no DocType, column, validation, or search change; the
+version moves so an installed site and the tag agree.
+
+The 2.3.0 merge turned `main` red in `Server (postgres 14)` on a test that had passed on the
+pull request. `_DatabaseTestCase.names()` fetched one page of 200 rows and asserted that its
+length equalled the reported `total`, but `total` counts matches across the whole site, not the
+test's forty rows. A random term that matched 214 rows made the two disagree (`214 != 200`), so
+the equivalence suite failed on whichever database had accumulated that many matches.
+
+- `names()` now walks the pages the way a caller does — bounded at twenty — and still holds the
+  API to its own count: the union of the pages must equal `total`. A page that repeats or drops
+  a row is still caught, and a result set larger than the walk fails with a message that says how
+  many rows it reported instead of passing vacuously.
+
 ## 2.3.0 — 2026-12-26
 
 No DocType, column, or validation changes, and no change to how a row is imported or searched.
