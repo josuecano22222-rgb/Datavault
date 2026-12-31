@@ -48,18 +48,30 @@ def _existing_indexes() -> set[str]:
 	return {row[0] for row in rows}
 
 
-def _trigram_schema() -> str | None:
-	"""Return the schema of PostgreSQL's pg_trgm extension, enabling it if allowed."""
+def _trigram_schema(create: bool = True) -> str | None:
+	"""Return the schema of PostgreSQL's pg_trgm extension, enabling it if allowed.
+
+	`create=False` answers the question without touching the database, which is what the install
+	check uses: a diagnostic must not change the site it inspects.
+	"""
 
 	query = """SELECT n.nspname FROM pg_extension e
 		JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm'"""
+	if not frappe.db.sql(query) and not create:
+		return None
 	if not frappe.db.sql(query):
 		try:
 			frappe.db.sql_ddl("CREATE EXTENSION IF NOT EXISTS pg_trgm")
 			# Part of creating indexes on install and migration, never of a request.
 			frappe.db.commit()  # nosemgrep
-		except Exception:
+		except Exception as error:
 			frappe.db.rollback()
+			# The caller can only report "not available", so keep the real reason: a lock
+			# timeout, a permission error, and a missing extension need different remedies.
+			frappe.log_error(
+				title="Datavault: pg_trgm could not be enabled",
+				message=f"{type(error).__name__}: {error}",
+			)
 	rows = frappe.db.sql(query)
 	return rows[0][0] if rows else None
 
@@ -99,8 +111,15 @@ def _index_definitions(trigram_schema: str | None) -> dict[str, tuple[str, str]]
 	return definitions
 
 
-def ensure_search_indexes() -> dict:
-	"""Create missing search indexes and report them. Safe to run at any time."""
+def ensure_search_indexes(strict: bool = False) -> dict:
+	"""Create missing search indexes and report them. Safe to run at any time.
+
+	This runs from `after_install` and `after_migrate`, so it must not abort a migrate: a site
+	whose database user may not create indexes is a site whose operator has to run the statements,
+	not one that cannot upgrade. Each failure is logged with the statement and the error, the
+	statements are returned as `statements`, and `strict=True` re-raises for a caller that wants
+	the old behaviour (the CI database jobs do).
+	"""
 
 	postgres = is_postgres()
 	trigram_schema = _trigram_schema() if postgres else None
@@ -114,21 +133,74 @@ def ensure_search_indexes() -> dict:
 	existing = _existing_indexes()
 	missing = [name for name in definitions if name not in existing]
 	for name in _REPLACED_INDEXES:
-		if postgres and name in existing:
+		if not (postgres and name in existing):
+			continue
+		try:
 			frappe.db.sql_ddl(f"DROP INDEX {column_name(name)}")  # nosemgrep
+			frappe.db.commit()  # nosemgrep
+		except Exception as error:
+			frappe.db.rollback()
+			if strict:
+				raise
+			print(
+				f"Datavault: the old index {name} could not be dropped ({error}); it is unused, so this is harmless."
+			)
+	created = []
+	failed = []
+	failed_statements = []
 	for name in missing:
 		table, definition = definitions[name]
-		if postgres:
-			# An interrupted build can leave an unusable index under this name.
-			frappe.db.sql_ddl(f"DROP INDEX IF EXISTS {column_name(name)}")  # nosemgrep
-		frappe.db.sql_ddl(f"CREATE INDEX {column_name(name)} ON {table} {definition}")  # nosemgrep
-	if missing:
+		statement = f"CREATE INDEX {column_name(name)} ON {table} {definition}"
+		try:
+			if postgres:
+				# An interrupted build can leave an unusable index under this name.
+				frappe.db.sql_ddl(f"DROP INDEX IF EXISTS {column_name(name)}")  # nosemgrep
+			frappe.db.sql_ddl(statement)  # nosemgrep
+			# As above: MariaDB commits these statements by itself, PostgreSQL does not.
+			frappe.db.commit()  # nosemgrep
+		except Exception as error:
+			frappe.db.rollback()
+			if strict:
+				raise
+			failed.append(name)
+			failed_statements.append(statement)
+			frappe.log_error(
+				title=f"Datavault: index {name} was not created",
+				message=f"{type(error).__name__}: {error}\n\n{statement}",
+			)
+			continue
+		created.append(name)
+	if created:
 		# Without fresh statistics the planner may not choose the new indexes.
 		refresh_statistics((PRIMARY_DOCTYPE, *(config[0] for config in VALUE_FIELDS.values())))
-	# As above: MariaDB commits these statements by itself, PostgreSQL does not.
-	frappe.db.commit()  # nosemgrep
+	if failed:
+		# An operator message in the same voice as the pg_trgm one above: this runs from a
+		# migrate, not from a request, and the reader is a bench user.
+		print(
+			f"Datavault: {len(failed)} search indexes could not be created; searches still work, "
+			"sorting and partial matches stay slow. Ask the database administrator to run:"
+		)
+		for statement in failed_statements:
+			print(f"  {statement};")
 	return {
-		"created": missing,
+		"created": created,
+		"failed": failed,
+		"statements": failed_statements,
 		"already_present": sorted(set(definitions) - set(missing)),
+		"partial_search_indexed": bool(trigram_schema),
+	}
+
+
+def search_index_report() -> dict:
+	"""Which of the indexes `ensure_search_indexes` would create are missing. Changes nothing."""
+
+	postgres = is_postgres()
+	trigram_schema = _trigram_schema(create=False) if postgres else None
+	definitions = _index_definitions(trigram_schema)
+	existing = _existing_indexes()
+	return {
+		"postgres": postgres,
+		"missing": sorted(name for name in definitions if name not in existing),
+		"total": len(definitions),
 		"partial_search_indexed": bool(trigram_schema),
 	}

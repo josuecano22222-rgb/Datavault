@@ -377,7 +377,7 @@
    "url": "frappe.client.get_list"
   }
  ],
- "route": "/vault/home",
+ "route": "/home",
  "studio_app": "vault",
  "tab_title": "Vault"
 }

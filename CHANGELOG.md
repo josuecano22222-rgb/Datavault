@@ -1,5 +1,71 @@
 # Changelog
 
+## 2.3.3 — 2026-12-27
+
+No DocType, column, validation, or import-contract change. Two surfaces that shipped in 2.3.x
+never reached an installed site, and this release is what puts them there.
+
+- **The six number cards, the four Dashboard Charts and the Vault Dashboard were never
+  imported.** Two framework rules, not one. `frappe.model.sync` walks `IMPORTABLE_DOCTYPES` and
+  reads Number Card and Dashboard Chart from neither that list nor the app root —
+  `sync_dashboards` still expects the pre-export names (`number card/`, `dashboard chart/`),
+  while this app ships the export layout. `hooks.importable_doctypes` now names those two, so
+  the cards and charts arrive on every migrate, before the dashboard that links them. The
+  Dashboard itself needed its folder renamed: `remove_orphan_entities` deletes a standard
+  Dashboard unless its file sits under a folder matching `*_dashboard`, so a dashboard imported
+  from `dashboard/` was created by the sync and deleted by the reaper in the same migrate. It
+  lives in `datavault_dashboard/` now, which is also where `sync_dashboards` looks.
+- **The Studio app needs frappe's studio frontend installed before it can be built.** That
+  frontend, `apps/frappe/studio/frontend`, is a standalone Node package with its own lockfile; a
+  fresh bench has no `node_modules` there, so `yarn build-studio-app` exits 1, the builder raises
+  `StudioAppBuildError`, and `bench build` fails with it. README says to run `yarn install` there
+  once per bench, and CI does the same before `bench build`.
+- **The Studio app was never imported, because it sat inside the Python package.** The exported
+  app was in `datavault/studio/`, and `frappe.studio.sync` reads
+  `get_app_source_path(app, "studio")` — one level above the package, the app's source root. So
+  no migrate imported it, no build bundled it, and `/vault` answered 404 on every site however
+  many times the site was migrated. It lives in `studio/vault/` now, and
+  `test_fixture_import.py` refuses an export inside the package.
+- **The Studio pages could not be reached at `/vault`.** A page's stored `route` is relative to
+  the app route — the built app mounts at `createWebHistory('/' + app.route)` and matches
+  `/import` after that base — but both pages stored `/vault/import` and `/vault/home`, i.e. the
+  app route twice. They are `/import` and `/home` now, so `/vault` opens Vault Home and
+  `/vault/import` opens Import Cockpit. The pages were already `published`, so this was the
+  whole of the routing defect.
+- **`bench --site <site> execute datavault.checks.verify_install`** answers whether a site has
+  everything this app ships: the standard documents by name, the Studio app and its pages with
+  their published state, the search indexes, and the Arabic catalogue. It only reads, and it
+  returns `ok` for a deploy script to check. This is the question both failures above asked in
+  a browser and could not answer.
+- **Index creation no longer fails a migrate.** `ensure_search_indexes` runs from `after_install`
+  and `after_migrate`, so a database user without DDL rights used to abort the upgrade. Each
+  statement now runs in its own transaction, a failure is logged with the database's error and
+  printed as a runnable statement, and `strict=True` keeps the re-raise for the CI database
+  jobs. The real reason `pg_trgm` could not be enabled is logged too, instead of only the
+  generic "not available" line.
+- **`README` gains the step that creates all of it.** Installation and Upgrading now say, in
+  bold, that `bench --site <site> migrate` is what creates the standard documents and the Studio
+  app, and Upgrading adds `verify_install` as the step that proves it.
+- `datavault/tests/test_fixture_import.py` is the guard for the first defect: it carries
+  Frappe's `IMPORTABLE_DOCTYPES` and `APP_ROOTED_DOCTYPES` and fails when a shipped fixture
+  folder is read by neither and by no hook, checks that each hooked doctype ships documents with
+  `is_standard: 1`, and refuses a Studio page route that repeats its app route. Removing the
+  hook fails it with exactly `dashboard`, `dashboard_chart`, `number_card`.
+- `datavault/tests/test_install_checks.py` and `datavault/tests/test_index_install.py` cover the
+  check and the non-fatal index path against fake sites, so both keep working without a bench.
+- `datavault/tests/browser/studio.test.mjs` proves the routing fix where it can actually be
+  seen: `/vault` and `/vault/import` answer 200, `window.app_pages` holds the pages the migrate
+  imported, `app_home` names one of them, no stored route repeats the app route, and the deep
+  link keeps its path with no page errors.
+- CI's source job now runs the stub tests under `--cov=datavault --cov-fail-under=74`: a floor,
+  not a target, so a module that stops being covered at all cannot arrive unnoticed.
+- **Proved on CI, on six benches.** MariaDB 10.11/11.4/11.8 and PostgreSQL 14/16/18 each install the app,
+  migrate, run the suite, drive the Desk and Studio surfaces in a real browser, and print `verify_install`:
+  18/18 standard documents, the `vault` Studio app installed with both pages published, 12/12 search indexes,
+  the Arabic catalogue present.
+- The direction guard (Arabic is right-to-left) now skips built output — `public/app_builds/` is what
+  `bench build` writes, and its minified CSS is not source.
+
 ## 2.3.2 — 2026-12-27
 
 No DocType, column, or validation change, and no change to how a row is imported. Two errors

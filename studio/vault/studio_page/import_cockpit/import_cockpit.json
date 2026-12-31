@@ -285,7 +285,7 @@
    "url": "datavault.db_import.list_database_import_jobs"
   }
  ],
- "route": "/vault/import",
+ "route": "/import",
  "studio_app": "vault",
  "tab_title": "Import Cockpit"
 }

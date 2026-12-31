@@ -169,7 +169,7 @@ READERS = (
 	("**/workspace/*/*.json", workspace_strings),
 	("**/number_card/*/*.json", desk_json_strings),
 	("**/dashboard_chart/*/*.json", desk_json_strings),
-	("**/dashboard/*/*.json", desk_json_strings),
+	("**/*_dashboard/*/*.json", desk_json_strings),
 	("**/sidebar/*/*.json", desk_json_strings),
 )
 

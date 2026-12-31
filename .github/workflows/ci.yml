@@ -42,10 +42,14 @@ jobs:
         with:
           node-version: 24
 
+      # The stub tests replace Frappe, so this job also measures them: a floor that only ever
+      # ratchets upward catches a module that stops being covered at all. It is a floor, not a
+      # target — the bench-only suites cover the search, lane and permission paths these cannot.
       - name: Run source-only Python tests
         run: |
-          pip install pytest openpyxl xlrd jinja2
-          python -m pytest datavault/tests -ra
+          pip install pytest pytest-cov openpyxl xlrd jinja2
+          python -m pytest datavault/tests -ra \
+            --cov=datavault --cov-report=term-missing:skip-covered --cov-fail-under=74
 
       - name: Run JavaScript tests
         run: node --test datavault/tests/js/*.test.mjs
@@ -155,6 +159,22 @@ jobs:
           pip install frappe-bench
           bench init --skip-redis-config-generation --skip-assets --frappe-branch "$FRAPPE_BRANCH" --python "$(which python)" ~/frappe-bench
 
+      # A standard Studio app is bundled with frappe's own studio frontend, a standalone package:
+      # without its node_modules the build stops with `Cannot find package 'vite'`.
+      - name: Install Studio frontend
+        working-directory: /home/runner/frappe-bench/apps/frappe/studio/frontend
+        run: |
+          set +e
+          yarn install --network-timeout 600000 > /tmp/yarn.log 2>&1
+          status=$?
+          tail -n 12 /tmp/yarn.log
+          if [ "$status" -ne 0 ]; then
+            msg=$(tail -n 25 /tmp/yarn.log | tr '\n' '|')
+            echo "::error title=yarn install::${msg}"
+            exit "$status"
+          fi
+        shell: bash
+
       - name: Install
         working-directory: /home/runner/frappe-bench
         run: |
@@ -211,6 +231,56 @@ jobs:
             timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'
             node --test --test-reporter=tap "$GITHUB_WORKSPACE"/datavault/tests/browser/*.test.mjs
           } 2>&1 | tee browser.log
+        shell: bash
+
+      # Annotations are readable from the API even when a runner's log download is not, and a
+      # 500 on a Studio route leaves its reason in serve.log, not in the browser output.
+      - name: Studio Diagnostics
+        if: always() && matrix.main
+        working-directory: /home/runner/frappe-bench
+        run: |
+          emit() {
+            local text="$1"
+            text=${text//'%'/'%25'}
+            text=${text//$'\n'/'%0A'}
+            text=${text//$'\r'/''}
+            printf '%s\n' "$text"
+          }
+          report=$(bench --site test_site execute datavault.checks.verify_install 2>&1 | tail -n 20 || true)
+          echo "::error title=verify_install::$(emit "$report")"
+          built=$(ls -la apps/datavault/datavault/public/app_builds/vault/.vite/ 2>&1 | tail -n 5 || true)
+          echo "::error title=vault bundle::$(emit "$built")"
+          # The first traceback in the log is the cause; the later ones are the handler failing.
+          first=$(awk '/Traceback/{seen=1} seen' serve.log 2>/dev/null | head -n 45 || true)
+          echo "::error title=serve traceback::$(emit "$first")"
+          # The response body names the exception, which is why the browser saw 500 and not 200.
+          login=$(curl -s -m 20 -X POST -d 'usr=Administrator&pwd=admin' http://127.0.0.1:8000/api/method/login 2>&1 | head -c 1200 || true)
+          echo "::error title=login body::$(emit "$login")"
+          trace=$(awk '/Traceback/{seen=1} seen' /home/runner/frappe-bench/sites/test_site/logs/*.log 2>/dev/null | head -n 45 || true)
+          echo "::error title=site log traceback::$(emit "$trace")"
+          log=$(tail -n 45 serve.log 2>/dev/null || echo "no serve.log")
+          echo "::error title=serve.log::$(emit "$log")"
+          db=$(bench --site test_site execute frappe.db.sql --args "['select 1']" 2>&1 | tail -n 5 || true)
+          echo "::error title=db::$(emit "$db")"
+          studio=$(grep -m 4 -E "Building Studio App|Built |Build failed|Error" install.log 2>/dev/null | tail -n 6 || true)
+          echo "::error title=install studio build::$(emit "$studio")"
+          # `bench build` is what bundles a standard Studio app; when it fails the browser sees a
+          # page the site cannot serve. Its output is the reason, so it is reported here.
+          build=$(bench build --app datavault 2>&1 | tail -n 40 || true)
+          echo "::error title=bench build::$(emit "$build")"
+          # The builder keeps vite's own output on the exception; without it the traceback says
+          # only "exit status 1".
+          frontend=$(ls apps/frappe/studio/frontend/node_modules/.bin/vite 2>&1 | tail -n 1 || true)
+          studio=$(bench --site test_site console <<'PY' 2>&1 | tail -n 25 || true
+          from frappe.studio.build import StudioAppBuilder
+          try:
+              StudioAppBuilder("vault", is_standard=True, frappe_app="datavault").build()
+          except Exception as error:
+              print("OUTPUT:", getattr(error, "output", error))
+          PY
+          )
+          echo "::error title=vite::$(emit "$frontend")"
+          echo "::error title=studio build output::$(emit "$studio")"
         shell: bash
 
       - name: Summarize Browser Failures

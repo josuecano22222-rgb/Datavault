@@ -164,9 +164,10 @@ class DirectionalStyleTests(unittest.TestCase):
 	"""Arabic is right-to-left; physical `left`/`right` styles mirror the interface wrongly."""
 
 	def test_app_styles_use_logical_properties(self):
+		"""Source only: `public/dist` and `public/app_builds` are what `bench build` writes."""
 		offenders = []
 		for path in sorted(APP.rglob("*")):
-			if path.suffix not in {".css", ".vue"} or "dist" in path.parts:
+			if path.suffix not in {".css", ".vue"} or {"dist", "app_builds"} & set(path.parts):
 				continue
 			for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
 				if PHYSICAL.search(line):
@@ -180,7 +181,7 @@ class DirectionalStyleTests(unittest.TestCase):
 		values are evaluated against that scope, so `{{ t('…') }}` would resolve to nothing and the
 		label would render empty. The Desk surfaces that carry the same information are translated.
 		"""
-		for path in sorted(APP.glob("studio/*/studio_page/*/*.json")):
+		for path in sorted(APP.parent.glob("studio/*/studio_page/*/*.json")):
 			body = path.read_text(encoding="utf-8")
 			with self.subTest(page=path.parent.name):
 				self.assertNotIn("{{ t(", body, f"{path} binds a translator Studio does not have")

@@ -109,8 +109,24 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # automatically create page for each record of this doctype
 # website_generators = ["Web Page"]
 
-# automatically load and sync documents of this doctype from downstream apps
-# importable_doctypes = [doctype_1]
+# Standard documents that Frappe would otherwise never import.
+#
+# `frappe.model.sync.IMPORTABLE_DOCTYPES` lists the doctypes a migrate walks by default, and
+# Number Card and Dashboard Chart are not among them: since v15 the framework reads those two
+# only from the pre-export folder names (`number card/`, `dashboard chart/`) via
+# `frappe.utils.dashboard.sync_dashboards`. This app ships the export layout the editor and the
+# exporter write (`number_card/`, `dashboard_chart/`), so it declares the doctypes here and
+# `get_doc_files` scrubs the names into exactly those folders.
+#
+# Order is import order: the six cards and four charts are inserted before the dashboard that
+# links to them, which `sync_dashboards` reads from `datavault_dashboard/`.
+#
+# The Dashboard is deliberately not in this list. `frappe.model.sync.remove_orphan_entities`
+# treats a standard Dashboard as an orphan unless its file sits under a folder matching
+# `*_dashboard` (`create_entity_file_map`), so a dashboard imported from `dashboard/` is created
+# by the sync and deleted by the reaper in the same migrate: cards and charts stay, the dashboard
+# never appears. `datavault_dashboard/` is the one folder name that satisfies both walks.
+importable_doctypes = ["Number Card", "Dashboard Chart"]
 
 # Jinja
 # ----------
@@ -127,7 +143,13 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # before_install = "datavault.install.before_install"
 before_install = "datavault.database.require_supported_engine"
 after_install = "datavault.search.indexes.ensure_search_indexes"
-after_migrate = "datavault.search.indexes.ensure_search_indexes"
+# Index creation never aborts a migrate (it reports what it could not create), and the second
+# hook is silent unless the migrate left a surface behind: a site that answers "No dashboard
+# named Datavault Overview" should say so in the migrate output, not only in the browser.
+after_migrate = [
+	"datavault.search.indexes.ensure_search_indexes",
+	"datavault.checks.report_after_migrate",
+]
 
 # Uninstallation
 # ------------

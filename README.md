@@ -16,6 +16,36 @@ Datavault runs on MariaDB and PostgreSQL. The choice is made when the site is cr
 cannot be changed in its configuration later. See
 [MariaDB and PostgreSQL](docs/DATABASES.md).
 
+**One step for the Studio app, once per bench.** `bench build` bundles `vault` with frappe's Studio
+builder, which runs vite from `apps/frappe/studio/frontend` — a standalone Node package that a
+fresh bench does not install. Run `cd apps/frappe/studio/frontend && yarn install` before the first
+`bench build`; without it the build stops with `StudioAppBuildError: build failed for app 'vault'`
+and `bench build` fails with it. Every Desk surface, the Vue pages and the API work without that
+bundle; `/vault` is the one surface that needs it.
+
+`bench install-app` migrates the site, and that migrate is what creates the app's **standard
+documents**: the Workspace, the Sidebar, the Dock, the print format, the six number cards, the
+four Dashboard Charts, the Vault Dashboard, and the Studio app at `/vault`. They are documents,
+not code, so they live in the site's database; the files in this repository are their source.
+After any update, run `bench --site <site> migrate` before `bench build` and `bench restart`.
+Skipping it is what produces "No dashboard named Datavault Overview" on the dashboard and a 404
+on `/vault`: the app is installed, its documents are not.
+
+### Verifying an installation
+
+One command answers whether a site has everything this app ships:
+
+```bash
+bench --site <site> execute datavault.checks.verify_install
+```
+
+It prints one line per surface — standard documents, the Studio app and its pages, the search
+indexes, and the Arabic catalogue — names anything missing, and returns the same report as a
+dictionary so a deploy script can fail on `ok`. It only reads: it creates no document and no
+index. If it reports missing documents, run `bench migrate` and ask again; if it reports missing
+indexes, the database user may not run DDL, and the message carries the statements to hand to a
+database administrator.
+
 ### Frappe Desk navigation
 
 The app ships a Datavault Apps-screen icon, a standard **Datavault Home**
@@ -29,7 +59,8 @@ Page, a shortcut to the **Vault Dashboard**, six number cards, four charts, thre
 quick lists, and link cards. Filtered shortcuts use the framework's own
 `stats_filter`, so the number under the shortcut and the list it opens are the same
 filter, and both are permission-checked. A **Vault** app built in Frappe Studio
-ships in `studio/vault/` and is served at `/vault`; `bench migrate` imports it and
+ships in `studio/vault/` (at the app's source root, where the framework looks for it) and is served
+at `/vault`; `bench migrate` imports it and
 `bench build` bundles it, and it reads the same APIs as the Desk.
 
 The console and search page use Vue single-file components bundled by Frappe;
@@ -465,10 +496,14 @@ administrator, in the site's database, and migrate again:
 CREATE EXTENSION pg_trgm;
 ```
 
-The indexes can be checked or completed at any time:
+A database user that may not run DDL does not fail the migration: each index is created in its
+own transaction, a failure is written to the Error Log with the database's own message, and the
+migration prints the statements to hand to an administrator. The indexes can be checked or
+completed at any time:
 
 ```bash
 bench --site <site> execute datavault.search.indexes.ensure_search_indexes
+bench --site <site> execute datavault.checks.verify_install
 ```
 
 - The text index on passwords holds fragments of them in plain text, in the same
@@ -552,18 +587,26 @@ bench --site <site> execute datavault.maintenance.repair_duplicated_entries --kw
 
 ### Upgrading
 
-This version changes no DocType or column. `bench migrate` adds the search indexes
-described below, so run it in a quiet moment: PostgreSQL blocks writes to a table while
-its index is built. The previous version can be reinstalled without converting data back
-and ignores the indexes.
+This version changes no DocType or column. The migrate below creates the standard documents
+and the search indexes, so run it in a quiet moment: PostgreSQL blocks writes to a table while
+its index is built. The previous version can be reinstalled without converting data back and
+ignores the indexes.
 
 1. Back up the site: `bench --site <site> backup --with-files`.
 2. Let queued bulk jobs finish, or keep them: older queued jobs still run.
 3. Change scripts that call the API with GET to POST; see the API notes.
 4. Update the app with the commands under
-   [Translation](#translation) for an existing checkout, then run `bench restart`. The
-   workers must restart too, because they run the bulk jobs.
-5. Run the repair command above without `dry_run` to see whether entries are affected.
+   [Translation](#translation) for an existing checkout.
+5. **Run `bench --site <site> migrate`.** This is the step that creates the documents listed
+   under [Installation](#installation): the number cards, the charts, the Vault Dashboard and
+   the Studio app at `/vault`. Without it they do not exist, and the dashboard answers "No
+   dashboard named Datavault Overview". Index creation inside this migrate is reported, not
+   fatal: a user without DDL rights gets the statements instead of a failed upgrade.
+6. Run `bench build --app datavault`, then `bench restart`. The workers must restart too,
+   because they run the bulk jobs and they hold the built pages.
+7. Run `bench --site <site> execute datavault.checks.verify_install` and expect `ok` in the
+   report.
+8. Run the repair command above without `dry_run` to see whether entries are affected.
 
 To go back, check out the previous version, run `bench build --app datavault` and
 `bench restart`. Data written in the meantime stays readable. CSV files exported by
@@ -591,10 +634,13 @@ Pre-commit is configured to use the following tools for checking and formatting 
 The tests that use stubs need no bench:
 
 ```bash
-pip install pytest openpyxl xlrd jinja2
-python -m pytest datavault/tests
+pip install pytest pytest-cov openpyxl xlrd jinja2
+python -m pytest datavault/tests --cov=datavault --cov-fail-under=74
 node --test datavault/tests/js/*.test.mjs
 ```
+
+The 74% floor is what these stub tests reach today; CI fails below it, so a module that stops
+being covered at all cannot arrive unnoticed.
 
 The integration tests need a Frappe v16 site:
 

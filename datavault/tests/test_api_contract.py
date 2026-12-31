@@ -46,7 +46,8 @@ def script_call_sites() -> list[Path]:
 
 
 def studio_call_sites() -> list[Path]:
-	return sorted(APP.glob(STUDIO_PAGES))
+	# `studio/` sits at the app source root, beside the package: get_app_source_path(app, "studio")
+	return sorted(APP.parent.glob(STUDIO_PAGES))
 
 
 def referenced_methods() -> dict[str, set[str]]:
