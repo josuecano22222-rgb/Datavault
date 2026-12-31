@@ -244,9 +244,7 @@ class CommandModuleTests(unittest.TestCase):
 	"""`bench datavault …`: the wrapper is thin, but it must expose what the docs promise."""
 
 	def setUp(self):
-		try:
-			import click  # noqa: F401
-		except ImportError:
+		if importlib.util.find_spec("click") is None:
 			self.skipTest("click is not installed here")
 		self.old_frappe = sys.modules.get("frappe")
 		self.old_commands = sys.modules.get("frappe.commands")

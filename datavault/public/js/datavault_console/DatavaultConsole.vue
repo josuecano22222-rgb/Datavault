@@ -1,6 +1,13 @@
 <script setup>
 import { computed, onMounted, reactive } from "vue";
 
+import {
+	defaultSortArgument,
+	maximumTypeCount as modelMaximumTypeCount,
+	resultLabel as modelResultLabel,
+	typeCounts as modelTypeCounts,
+} from "./console_model.js";
+
 const emit = defineEmits(["ready"]);
 const state = reactive({
 	metadata: null,
@@ -61,22 +68,18 @@ const authorizedFields = computed(() =>
 const restrictedFields = computed(() =>
 	(state.metadata?.fields || []).filter((field) => field.can_read === false)
 );
-const typeCounts = computed(() => {
-	const counts = new Map();
-	for (const row of state.rows) {
-		const type = row.type ? __(row.type) : __("Unspecified");
-		counts.set(type, (counts.get(type) || 0) + 1);
-	}
-	return [...counts.entries()]
-		.map(([label, count]) => ({ label, count }))
-		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-});
-const maximumTypeCount = computed(() =>
-	Math.max(1, ...typeCounts.value.map((item) => item.count))
-);
-const resultLabel = computed(() =>
-	state.applied.query ? __("Search results") : __("Recent entries")
-);
+// The three below are computed over a pure model, so the chart logic is unit-tested rather than
+// only seen in a browser; the component keeps the reactivity and the strings stay here, where the
+// translation extractor can see them.
+const consoleLabels = {
+	search: __("Search results"),
+	recent: __("Recent entries"),
+	unspecified: __("Unspecified"),
+};
+const typeCountsData = computed(() => modelTypeCounts(state.rows, consoleLabels, __));
+const typeCounts = computed(() => typeCountsData.value);
+const maximumTypeCount = computed(() => modelMaximumTypeCount(typeCountsData.value));
+const resultLabel = computed(() => modelResultLabel(state.applied, consoleLabels));
 
 function call(method, args = {}) {
 	return new Promise((resolve, reject) => {
@@ -90,7 +93,7 @@ function call(method, args = {}) {
 }
 
 function sortArgument() {
-	return JSON.stringify([{ field: "modified", direction: "desc" }]);
+	return defaultSortArgument();
 }
 
 // Only the latest request may update the page, whichever order they finish in.

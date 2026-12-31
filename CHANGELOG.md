@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.4.0 — 2026-12-27
+
+No DocType, column, validation, or import-contract change. This release finishes the roadmap the
+audit left open: an operator surface you can reach without a dotted path, the measurements the
+performance items were waiting for, and a component seam that makes the console's chart logic
+testable.
+
+- **`bench datavault status | cleanup | purge`.** `status` prints the same report
+  `verify_install` does and **exits 1** when the site is incomplete, so a deploy script can gate on
+  it; `cleanup` and `purge` wrap the two maintenance functions and are dry runs unless `--apply`.
+- **A Vault Health page** (`/desk/vault-health`, linked from the workspace) renders that report on
+  the Desk: documents, Studio app and pages, indexes, the Arabic catalogue, and a row count per
+  surface. New strings are translated.
+- **A privacy switch** — `set-config datavault_hide_values_from_global_search 1`, then migrate —
+  takes Datavault's saved text out of the awesome bar. Off by default; removing the key restores
+  the previous behaviour on the next migrate.
+- **Opt-in scheduled maintenance** (`datavault/tasks.py`): nothing runs until
+  `datavault_maintenance` is set. `1` reports to the log, `2` also deletes; both cleanups keep their
+  dry-run reporting.
+- **The query budget is a test, not a hope** (PERF-003): a search page is two statements plus one
+  batched lookup per 200 value names, and the build fails if either starts to scale with rows.
+- **Cold paint is pinned** (PERF-002): six counts and four charts, asserted, so a seventh card is a
+  decision rather than an accident.
+- **The export ceiling is a number** (PERF-001): `scripts/export_benchmark.py` times the three
+  encoders at 10,000 rows (CSV ~54 ms, JSON ~22 ms, XLSX ~1.0 s / 482 KB base64), and
+  `docs/PERFORMANCE.md` separates what was measured from what is assumed.
+- **`scripts/build_arabic_catalog.py`** regenerates `translations/ar.csv` from `locale/ar.po`, and CI
+  refuses a stale copy.
+- **MAIN-001, first seam**: the console's chart, label, and sort logic moved into
+  `console_model.js` and is covered by `node --test`; the remaining template split is documented in
+  `docs/AUDIT.md` rather than half-done.
+
 ## 2.3.3 — 2026-12-27
 
 No DocType, column, validation, or import-contract change. Two surfaces that shipped in 2.3.x

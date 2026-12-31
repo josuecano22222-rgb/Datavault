@@ -354,6 +354,37 @@ Datavault document name. Incomplete draft conditions are reported instead of
 being silently discarded. Browser preferences contain only non-secret display
 and scope settings.
 
+### Operator surface
+
+Everything below runs on the bench host. None of it is reachable over HTTP beyond the one Desk
+page, and none of it prints a stored value.
+
+```bash
+bench --site <site> datavault status            # what this site is missing; exits 1 if incomplete
+bench --site <site> datavault status --json     # the same report, for a deploy script
+bench --site <site> datavault cleanup           # dry run: value records no Entry refers to
+bench --site <site> datavault cleanup --apply   # … delete them (older than 7 days by default)
+bench --site <site> datavault purge             # dry run: old Deleted Document copies
+bench --site <site> datavault purge --apply     # … delete them (older than 30 days by default)
+```
+
+`status` is `datavault.checks.verify_install` behind a command name: standard documents, the Studio
+app and its pages, the search indexes, and the Arabic catalogue. The same report is on the Desk at
+**Datavault → Vault Health**, with the engine and a row count per surface.
+
+Two opt-in switches live in the site configuration, and both are off until a site sets them:
+
+| Key | Effect |
+| --- | --- |
+| `datavault_hide_values_from_global_search` | `1` sets `in_global_search = 0` on the Entry and every value DocType on the next migrate, so saved text stops appearing in the awesome bar. Removing the key restores the default. |
+| `datavault_maintenance` | `1` runs the two cleanups nightly and logs the report; `2` also deletes. Unset means the scheduler does nothing. |
+
+```bash
+bench --site <site> set-config datavault_hide_values_from_global_search 1
+bench --site <site> set-config datavault_maintenance 1
+bench --site <site> migrate
+```
+
 ### Translation
 
 Datavault uses Frappe's gettext workflow rather than a separate translation
@@ -650,6 +681,8 @@ The tests that use stubs need no bench:
 pip install pytest pytest-cov openpyxl xlrd jinja2
 python -m pytest datavault/tests --cov=datavault --cov-fail-under=74
 node --test datavault/tests/js/*.test.mjs
+python3 scripts/build_arabic_catalog.py --check   # the runtime catalogue matches the PO
+python3 scripts/export_benchmark.py              # what an export costs at the 10,000-row ceiling
 ```
 
 The 74% floor is what these stub tests reach today; CI fails below it, so a module that stops
