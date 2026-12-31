@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from datavault.tests.ui_strings import po_entries  # noqa: E402  (path set above)
+from datavault.tests.ui_strings import po_entries
 
 CATALOG = ROOT / "datavault" / "locale" / "ar.po"
 CSV = ROOT / "datavault" / "translations" / "ar.csv"
@@ -43,7 +43,10 @@ def main(argv: list[str]) -> int:
 	current = CSV.read_text(encoding="utf-8") if CSV.is_file() else ""
 	if "--check" in argv:
 		if current != expected:
-			print(f"{CSV.relative_to(ROOT)} is out of date: run scripts/build_arabic_catalog.py", file=sys.stderr)
+			print(
+				f"{CSV.relative_to(ROOT)} is out of date: run scripts/build_arabic_catalog.py",
+				file=sys.stderr,
+			)
 			return 1
 		print(f"{CSV.relative_to(ROOT)} matches {CATALOG.relative_to(ROOT)}")
 		return 0

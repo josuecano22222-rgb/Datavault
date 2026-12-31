@@ -64,12 +64,12 @@ const entry = (name) =>
       frappe
         .call("datavault.api.entries.get_entry", { name: id })
         .then((response) => response.message),
-    name,
+    name
   );
 
 function assertNotInUrls(text) {
   const leaked = requests.filter((url) =>
-    decodeURIComponent(url).includes(text),
+    decodeURIComponent(url).includes(text)
   );
   assert.deepEqual(leaked, []);
 }
@@ -91,12 +91,12 @@ async function openNewEntry(combinationType) {
     () =>
       window.cur_frm?.doctype === "Datavault Entry" && cur_frm.doc.__islocal,
     null,
-    { timeout: 60000 },
+    { timeout: 60000 }
   );
   await page.waitForTimeout(1000);
   await page.evaluate(
     (value) => cur_frm.set_value("type", value),
-    combinationType,
+    combinationType
   );
   await page
     .locator('.frappe-control[data-fieldname="password"] input:visible')
@@ -111,7 +111,7 @@ async function save() {
   await page.waitForFunction(
     () => !cur_frm.is_new() && !cur_frm.is_dirty(),
     null,
-    { timeout: 30000 },
+    { timeout: 30000 }
   );
   await page.waitForTimeout(500);
   return page.evaluate(() => cur_frm.doc.name);
@@ -170,7 +170,7 @@ test("duplicating and editing an entry keeps passwords literal", async () => {
   // Suggestions list stored passwords; HTML in one must appear as text.
   await type("password", "<img");
   await page.evaluate(() =>
-    cur_frm.fields_dict.password.$input.trigger("focus").trigger("input"),
+    cur_frm.fields_dict.password.$input.trigger("focus").trigger("input")
   );
   await page
     .locator(".awesomplete li, .awesomplete [role=option]", { hasText: SCRIPT })
@@ -195,7 +195,7 @@ test("search shows text literally, exports it, and keeps it out of URLs", async 
           values: { username, password },
         },
       }),
-    [`searched-${run}`, secret],
+    [`searched-${run}`, secret]
   );
   await query.fill(`FIND-${run} OR searched-${run}`);
   await page.keyboard.press("Control+Enter");
@@ -214,7 +214,7 @@ test("search shows text literally, exports it, and keeps it out of URLs", async 
   const content = readFileSync(await download.path(), "utf8");
   assert.ok(
     content.includes(secret),
-    "the export must contain the password unchanged",
+    "the export must contain the password unchanged"
   );
   assertNotInUrls(run);
   assert.deepEqual(pageErrors, []);
@@ -230,11 +230,11 @@ test("the console renders its metrics and actions", async () => {
   await page.waitForFunction(
     () => document.querySelectorAll(".dv-console .dv-metric").length >= 3,
     null,
-    { timeout: 60000 },
+    { timeout: 60000 }
   );
   assert.match(
     await page.locator(".dv-console h1").first().innerText(),
-    /vault, at a glance/i,
+    /vault, at a glance/i
   );
   for (const name of ["New entry", "Import Excel", "Export CSV"]) {
     await page.getByRole("button", { name, exact: false }).first().waitFor();
@@ -249,7 +249,7 @@ test("the database import page renders its import panel", async () => {
   await page_.waitFor({ timeout: 60000 });
   assert.match(
     await page.locator(".dvi h1").first().innerText(),
-    /database import/i,
+    /database import/i
   );
   for (const heading of ["Start an import", "Recent imports"]) {
     await page.getByText(heading, { exact: false }).first().waitFor();
@@ -270,7 +270,7 @@ test("the health page reports the site as complete", async () => {
   await page.waitForFunction(
     () => document.querySelectorAll(".dv-health tr").length >= 4,
     null,
-    { timeout: 60000 },
+    { timeout: 60000 }
   );
   const text = await page.locator(".dv-health").first().innerText();
   for (const label of [

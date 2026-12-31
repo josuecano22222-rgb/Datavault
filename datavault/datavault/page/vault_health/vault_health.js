@@ -36,7 +36,7 @@ function callHealth() {
 function line(label, value, state) {
 	const css = state ? ` class="indicator-pill ${escape(state)}"` : "";
 	return `<tr><th style="text-align: start; padding: 4px 12px 4px 0">${escape(
-		label,
+		label
 	)}</th><td style="padding: 4px 0"><span${css}>${escape(value)}</span></td></tr>`;
 }
 
@@ -54,10 +54,10 @@ function healthHtml(report) {
 		line(
 			__("Standard documents"),
 			`${present}/${documents.expected || 0}`,
-			missing.length ? "orange" : "green",
+			missing.length ? "orange" : "green"
 		),
 		...missing.map((document) =>
-			line(__("Missing"), `${document.doctype} ${document.name}`, "red"),
+			line(__("Missing"), `${document.doctype} ${document.name}`, "red")
 		),
 	];
 	for (const [name, app] of Object.entries(report.studio?.apps || {})) {
@@ -67,8 +67,8 @@ function healthHtml(report) {
 				line(
 					__("Studio page"),
 					`${page.route} — ${page.title}`,
-					page.installed && page.published ? "green" : "red",
-				),
+					page.installed && page.published ? "green" : "red"
+				)
 			);
 		}
 	}
@@ -79,26 +79,26 @@ function healthHtml(report) {
 			indexes.error
 				? indexes.error
 				: `${(indexes.total || 0) - (indexes.missing || []).length}/${indexes.total || 0}`,
-			indexes.error || (indexes.missing || []).length ? "orange" : "green",
-		),
+			indexes.error || (indexes.missing || []).length ? "orange" : "green"
+		)
 	);
 	rows.push(
 		line(
 			__("Arabic catalogue"),
 			report.translations?.present ? __("Present") : __("Missing"),
-			report.translations?.present ? "green" : "red",
-		),
+			report.translations?.present ? "green" : "red"
+		)
 	);
 	for (const [doctype, count] of Object.entries(report.counts || {})) {
 		rows.push(line(doctype, count === null ? __("Not installed") : String(count)));
 	}
 	const banner = report.ok
 		? `<p class="text-success">${escape(
-				__("Everything Datavault ships is present on this site."),
-			)}</p>`
+				__("Everything Datavault ships is present on this site.")
+		  )}</p>`
 		: `<p class="text-danger">${escape(
-				__("This site is missing part of Datavault. Run bench migrate, then refresh."),
-			)}</p>`;
+				__("This site is missing part of Datavault. Run bench migrate, then refresh.")
+		  )}</p>`;
 	return banner + table(rows);
 }
 

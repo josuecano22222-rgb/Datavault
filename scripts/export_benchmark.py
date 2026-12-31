@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from datavault.export_utils import csv_content, xlsx_bytes  # noqa: E402
+from datavault.export_utils import csv_content, xlsx_bytes
 
 COLUMNS = ["name", "type", "url", "email_address", "username", "phone", "password", "creation"]
 LABELS = {column: column.replace("_", " ").title() for column in COLUMNS}
@@ -87,7 +87,11 @@ def main() -> int:
 	results = [
 		measure("CSV", lambda: csv_content(data, COLUMNS, LABELS), args.repeat),
 		measure("XLSX (raw)", lambda: xlsx_bytes(data, COLUMNS, LABELS), args.repeat),
-		measure("XLSX (base64, as the API returns it)", lambda: base64.b64encode(xlsx_bytes(data, COLUMNS, LABELS)), args.repeat),
+		measure(
+			"XLSX (base64, as the API returns it)",
+			lambda: base64.b64encode(xlsx_bytes(data, COLUMNS, LABELS)),
+			args.repeat,
+		),
 		measure("JSON", lambda: json_content(data), args.repeat),
 	]
 	print(f"{args.rows:,} rows, {args.repeat} runs, encoding only (no database, no HTTP)")
