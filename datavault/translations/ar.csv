@@ -28,6 +28,7 @@ All Entries,كل السجلات
 All filtered results,كل النتائج المصفاة
 All series,كل السلاسل
 All types,كل الأنواع
+Already imported,مُستوردة بالفعل
 Another transaction changed this entry at the same moment,غيّرت معاملة أخرى هذا السجل في اللحظة نفسها
 Another user saved related data at the same moment. Nothing was saved; please try again.,حفظ مستخدم آخر بيانات مرتبطة في اللحظة نفسها. لم يُحفظ أي شيء؛ يُرجى المحاولة مرة أخرى.
 Any,أيٌّ منها
@@ -35,6 +36,7 @@ Apply filters,تطبيق عوامل التصفية
 Apply lanes,تطبيق المسارات
 Apply pace,تطبيق الوتيرة
 Arabic catalogue,الفهرس العربي
+Artifact,ملف قاعدة البيانات
 Artifact path on the server,مسار ملف المصدر على الخادم
 At least one value is required to determine the Datavault type,يلزم إدخال قيمة واحدة على الأقل لتحديد نوع Datavault
 Authentication is required,المصادقة مطلوبة
@@ -52,6 +54,7 @@ CSV delimiter must be one character,يجب أن يكون فاصل CSV محرفً
 Cancel,إلغاء
 Cancelled,ملغى
 Cancelling after the rows in flight are saved…,جارٍ الإلغاء بعد حفظ الصفوف قيد التنفيذ…
+Changed,تغيّر
 Check artifact,فحص ملف المصدر
 Checked rows,الصفوف المحددة
 Checking…,جارٍ الفحص…
@@ -69,6 +72,7 @@ Complete the filter draft before searching.,أكمل مسودة عوامل ال�
 Condition,شرط
 Console & Permissions,وحدة التحكم والأذونات
 Contains,يحتوي على
+Content hash,بصمة المحتوى
 Copy,نسخ
 Could not copy values,تعذر نسخ القيم
 Could not determine a Datavault type,تعذّر تحديد نوع Datavault
@@ -98,6 +102,7 @@ Database,قاعدة البيانات
 Database Import,استيراد قاعدة البيانات
 Database import,استيراد قاعدة البيانات
 Database import status was not found,لم يتم العثور على حالة استيراد قاعدة البيانات
+Databases in the import folder,قواعد البيانات في مجلد الاستيراد
 Dataset has {0} entries; requested benchmark size is {1},تحتوي مجموعة البيانات على {0} سجلًا؛ وحجم الاختبار المطلوب هو {1}
 Datavault,Datavault
 Datavault Console,وحدة تحكم Datavault
@@ -107,6 +112,7 @@ Datavault Entry,سجل Datavault
 Datavault Entry has no registered import provider,لا يوجد مزوّد استيراد مسجَّل لسجل Datavault
 Datavault Home,الصفحة الرئيسية لـ Datavault
 Datavault Import,استيراد Datavault
+Datavault Import Artifact,ملف استيراد Datavault
 Datavault Overview,نظرة عامة على Datavault
 Datavault Search,بحث Datavault
 Datavault Tools,أدوات Datavault
@@ -119,6 +125,9 @@ Datavault status,حالة Datavault
 Datavault status could not be loaded. Check your permissions and try again.,تعذر تحميل حالة Datavault. تحقق من أذوناتك ثم حاول مرة أخرى.
 Datavault supports only MariaDB and PostgreSQL,يدعم Datavault قاعدتي البيانات MariaDB و PostgreSQL فقط
 Datavault: {0},Datavault: {0}
+Deleted from the folder,حُذف من المجلد
+"Digest of the path, so a long path still has one unique key",بصمة المسار، ليبقى للمسار الطويل مفتاح واحد فريد
+Discovered,مكتشَف
 Domain Datavault,نطاق Datavault
 Domain Name,اسم النطاق
 Domain Values,قيم النطاق
@@ -130,6 +139,7 @@ Dry run,تشغيل تجريبي
 Dry run started; nothing will be written.,بدأ التشغيل التجريبي؛ لن تتم كتابة أي شيء.
 Dry run: report every row without writing anything,تشغيل تجريبي: الإبلاغ عن كل صف دون كتابة أي شيء
 Duplicate column for {0},يوجد عمود مكرر لـ {0}
+Duplicate of,نسخة من
 EMAIL_PASSWORD,البريد الإلكتروني + كلمة المرور
 EMAIL_PASSWORD_IP,البريد الإلكتروني + كلمة المرور + عنوان IP
 EMAIL_PHONE_PASSWORD,البريد الإلكتروني + الهاتف + كلمة المرور
@@ -169,6 +179,8 @@ Entry {0} already exists; use an update import to change it,السجل {0} مو�
 Entry {0} does not exist,السجل {0} غير موجود
 Equals,يساوي
 Every bulk entry must be an object,يجب أن يكون كل سجل في الدفعة كائنًا
+Every database in the folder has been imported.,تم استيراد كل قاعدة بيانات في المجلد.
+"Every database in this folder is listed here once. An import is remembered against the file, so a file that is renamed, copied, or moved back is not imported twice, and a file deleted after its import stays on record.",كل قاعدة بيانات في هذا المجلد تُدرج هنا مرة واحدة. يُحفظ الاستيراد مرتبطًا بالملف، فلا يُستورد الملف مرتين إذا أُعيدت تسميته أو نُسخ أو أُعيد إلى مكانه، ويبقى الملف المحذوف بعد استيراده مسجلًا.
 Every filter condition must be an object,يجب أن يكون كل شرط تصفية كائنًا
 Every filter group must be an object,يجب أن تكون كل مجموعة تصفية كائنًا
 Everything Datavault ships is present on this site.,كل ما يوفّره Datavault موجود على هذا الموقع.
@@ -191,6 +203,8 @@ Exports contain original plaintext values when you have read permission. Authent
 Failed,فشل
 Failed rows,الصفوف الفاشلة
 Field,الحقل
+File modified,آخر تعديل للملف
+File name,اسم الملف
 Filter conditions and groups must be lists,يجب أن تكون شروط ومجموعات التصفية قوائم
 Filter field,حقل التصفية
 Filter group negation must be true or false,يجب أن تكون قيمة نفي مجموعة التصفية true أو false
@@ -201,6 +215,13 @@ Filter value,قيمة التصفية
 Filter values cannot be empty,لا يمكن أن تكون قيم التصفية فارغة
 Filter values must be scalar,يجب أن تكون قيم التصفية مفردة
 "Filters, values & export dialog",عوامل التصفية والقيم ونافذة التصدير
+Fingerprint,البصمة
+First seen,أول ظهور
+Folder,المجلد
+Forget,تجاهل
+Forget it,تأكيد التجاهل
+Forget {0}: the next scan offers it again.,تم تجاهل {0}: سيعرضه الفحص التالي مرة أخرى.
+"Forgetting removes the record only; the database is not touched, and the file becomes importable again.",التجاهل يحذف السجل فقط؛ لا تُمس قاعدة البيانات، ويعود الملف قابلًا للاستيراد.
 Format,التنسيق
 Generic ID and Entry ID must match,يجب أن يتطابق المعرّف العام مع معرّف السجل
 Global search,بحث شامل
@@ -215,11 +236,21 @@ IP Datavault,عناوين IP في Datavault
 IP Values,قيم IP
 Idempotency keys must be scalar values,يجب أن تكون مفاتيح منع التكرار قيمًا مفردة
 Idempotency keys must contain between 1 and 200 characters,يجب أن يتراوح طول مفتاح منع التكرار بين 1 و200 محرف
+Import,استيراد
 Import & Progress,الاستيراد والتقدّم
 Import Cockpit (Studio),لوحة قيادة الاستيراد (Studio)
 Import Excel,استيراد Excel
+Import again,استيراد مرة أخرى
+Import all waiting,استيراد كل ما ينتظر
+Import job,مهمة الاستيراد
+Import of {0} started.,بدأ استيراد {0}.
+Import of {0} started; the files stay listed as imported once they are done.,بدأ استيراد {0}؛ وتبقى الملفات مدرجة كمستوردة بعد انتهائها.
 Import started.,بدأ الاستيراد.
 Import type,نوع الاستيراد
+Imported,مُستورد
+Imported Artifacts,ملفات الاستيراد
+Imported on,تاريخ الاستيراد
+Importing,جارٍ الاستيراد
 Inferred Datavault type: {0},نوع Datavault المستنتج: {0}
 Invalid Datavault import type,نوع استيراد Datavault غير صالح
 Invalid Datavault value resolution,تعذر حل قيمة Datavault؛ الطلب غير صالح
@@ -248,9 +279,12 @@ Is not empty,غير فارغ
 Is one of,أحد هذه القيم
 Iterations must be between 1 and 101,يجب أن يتراوح عدد التكرارات بين 1 و101
 Job,المهمة
+Kind,النوع
 Lane {0},المسار {0}
 Large synthetic generation requires explicit allow_large_generation,يتطلب إنشاء بيانات اصطناعية كبيرة تفعيل allow_large_generation صراحةً
+Last error,آخر خطأ
 Last modified,آخر تعديل
+Last seen in the folder,آخر ظهور في المجلد
 Loading Datavault…,جارٍ تحميل Datavault…
 Loading imports…,جارٍ تحميل عمليات الاستيراد…
 Loading search metadata…,جارٍ تحميل بيانات البحث الوصفية…
@@ -289,6 +323,7 @@ No conditions in this group yet.,لا توجد شروط في هذه المجمو
 No entries match this view.,لا توجد سجلات تطابق هذا العرض.
 "No existing entry has all the values in this row. To add or change an identifying value, add the entry's ID",لا يوجد إدخال يحتوي على جميع القيم في هذا الصف. لإضافة قيمة تعريفية أو تغييرها، أضف معرّف الإدخال
 "No import selected. Start one, or pick a recent import below.",لم يُحدَّد أي استيراد. ابدأ استيرادًا أو اختر استيرادًا حديثًا أدناه.
+No imported database has gone missing.,لم يفقد أي مستورد قاعدة بيانات.
 No limit,بلا حد
 No listed row matches this reason.,لا يوجد صف مدرج يطابق هذا السبب.
 No matching records.,لا توجد سجلات مطابقة.
@@ -297,14 +332,17 @@ No permission,لا يوجد إذن
 No rows on this page.,لا توجد صفوف في هذه الصفحة.
 No value is needed for this operator.,لا تحتاج هذه العملية إلى قيمة.
 None,لا شيء
+Not importable,غير قابل للاستيراد
 Not installed,غير مثبَّت
 Not permitted,غير مسموح
+Nothing has been imported from this folder yet.,لم يُستورد شيء من هذا المجلد بعد.
 Nothing yet. Imports you start appear here with their progress.,لا شيء بعد. تظهر هنا عمليات الاستيراد التي تبدأها مع تقدّمها.
 OPERATIONS,العمليات
 OR must be followed by a search term,يجب أن يتبع OR مصطلح بحث
 Omitted when read is unavailable,يُحذف عند عدم توفر إذن القراءة
 On or after,في هذا التاريخ أو بعده
 On or before,في هذا التاريخ أو قبله
+"One database artifact found in the import folder, and what happened to it",ملف قاعدة بيانات واحد في مجلد الاستيراد، وما جرى عليه
 One lane is one thread with its own database connection and its own slice of the artifact. Leave it empty to let the server say how many it can carry.,المسار الواحد خيط تنفيذ له اتصاله الخاص بقاعدة البيانات وله شريحته من ملف المصدر. اتركه فارغًا ليحدد الخادم عدد ما يستطيع تحمّله.
 One value per line,قيمة واحدة في كل سطر
 Only {0} selected rows,{0} صفوف محددة فقط
@@ -326,6 +364,8 @@ Password,كلمة المرور
 Password Datavault,كلمات المرور في Datavault
 Password Values,قيم كلمات المرور
 Password storage,تخزين كلمات المرور
+Path,المسار
+Path key,مفتاح المسار
 Pause,إيقاف مؤقت
 Pause this import before changing its worker lanes,أوقف هذا الاستيراد مؤقتًا قبل تغيير مسارات عمله
 Pausing after the rows in flight are saved…,جارٍ الإيقاف المؤقت بعد حفظ الصفوف قيد التنفيذ…
@@ -385,17 +425,23 @@ Review the highlighted fields before importing this row,راجع الحقول ا
 Row,الصف
 Row limit,حد الصفوف
 Rows,صفوف
+Rows failed,صفوف فشلت
+Rows in the file,الصفوف في الملف
 Rows per second,صفوف في الثانية
 Rows per second (optional),صفوف في الثانية (اختياري)
 Rows per second cannot be more than {0},لا يمكن أن يتجاوز عدد الصفوف في الثانية {0}
 Rows per second cannot be negative,لا يمكن أن يكون عدد الصفوف في الثانية سالبًا
 Rows per second must be a number,يجب أن يكون عدد الصفوف في الثانية رقمًا
 Rows per second must be at least 0.01,يجب ألا يقل عدد الصفوف في الثانية عن 0.01
+Rows processed,صفوف معالجة
 Rows to export,الصفوف المراد تصديرها
 Run a search to populate the type graph.,أجرِ بحثًا لعرض الرسم البياني للأنواع.
 Run search,تنفيذ البحث
 Running as fast as it can,يعمل بأقصى سرعة ممكنة
 SEARCH & ACTIVITY,البحث والنشاط
+"SHA-256 of the whole file, computed while it was imported",بصمة SHA-256 للملف كاملًا، محسوبة أثناء استيراده
+Scan now,افحص الآن
+Scanning…,جارٍ الفحص…
 Scope,النطاق
 Search,بحث
 Search & Specifications,البحث والمواصفات
@@ -431,6 +477,8 @@ Set at most {0} rows per second,عيّن {0} صفوف في الثانية كحد
 Set at most {0} worker lanes,عيّن {0} مسارات عمل كحد أقصى
 Several entries match this row; add the ID of the right one: {0},تطابق عدة سجلات هذا الصف؛ أضف معرّف السجل الصحيح: {0}
 Show all,إظهار الكل
+Size (bytes),الحجم (بايت)
+"Size and both ends of the file, read at scan time",الحجم وطرفا الملف، مقروءة عند الفحص
 Some linked values are not available with your permissions.,بعض القيم المرتبطة غير متاحة وفق أذوناتك.
 Source record,سجل المصدر
 Source: {0},المصدر: {0}
@@ -444,6 +492,7 @@ Start import,بدء الاستيراد
 Start row id,معرّف صف البداية
 Starting…,جارٍ البدء…
 Starts with,يبدأ بـ
+State,الحالة
 Status & Permissions,الحالة والأذونات
 Storing credentials as unencrypted plain text in the database,تخزين بيانات الاعتماد في قاعدة البيانات كنص صريح غير مشفر
 Studio app,تطبيق الاستوديو
@@ -454,6 +503,7 @@ Suffix,لاحقة
 Synthetic generation requires an empty Datavault Entry table,يتطلب إنشاء البيانات الاصطناعية أن يكون جدول سجلات Datavault فارغًا
 System Manager,مدير النظام
 Takes effect when the import resumes; empty measures the server again.,يسري عند استئناف الاستيراد؛ ويؤدي تركه فارغًا إلى قياس الخادم مرة أخرى.
+That artifact is not in the import ledger,هذا الملف ليس في سجل الاستيراد
 "That path is a directory, not a SQLite artifact: {0}",هذا المسار مجلد وليس ملف أثر SQLite: {0}
 The Datavault console could not be loaded. Run bench build and try again.,تعذر تحميل وحدة تحكم Datavault. شغّل bench build ثم حاول مرة أخرى.
 The Datavault import page could not be loaded. Run bench build and try again.,تعذّر تحميل صفحة استيراد Datavault. شغّل bench build وحاول مرة أخرى.
@@ -466,17 +516,27 @@ The artifact is missing columns: {0},ينقص ملف المصدر أعمدة: {0
 The artifact is not a readable SQLite database,ملف المصدر ليس قاعدة SQLite قابلة للقراءة
 "The artifact's row_id column must be an integer, not {0}",يجب أن يكون العمود row_id في ملف المصدر عددًا صحيحًا، لا {0}
 The combination contains an unsupported field,تتضمن التركيبة حقلًا غير مدعوم
+The database has an unknown format marker.,لقاعدة البيانات علامة تنسيق غير معروفة.
 The database import stopped: {0},توقّف استيراد قاعدة البيانات: {0}
+The database is being written by another program right now.,يجري برنامج آخر كتابة قاعدة البيانات الآن.
 The entry contains unsupported fields,يتضمن السجل حقولًا غير مدعومة
 The export contains an unsupported column,يتضمن التصدير عمودًا غير مدعوم
 The export could not be downloaded.,تعذر تنزيل ملف التصدير.
 The export fields could not be validated,تعذر التحقق من حقول التصدير
+The file could not be opened.,تعذر فتح الملف.
+The file has been deleted.,حُذف الملف.
+The file is empty.,الملف فارغ.
+The file is no longer in its folder: {0},الملف لم يعد في مجلده: {0}
+The file is outside the import folder.,الملف خارج مجلد الاستيراد.
 The filter contains an invalid combination type,يتضمن عامل التصفية نوع تركيبة غير صالح
 The filter contains an unsupported field,يتضمن عامل التصفية حقلًا غير مدعوم
 The filter contains an unsupported operator,يتضمن عامل التصفية عملية غير مدعومة
 The filter contains too many conditions,يتضمن عامل التصفية شروطًا أكثر من المسموح
 The filter nesting is too deep,تداخل مجموعات التصفية أعمق من المسموح
+The form now points at {0}.,تشير الاستمارة الآن إلى {0}.
 "The health report could not be read. Run bench migrate, then refresh.",تعذّرت قراءة تقرير الحالة. شغّل bench migrate ثم حدّث الصفحة.
+The import did not finish,لم يكتمل الاستيراد
+The import did not report back; the artifact is ready again,لم يُبلغ الاستيراد عن نتيجته؛ الملف جاهز مرة أخرى
 The number of days must be at least 1,يجب ألا يقل عدد الأيام عن 1
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل
 "The page is newer than the running server: run bench restart, and bench update if it persists.",الصفحة أحدث من الخادم العامل: شغّل bench restart، ثم bench update إذا استمر الأمر.
@@ -501,8 +561,13 @@ The value resolution grant does not match this Entry,لا تتطابق منحة 
 The value resolution grant expired; please select the value again,انتهت صلاحية منحة حل القيمة؛ يرجى تحديد القيمة مرة أخرى
 The worker has not reported for a while. Its last known progress is shown; pause or resume if it does not continue.,لم يُبلّغ العامل منذ فترة. يُعرض آخر تقدّم معروف له؛ أوقفه مؤقتًا أو استأنفه إن لم يتابع.
 The {0} mapping contains unsupported fields,يتضمن تعيين {0} حقولًا غير مدعومة
+There is nothing new to import in this folder,لا جديد لاستيراده في هذا المجلد
+These artifacts are not ready to import: {0},هذه الملفات غير جاهزة للاستيراد: {0}
+This artifact is already being imported,يجري استيراد هذا الملف بالفعل
+This artifact is being imported,هذا الملف قيد الاستيراد
 This artifact is format {0}; this app reads {1},هذا الملف بصيغة {0}؛ ويقرأ هذا التطبيق {1}
 This bulk job belongs to another user,تخص مهمة الإنشاء المجمّع هذه مستخدمًا آخر
+This database was not written by the real-estate organizer.,هذه قاعدة بيانات لم يكتبها منظّم العقارات.
 This import has already finished,انتهى هذا الاستيراد بالفعل
 This import has no failed rows to retry,لا يوجد في هذا الاستيراد صفوف فاشلة لإعادة المحاولة
 This import is still running,هذا الاستيراد ما زال قيد التشغيل
@@ -511,6 +576,7 @@ This import provider cannot preview an update,لا يستطيع مزوّد ال�
 This import reached its row limit,بلغ هذا الاستيراد حد الصفوف
 This import will measure the server again when it resumes.,سيعيد هذا الاستيراد قياس الخادم عند استئنافه.
 This import will run {0} lanes when it resumes.,سيشغّل هذا الاستيراد {0} مسارات عند استئنافه.
+This is not a SQLite database.,هذه ليست قاعدة بيانات SQLite.
 "This site is missing part of Datavault. Run bench migrate, then refresh.",هذا الموقع يفتقد جزءًا من Datavault. شغّل bench migrate ثم حدّث الصفحة.
 Time left,الوقت المتبقي
 Tools & specifications,الأدوات والمواصفات
@@ -556,8 +622,10 @@ Unknown CSV file encoding,ترميز ملف CSV غير معروف
 Unknown Datavault,قيمة Datavault غير معروفة
 Unknown Datavault field,حقل Datavault غير معروف
 Unknown Values,قيم غير معروفة
+Unknown artifact,ملف غير معروف
 Unknown specialized Datavault DocType,نوع مستند Datavault المتخصص غير معروف
 Unspecified,غير محدد
+Unsupported,غير مدعوم
 Unsupported column: {0},عمود غير مدعوم: {0}
 Unsupported export format,تنسيق التصدير غير مدعوم
 Untitled column,عمود بلا عنوان
@@ -566,6 +634,7 @@ Updated,محدَّث
 Url Name,اسم الرابط
 "Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown are recognized. Type is optional and can be inferred from the populated combination.",الأعمدة المعروفة هي اسم الرابط واسم النطاق والبريد الإلكتروني واسم المستخدم والهاتف وكلمة المرور وIPv4 أو IPv6 والقيمة غير المعروفة. النوع اختياري ويمكن استنتاجه من التركيبة المعبأة.
 "Use field operators such as email:, username:, domain:, url:, phone:, ip:, and password:. Boolean mode supports AND, OR, NOT and parentheses. Ctrl+K focuses search; Ctrl+Enter runs search.",استخدم عوامل الحقول مثل email: وusername: وdomain: وurl: وphone: وip: وpassword:. يدعم الوضع المنطقي AND وOR وNOT والأقواس. ينقل Ctrl+K التركيز إلى البحث، وينفذ Ctrl+Enter البحث.
+Use in the form,استخدمه في الاستمارة
 Username,اسم المستخدم
 Username Datavault,أسماء المستخدمين في Datavault
 Username Values,قيم اسم المستخدم
@@ -580,7 +649,9 @@ Version,الإصدار
 Vue Console,وحدة تحكم Vue
 Vue search,بحث Vue
 Wait for this import to stop before retrying its failed rows,انتظر توقّف هذا الاستيراد قبل إعادة محاولة صفوفه الفاشلة
+Waiting to be imported,بانتظار الاستيراد
 Whitespace preserved on export,تُحفظ المسافات البيضاء عند التصدير
+"Why the file was not offered: not_sqlite, not_datavault, locked, unreadable, empty",سبب عدم عرض الملف: ليس SQLite، ليس من Datavault، مقفل، غير قابل للقراءة، فارغ
 Worker lanes,مسارات العمل
 Worker lanes cannot be more than {0},لا يمكن أن تتجاوز مسارات العمل {0}
 Worker lanes cannot be negative,لا يمكن أن تكون مسارات العمل سالبة
@@ -603,13 +674,17 @@ asked for {0} lanes,طُلب {0} مسارات
 asked for {0} lanes; {1} is the maximum,طُلب {0} مسارات؛ والحد الأقصى {1}
 average,المتوسط
 conditions,الشروط
+datavault,datavault
 done,مكتمل
 email:example@domain.com  username:administrator,email:example@domain.com  username:administrator
 estimate,تقدير
+insert,إدراج
 loaded,محمّلة
 more than this server suggests ({0}): the import will contend for the same values,أكثر مما يقترحه هذا الخادم ({0}): سيتنافس الاستيراد على القيم نفسها
 no skipped records,لا سجلات متخطاة
+nothing waiting,لا شيء ينتظر
 one lane: this server has no room for more ({0}),مسار واحد: لا يوجد في هذا الخادم متسع لأكثر من ذلك ({0})
+other,أخرى
 results,نتائج
 "row(s) in the selected source; the server limit is 10,000 rows.","صفًا في المصدر المحدد؛ الحد الأقصى على الخادم 10,000 صف."
 row(s) selected across pages,صفًا محددًا عبر الصفحات
@@ -617,8 +692,11 @@ rows,صفوف
 rows/s,صفوف/ث
 skipped,متخطى
 skipped: {0},متخطى: {0}
+sqlite,sqlite
 the {0}-lane ceiling,سقف {0} مسارات
 to,إلى
+update,تحديث
+upsert,إدراج أو تحديث
 {0} CPU cores,{0} أنوية معالجة
 {0} MB free,{0} ميجابايت متاحة
 "{0} MB free, {1} MB per lane",{0} ميجابايت متاحة، و{1} ميجابايت لكل مسار

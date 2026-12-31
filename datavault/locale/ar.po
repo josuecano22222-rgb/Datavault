@@ -136,6 +136,10 @@ msgstr "كل السلاسل"
 msgid "All types"
 msgstr "كل الأنواع"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Already imported"
+msgstr "مُستوردة بالفعل"
+
 #: datavault/db_import.py
 msgid "Another transaction changed this entry at the same moment"
 msgstr "غيّرت معاملة أخرى هذا السجل في اللحظة نفسها"
@@ -163,6 +167,10 @@ msgstr "تطبيق الوتيرة"
 #: datavault/datavault/page/vault_health/vault_health.js
 msgid "Arabic catalogue"
 msgstr "الفهرس العربي"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Artifact"
+msgstr "ملف قاعدة البيانات"
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Artifact path on the server"
@@ -237,6 +245,10 @@ msgstr "ملغى"
 msgid "Cancelling after the rows in flight are saved…"
 msgstr "جارٍ الإلغاء بعد حفظ الصفوف قيد التنفيذ…"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Changed"
+msgstr "تغيّر"
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Check artifact"
 msgstr "فحص ملف المصدر"
@@ -305,6 +317,10 @@ msgstr "وحدة التحكم والأذونات"
 #: datavault/public/js/datavault_search/FilterGroup.vue
 msgid "Contains"
 msgstr "يحتوي على"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Content hash"
+msgstr "بصمة المحتوى"
 
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Copy"
@@ -423,6 +439,10 @@ msgstr "استيراد قاعدة البيانات"
 msgid "Database import status was not found"
 msgstr "لم يتم العثور على حالة استيراد قاعدة البيانات"
 
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Databases in the import folder"
+msgstr "قواعد البيانات في مجلد الاستيراد"
+
 #: datavault/benchmark.py
 msgid "Dataset has {0} entries; requested benchmark size is {1}"
 msgstr "تحتوي مجموعة البيانات على {0} سجلًا؛ وحجم الاختبار المطلوب هو {1}"
@@ -465,6 +485,10 @@ msgstr "الصفحة الرئيسية لـ Datavault"
 #: datavault/datavault/sidebar/datavault/datavault.json
 msgid "Datavault Import"
 msgstr "استيراد Datavault"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Datavault Import Artifact"
+msgstr "ملف استيراد Datavault"
 
 #: datavault/datavault/dashboard/datavault_overview/datavault_overview.json
 msgid "Datavault Overview"
@@ -517,6 +541,18 @@ msgstr "يدعم Datavault قاعدتي البيانات MariaDB و PostgreSQL �
 msgid "Datavault: {0}"
 msgstr "Datavault: {0}"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Deleted from the folder"
+msgstr "حُذف من المجلد"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Digest of the path, so a long path still has one unique key"
+msgstr "بصمة المسار، ليبقى للمسار الطويل مفتاح واحد فريد"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Discovered"
+msgstr "مكتشَف"
+
 #: datavault/datavault/doctype/domain_datavault/domain_datavault.json
 msgid "Domain Datavault"
 msgstr "نطاق Datavault"
@@ -565,6 +601,10 @@ msgstr "تشغيل تجريبي: الإبلاغ عن كل صف دون كتابة
 #: datavault/import_utils.py
 msgid "Duplicate column for {0}"
 msgstr "يوجد عمود مكرر لـ {0}"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Duplicate of"
+msgstr "نسخة من"
 
 #: datavault/datavault/doctype/datavault_entry/datavault_entry.json
 msgid "EMAIL_PASSWORD"
@@ -734,6 +774,14 @@ msgstr "يساوي"
 msgid "Every bulk entry must be an object"
 msgstr "يجب أن يكون كل سجل في الدفعة كائنًا"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Every database in the folder has been imported."
+msgstr "تم استيراد كل قاعدة بيانات في المجلد."
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Every database in this folder is listed here once. An import is remembered against the file, so a file that is renamed, copied, or moved back is not imported twice, and a file deleted after its import stays on record."
+msgstr "كل قاعدة بيانات في هذا المجلد تُدرج هنا مرة واحدة. يُحفظ الاستيراد مرتبطًا بالملف، فلا يُستورد الملف مرتين إذا أُعيدت تسميته أو نُسخ أو أُعيد إلى مكانه، ويبقى الملف المحذوف بعد استيراده مسجلًا."
+
 #: datavault/search/filters.py
 msgid "Every filter condition must be an object"
 msgstr "يجب أن يكون كل شرط تصفية كائنًا"
@@ -824,6 +872,14 @@ msgstr "الصفوف الفاشلة"
 msgid "Field"
 msgstr "الحقل"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "File modified"
+msgstr "آخر تعديل للملف"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "File name"
+msgstr "اسم الملف"
+
 #: datavault/search/filters.py
 msgid "Filter conditions and groups must be lists"
 msgstr "يجب أن تكون شروط ومجموعات التصفية قوائم"
@@ -863,6 +919,35 @@ msgstr "يجب أن تكون قيم التصفية مفردة"
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Filters, values & export dialog"
 msgstr "عوامل التصفية والقيم ونافذة التصدير"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Fingerprint"
+msgstr "البصمة"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "First seen"
+msgstr "أول ظهور"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Folder"
+msgstr "المجلد"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Forget"
+msgstr "تجاهل"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Forget it"
+msgstr "تأكيد التجاهل"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Forget {0}: the next scan offers it again."
+msgstr "تم تجاهل {0}: سيعرضه الفحص التالي مرة أخرى."
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Forgetting removes the record only; the database is not touched, and the file becomes importable again."
+msgstr "التجاهل يحذف السجل فقط؛ لا تُمس قاعدة البيانات، ويعود الملف قابلًا للاستيراد."
 
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Format"
@@ -921,6 +1006,11 @@ msgstr "يجب أن تكون مفاتيح منع التكرار قيمًا مف�
 msgid "Idempotency keys must contain between 1 and 200 characters"
 msgstr "يجب أن يتراوح طول مفتاح منع التكرار بين 1 و200 محرف"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Import"
+msgstr "استيراد"
+
 #: datavault/datavault/sidebar/datavault/datavault.json
 msgid "Import & Progress"
 msgstr "الاستيراد والتقدّم"
@@ -936,6 +1026,26 @@ msgstr "لوحة قيادة الاستيراد (Studio)"
 msgid "Import Excel"
 msgstr "استيراد Excel"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Import again"
+msgstr "استيراد مرة أخرى"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Import all waiting"
+msgstr "استيراد كل ما ينتظر"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Import job"
+msgstr "مهمة الاستيراد"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Import of {0} started."
+msgstr "بدأ استيراد {0}."
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Import of {0} started; the files stay listed as imported once they are done."
+msgstr "بدأ استيراد {0}؛ وتبقى الملفات مدرجة كمستوردة بعد انتهائها."
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Import started."
 msgstr "بدأ الاستيراد."
@@ -943,6 +1053,22 @@ msgstr "بدأ الاستيراد."
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Import type"
 msgstr "نوع الاستيراد"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Imported"
+msgstr "مُستورد"
+
+#: datavault/datavault/workspace/datavault_home/datavault_home.json
+msgid "Imported Artifacts"
+msgstr "ملفات الاستيراد"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Imported on"
+msgstr "تاريخ الاستيراد"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Importing"
+msgstr "جارٍ الاستيراد"
 
 #: datavault/import_utils.py
 msgid "Inferred Datavault type: {0}"
@@ -1059,6 +1185,10 @@ msgstr "يجب أن يتراوح عدد التكرارات بين 1 و101"
 msgid "Job"
 msgstr "المهمة"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Kind"
+msgstr "النوع"
+
 #: datavault/public/js/datavault_import/progress_model.js
 msgid "Lane {0}"
 msgstr "المسار {0}"
@@ -1067,9 +1197,17 @@ msgstr "المسار {0}"
 msgid "Large synthetic generation requires explicit allow_large_generation"
 msgstr "يتطلب إنشاء بيانات اصطناعية كبيرة تفعيل allow_large_generation صراحةً"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Last error"
+msgstr "آخر خطأ"
+
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Last modified"
 msgstr "آخر تعديل"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Last seen in the folder"
+msgstr "آخر ظهور في المجلد"
 
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Loading Datavault…"
@@ -1229,6 +1367,10 @@ msgstr "لا يوجد إدخال يحتوي على جميع القيم في هذ
 msgid "No import selected. Start one, or pick a recent import below."
 msgstr "لم يُحدَّد أي استيراد. ابدأ استيرادًا أو اختر استيرادًا حديثًا أدناه."
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "No imported database has gone missing."
+msgstr "لم يفقد أي مستورد قاعدة بيانات."
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "No limit"
 msgstr "بلا حد"
@@ -1261,6 +1403,10 @@ msgstr "لا تحتاج هذه العملية إلى قيمة."
 msgid "None"
 msgstr "لا شيء"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Not importable"
+msgstr "غير قابل للاستيراد"
+
 #: datavault/datavault/page/vault_health/vault_health.js
 msgid "Not installed"
 msgstr "غير مثبَّت"
@@ -1268,6 +1414,10 @@ msgstr "غير مثبَّت"
 #: datavault/api/health.py
 msgid "Not permitted"
 msgstr "غير مسموح"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Nothing has been imported from this folder yet."
+msgstr "لم يُستورد شيء من هذا المجلد بعد."
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Nothing yet. Imports you start appear here with their progress."
@@ -1292,6 +1442,10 @@ msgstr "في هذا التاريخ أو بعده"
 #: datavault/public/js/datavault_search/FilterGroup.vue
 msgid "On or before"
 msgstr "في هذا التاريخ أو قبله"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "One database artifact found in the import folder, and what happened to it"
+msgstr "ملف قاعدة بيانات واحد في مجلد الاستيراد، وما جرى عليه"
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "One lane is one thread with its own database connection and its own slice of the artifact. Leave it empty to let the server say how many it can carry."
@@ -1379,6 +1533,14 @@ msgstr "قيم كلمات المرور"
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Password storage"
 msgstr "تخزين كلمات المرور"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Path"
+msgstr "المسار"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Path key"
+msgstr "مفتاح المسار"
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Pause"
@@ -1621,6 +1783,14 @@ msgstr "حد الصفوف"
 msgid "Rows"
 msgstr "صفوف"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Rows failed"
+msgstr "صفوف فشلت"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Rows in the file"
+msgstr "الصفوف في الملف"
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Rows per second"
 msgstr "صفوف في الثانية"
@@ -1646,6 +1816,10 @@ msgstr "يجب أن يكون عدد الصفوف في الثانية رقمًا"
 msgid "Rows per second must be at least 0.01"
 msgstr "يجب ألا يقل عدد الصفوف في الثانية عن 0.01"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Rows processed"
+msgstr "صفوف معالجة"
+
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Rows to export"
 msgstr "الصفوف المراد تصديرها"
@@ -1665,6 +1839,18 @@ msgstr "يعمل بأقصى سرعة ممكنة"
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "SEARCH & ACTIVITY"
 msgstr "البحث والنشاط"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "SHA-256 of the whole file, computed while it was imported"
+msgstr "بصمة SHA-256 للملف كاملًا، محسوبة أثناء استيراده"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Scan now"
+msgstr "افحص الآن"
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Scanning…"
+msgstr "جارٍ الفحص…"
 
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Scope"
@@ -1811,6 +1997,14 @@ msgstr "تطابق عدة سجلات هذا الصف؛ أضف معرّف الس�
 msgid "Show all"
 msgstr "إظهار الكل"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Size (bytes)"
+msgstr "الحجم (بايت)"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Size and both ends of the file, read at scan time"
+msgstr "الحجم وطرفا الملف، مقروءة عند الفحص"
+
 #: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.html
 #: datavault/datavault/print_format/datavault_entry_values/datavault_entry_values.json
 msgid "Some linked values are not available with your permissions."
@@ -1865,6 +2059,10 @@ msgstr "جارٍ البدء…"
 msgid "Starts with"
 msgstr "يبدأ بـ"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "State"
+msgstr "الحالة"
+
 #: datavault/datavault/sidebar/datavault/datavault.json
 msgid "Status & Permissions"
 msgstr "الحالة والأذونات"
@@ -1915,6 +2113,10 @@ msgstr "مدير النظام"
 msgid "Takes effect when the import resumes; empty measures the server again."
 msgstr "يسري عند استئناف الاستيراد؛ ويؤدي تركه فارغًا إلى قياس الخادم مرة أخرى."
 
+#: datavault/import_ledger.py
+msgid "That artifact is not in the import ledger"
+msgstr "هذا الملف ليس في سجل الاستيراد"
+
 #: datavault/db_import.py
 msgid "That path is a directory, not a SQLite artifact: {0}"
 msgstr "هذا المسار مجلد وليس ملف أثر SQLite: {0}"
@@ -1963,9 +2165,17 @@ msgstr "يجب أن يكون العمود row_id في ملف المصدر عدد
 msgid "The combination contains an unsupported field"
 msgstr "تتضمن التركيبة حقلًا غير مدعوم"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The database has an unknown format marker."
+msgstr "لقاعدة البيانات علامة تنسيق غير معروفة."
+
 #: datavault/db_import.py
 msgid "The database import stopped: {0}"
 msgstr "توقّف استيراد قاعدة البيانات: {0}"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The database is being written by another program right now."
+msgstr "يجري برنامج آخر كتابة قاعدة البيانات الآن."
 
 #: datavault/api/entries.py
 msgid "The entry contains unsupported fields"
@@ -1982,6 +2192,26 @@ msgstr "تعذر تنزيل ملف التصدير."
 #: datavault/native_report_export.py
 msgid "The export fields could not be validated"
 msgstr "تعذر التحقق من حقول التصدير"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The file could not be opened."
+msgstr "تعذر فتح الملف."
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The file has been deleted."
+msgstr "حُذف الملف."
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The file is empty."
+msgstr "الملف فارغ."
+
+#: datavault/import_ledger.py
+msgid "The file is no longer in its folder: {0}"
+msgstr "الملف لم يعد في مجلده: {0}"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The file is outside the import folder."
+msgstr "الملف خارج مجلد الاستيراد."
 
 #: datavault/search/filters.py
 msgid "The filter contains an invalid combination type"
@@ -2004,9 +2234,21 @@ msgstr "يتضمن عامل التصفية شروطًا أكثر من المسم
 msgid "The filter nesting is too deep"
 msgstr "تداخل مجموعات التصفية أعمق من المسموح"
 
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "The form now points at {0}."
+msgstr "تشير الاستمارة الآن إلى {0}."
+
 #: datavault/datavault/page/vault_health/vault_health.js
 msgid "The health report could not be read. Run bench migrate, then refresh."
 msgstr "تعذّرت قراءة تقرير الحالة. شغّل bench migrate ثم حدّث الصفحة."
+
+#: datavault/import_ledger.py
+msgid "The import did not finish"
+msgstr "لم يكتمل الاستيراد"
+
+#: datavault/import_ledger.py
+msgid "The import did not report back; the artifact is ready again"
+msgstr "لم يُبلغ الاستيراد عن نتيجته؛ الملف جاهز مرة أخرى"
 
 #: datavault/maintenance.py
 msgid "The number of days must be at least 1"
@@ -2105,6 +2347,22 @@ msgstr "لم يُبلّغ العامل منذ فترة. يُعرض آخر تقد
 msgid "The {0} mapping contains unsupported fields"
 msgstr "يتضمن تعيين {0} حقولًا غير مدعومة"
 
+#: datavault/api/import_queue.py
+msgid "There is nothing new to import in this folder"
+msgstr "لا جديد لاستيراده في هذا المجلد"
+
+#: datavault/api/import_queue.py
+msgid "These artifacts are not ready to import: {0}"
+msgstr "هذه الملفات غير جاهزة للاستيراد: {0}"
+
+#: datavault/import_ledger.py
+msgid "This artifact is already being imported"
+msgstr "يجري استيراد هذا الملف بالفعل"
+
+#: datavault/import_ledger.py
+msgid "This artifact is being imported"
+msgstr "هذا الملف قيد الاستيراد"
+
 #: datavault/db_import.py
 msgid "This artifact is format {0}; this app reads {1}"
 msgstr "هذا الملف بصيغة {0}؛ ويقرأ هذا التطبيق {1}"
@@ -2112,6 +2370,10 @@ msgstr "هذا الملف بصيغة {0}؛ ويقرأ هذا التطبيق {1}"
 #: datavault/api/bulk.py
 msgid "This bulk job belongs to another user"
 msgstr "تخص مهمة الإنشاء المجمّع هذه مستخدمًا آخر"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "This database was not written by the real-estate organizer."
+msgstr "هذه قاعدة بيانات لم يكتبها منظّم العقارات."
 
 #: datavault/db_import.py
 msgid "This import has already finished"
@@ -2144,6 +2406,10 @@ msgstr "سيعيد هذا الاستيراد قياس الخادم عند است
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "This import will run {0} lanes when it resumes."
 msgstr "سيشغّل هذا الاستيراد {0} مسارات عند استئنافه."
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "This is not a SQLite database."
+msgstr "هذه ليست قاعدة بيانات SQLite."
 
 #: datavault/datavault/page/vault_health/vault_health.js
 msgid "This site is missing part of Datavault. Run bench migrate, then refresh."
@@ -2333,6 +2599,10 @@ msgstr "حقل Datavault غير معروف"
 msgid "Unknown Values"
 msgstr "قيم غير معروفة"
 
+#: datavault/api/import_queue.py
+msgid "Unknown artifact"
+msgstr "ملف غير معروف"
+
 #: datavault/api/values.py
 msgid "Unknown specialized Datavault DocType"
 msgstr "نوع مستند Datavault المتخصص غير معروف"
@@ -2340,6 +2610,10 @@ msgstr "نوع مستند Datavault المتخصص غير معروف"
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Unspecified"
 msgstr "غير محدد"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Unsupported"
+msgstr "غير مدعوم"
 
 #: datavault/import_utils.py
 msgid "Unsupported column: {0}"
@@ -2372,6 +2646,10 @@ msgstr "الأعمدة المعروفة هي اسم الرابط واسم الن
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Use field operators such as email:, username:, domain:, url:, phone:, ip:, and password:. Boolean mode supports AND, OR, NOT and parentheses. Ctrl+K focuses search; Ctrl+Enter runs search."
 msgstr "استخدم عوامل الحقول مثل email: وusername: وdomain: وurl: وphone: وip: وpassword:. يدعم الوضع المنطقي AND وOR وNOT والأقواس. ينقل Ctrl+K التركيز إلى البحث، وينفذ Ctrl+Enter البحث."
+
+#: datavault/public/js/datavault_import/DatavaultImport.vue
+msgid "Use in the form"
+msgstr "استخدمه في الاستمارة"
 
 #: datavault/datavault/doctype/datavault_entry/datavault_entry.json
 #: datavault/datavault/doctype/username_datavault/username_datavault.json
@@ -2434,9 +2712,17 @@ msgstr "بحث Vue"
 msgid "Wait for this import to stop before retrying its failed rows"
 msgstr "انتظر توقّف هذا الاستيراد قبل إعادة محاولة صفوفه الفاشلة"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Waiting to be imported"
+msgstr "بانتظار الاستيراد"
+
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Whitespace preserved on export"
 msgstr "تُحفظ المسافات البيضاء عند التصدير"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Why the file was not offered: not_sqlite, not_datavault, locked, unreadable, empty"
+msgstr "سبب عدم عرض الملف: ليس SQLite، ليس من Datavault، مقفل، غير قابل للقراءة، فارغ"
 
 #: datavault/db_import.py
 #: datavault/public/js/datavault_import/DatavaultImport.vue
@@ -2527,6 +2813,10 @@ msgstr "المتوسط"
 msgid "conditions"
 msgstr "الشروط"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "datavault"
+msgstr "datavault"
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "done"
 msgstr "مكتمل"
@@ -2538,6 +2828,10 @@ msgstr "email:example@domain.com  username:administrator"
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "estimate"
 msgstr "تقدير"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "insert"
+msgstr "إدراج"
 
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "loaded"
@@ -2551,9 +2845,17 @@ msgstr "أكثر مما يقترحه هذا الخادم ({0}): سيتنافس �
 msgid "no skipped records"
 msgstr "لا سجلات متخطاة"
 
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "nothing waiting"
+msgstr "لا شيء ينتظر"
+
 #: datavault/import_capacity.py
 msgid "one lane: this server has no room for more ({0})"
 msgstr "مسار واحد: لا يوجد في هذا الخادم متسع لأكثر من ذلك ({0})"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "other"
+msgstr "أخرى"
 
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "results"
@@ -2584,6 +2886,10 @@ msgstr "متخطى"
 msgid "skipped: {0}"
 msgstr "متخطى: {0}"
 
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "sqlite"
+msgstr "sqlite"
+
 #: datavault/import_capacity.py
 msgid "the {0}-lane ceiling"
 msgstr "سقف {0} مسارات"
@@ -2591,6 +2897,14 @@ msgstr "سقف {0} مسارات"
 #: datavault/public/js/datavault_search/FilterGroup.vue
 msgid "to"
 msgstr "إلى"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "update"
+msgstr "تحديث"
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "upsert"
+msgstr "إدراج أو تحديث"
 
 #: datavault/import_capacity.py
 #: datavault/public/js/datavault_import/progress_model.js

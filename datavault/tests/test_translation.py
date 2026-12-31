@@ -28,6 +28,9 @@ IDENTITY = {
 	"NOT username:administrator",
 	"YYYY-MM-DD",
 	"email:example@domain.com  username:administrator",
+	# File formats and the product's own name, shown as they are typed on disk.
+	"sqlite",
+	"datavault",
 }
 PLACEHOLDER = re.compile(r"\{[^}]*\}|%[sd]")
 TAG = re.compile(r"</?[a-zA-Z][^>]*>")
