@@ -569,3 +569,147 @@ bench --site <site> migrate && bench build && bench --site <site> clear-cache
 The import writes ordinary `Datavault Entry` and value records, so removing them is a
 normal deletion of those documents (by their own permission rules); nothing about the
 import is stored in a table of its own, and no patch or field is involved.
+
+## Part 3 — The import folder: discovery without naming files
+
+Everything above starts with a path you type. That works for one file; it stops working the
+moment the organizer drops a file every night. Point Datavault at a folder instead and it finds
+what is in it, reads each file to see whether it really is one of its own artifacts, imports what
+you approve, and remembers what it did — so the same database is never offered twice, even after
+it is renamed, copied, or deleted.
+
+```
+Databases in the import folder        /home/frappe/artifacts — 2 waiting · 3 imported · 1 deleted
+[ Scan now ]  [ Import all waiting (2) ]
+
+WAITING TO BE IMPORTED          2
+  january.sqlite    [Ready]   12,500 rows · 3.1 MB          [ Import ] [ Use in the form ]
+  february.sqlite   [Changed] 12,900 rows · 3.2 MB          [ Import again ] [ Use in the form ]
+
+ALREADY IMPORTED                3
+  december.sqlite   [Imported] 12,400 rows · 3.1 MB          [ Forget ]
+DELETED FROM THE FOLDER         1
+  november.sqlite   [Deleted] Imported on 2026-12-01 09:00; the file has since been deleted. [ Forget ]
+NOT IMPORTABLE                  1
+  notes.sqlite      [Not a database] This database was not written by the real-estate organizer.
+```
+
+### 3.1 Configure the folder
+
+```bash
+# Default when the key is absent: /home/frappe/artifacts
+bench --site <site> set-config datavault_import_artifacts_path /srv/datavault/inbox
+
+# 0 (default) — discovery is manual, from the page
+# 1           — hourly: record new files and log what is waiting
+# 2           — hourly: record new files and queue them for import
+bench --site <site> set-config datavault_import_auto 1
+bench --site <site> clear-cache
+```
+
+Level `2` needs a worker on the `long` queue, exactly like every other queued import:
+`bench --site <site> worker --queue long`. With no worker the rows stay `Importing` and the
+hourly sweep puts them back after six hours with *"The import did not report back"*.
+
+The folder must be readable by the `frappe` user and must not be writable by anyone else:
+
+```bash
+mkdir -p /home/frappe/artifacts && chown frappe:frappe /home/frappe/artifacts && chmod 750 /home/frappe/artifacts
+```
+
+### 3.2 What it will and will not look at
+
+| Rule | Why |
+| --- | --- |
+| Only paths inside the configured folder | a scan can never become an arbitrary file reader; `..` and absolute paths that escape are refused |
+| Symlinks are skipped | a link pointing outside the folder would otherwise defeat the rule above |
+| Depth 3, at most 2,000 files per scan | an accidental `/` still returns quickly; the page says when a scan was truncated |
+| `.sqlite`, `.db`, `.sqlite3`, plus `.tmp`-style sidecars skipped | `-wal`, `-shm`, `-journal`, `.part`, `.crdownload`, `.lock` belong to a copy in flight, not to a database |
+| Hidden files and dot-directories skipped | editors and sync clients leave debris |
+| Opened `mode=ro` with `PRAGMA query_only` | the scanner can look at a file the app is importing, and the import can run while the organizer writes |
+| Header and schema decide what a file is | a `.sqlite` extension is a hint, not a promise; a renamed database is still found |
+
+Each candidate is described as one of: a Datavault artifact (`frappe_import` table and every
+required column), another SQLite database, or not SQLite at all. A file that is being written
+right now is reported as **locked** rather than as broken, because "wait" and "this is not a
+database" are different instructions.
+
+### 3.3 What "already imported" means
+
+Three values identify a file, and they answer three different questions:
+
+| Stored | Computed from | Answers |
+| --- | --- | --- |
+| `path_key` | sha256 of the absolute path | *is this the same file?* One row per path, indexed and unique |
+| `fingerprint` | size + sha256 of the first and last 64 KB | *has it changed since we looked?* Cheap enough to recompute on every scan |
+| `content_hash` | sha256 of the whole file | *is this the same database somewhere else?* Computed during the import |
+
+The consequences are the point of the feature:
+
+- **Imported once, never offered again.** The row stays `Imported`; the file stays in the folder;
+  nothing imports it a second time.
+- **A renamed or copied file is the same database.** A copy elsewhere in the folder is matched by
+  `content_hash` and recorded as `duplicate_of` the original — it is not imported again.
+- **A changed file comes back as `Changed`.** A re-run of the organizer that rewrote the artifact
+  moves the fingerprint, so the artifact is offered again under its own label; the import is an
+  upsert, so the rows it shares with the previous run are updated, not duplicated.
+- **A deleted file is a fact, not an error.** The row becomes `Missing`, disappears from the
+  waiting list, and says when it was imported. If the same bytes come back — a restore, a sync
+  client doing its job — the row returns to `Imported` without re-importing.
+- **A doubled click cannot double-import.** A row is claimed (`Importing`) before the job is
+  queued; the second click is refused with *"This artifact is already being imported"*, and a
+  claim older than six hours is released by the sweep.
+- **Forget is explicit.** `Forget` deletes the record only — never the file — and the next scan
+  offers the artifact again. That is the escape hatch after a bad import: forget, fix the file,
+  import it again.
+
+### 3.4 Use it without the page
+
+```bash
+# What is in the folder, and what state each file is in.
+bench --site <site> execute datavault.api.import_queue.artifact_queue
+
+# One artifact, with its description read from disk right now.
+bench --site <site> execute datavault.api.import_queue.artifact_detail --kwargs "{'name': 'ARTIFACT-000001'}"
+
+# Queue everything that is waiting (background=1) or import it now (background=0).
+bench --site <site> execute datavault.api.import_queue.import_artifacts --kwargs "{'background': 1}"
+
+# Just these two, as an insert-only load.
+bench --site <site> execute datavault.api.import_queue.import_artifacts \
+  --kwargs "{'names': '["ARTIFACT-000001", "ARTIFACT-000002"]', 'import_type': 'insert', 'background': 1}"
+
+# Forget a record so the file is offered again.
+bench --site <site> execute datavault.api.import_queue.forget_artifact --kwargs "{'name': 'ARTIFACT-000001'}"
+```
+
+All five require the same `import` right as the page. `names` accepts a JSON list, a Python list,
+or a single name; an artifact that is not waiting is refused by name rather than silently
+skipped.
+
+### 3.5 Watch it
+
+```bash
+# The ledger, newest first: what was found, what was imported, what went away.
+bench --site <site> mariadb --execute "SELECT name, file_name, state, rows_processed, imported_on \
+  FROM \`tabDatavault Import Artifact\` ORDER BY modified DESC LIMIT 10;"
+
+# The sweep's own line in the log, once an hour when datavault_import_auto is set.
+tail -f logs/web.log | grep "Datavault import folder"
+```
+
+The ledger row keeps the job that did the work (`import_job`), the counts it reported, the reason
+it was refused (`not_sqlite`, `not_datavault`, `locked`, `unreadable`, `empty`, `outside_root`),
+and the last error, so a failure can be read without opening the log.
+
+### 3.6 What this does not do
+
+- It does not import from a network share that the `frappe` user cannot read; the scan reports the
+  folder as missing rather than hanging.
+- It does not watch the folder with inotify. Discovery runs when the page is opened, when **Scan
+  now** is pressed, and hourly when `datavault_import_auto` is set.
+- It does not touch the file: no rename, no delete, no move to a "done" folder. Tidying the inbox
+  stays the operator's job (a cron job with `find -mtime` is the usual answer).
+- It does not change the import contract: a discovered artifact is imported by the same runner,
+  with the same dry run, lanes, pacing, pause, and failed-row reporting as a path typed by hand.
+

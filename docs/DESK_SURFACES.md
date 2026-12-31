@@ -14,11 +14,11 @@ customization that lives only in a database.
 
 | Surface | Standard document(s) | What it gives you |
 | --- | --- | --- |
-| **Datavault Home** | `workspace/datavault_home/` | 17 shortcuts, 6 number cards, 4 charts, 3 quick lists, 2 link cards, 4 text blocks |
+| **Datavault Home** | `workspace/datavault_home/` | 17 shortcuts, 6 number cards, 4 charts, 3 quick lists, 2 link cards, 4 text blocks, and a link to the import ledger |
 | **Vault Dashboard** | `dashboard/datavault_overview/` | The same cards and charts as one full-screen dashboard, for a wall display or a second monitor |
 | Number cards | `number_card/{datavault_entries,draft_entries,submitted_entries,url_values,password_values,email_values}/` | Permission-checked counts, with monthly percentage stats on the value cards |
 | Charts | `dashboard_chart/{entries_by_type,entries_by_naming_series,entries_over_time,entries_by_docstatus}/` | Group-by and time-series views of the entry table |
-| Desk Pages | `page/{datavault_console,datavault_import,datavault_search}/` | The Vue console, the whole-database importer, and the search page |
+| Desk Pages | `page/{datavault_console,datavault_import,datavault_search}/` | The Vue console, the whole-database importer (including the import folder, its waiting/imported/deleted lists and its controls), and the search page |
 | Sidebar | `sidebar/datavault/` | The module's own navigation, including a filtered **Draft Entries** link |
 | Print Format | `print_format/datavault_entry_values/` | **Datavault Entry Values**, the default Entry print format |
 | Studio app | `studio/vault/` | A standalone **Vault** app built in Frappe Studio, served at `/vault` |
@@ -55,6 +55,15 @@ What has no shortcut, and should not have one: a *running import*. Import state 
 the cache with counters, a heartbeat, and controls — not a table of records. It is rendered by
 the page that owns the job engine, and mirrored read-only in the Studio app. A shortcut to a
 job would be a link to a snapshot that goes stale on the next batch.
+
+The one import surface that *is* a record has a link: **Imported Artifacts** opens the
+`Datavault Import Artifact` list. That table is the discovery ledger — one row per file in the
+import folder, with its state (`Discovered`, `Imported`, `Changed`, `Missing`, `Failed`,
+`Unsupported`), its fingerprint, and the job that imported it. A ledger row changes a few times
+in a file's life; a job's counters change on every batch. Keeping them apart is why the page can
+poll the folder cheaply and the list view stays readable, and why the panel on **Database
+Import** (added in 2.5.0) is a section of that page rather than a page of its own: discovery is
+the first step of the import it belongs to.
 
 ## 3. Widgets
 
