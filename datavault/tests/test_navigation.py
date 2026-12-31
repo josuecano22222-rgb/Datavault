@@ -75,7 +75,9 @@ class NavigationFixtureTests(unittest.TestCase):
 			elif item["link_type"] == "Workspace":
 				self.assertEqual(item["link_to"], "Datavault Home")
 			elif item["link_type"] == "Dashboard":
-				dashboard = load_json("datavault/datavault_dashboard/datavault_overview/datavault_overview.json")
+				dashboard = load_json(
+					"datavault/datavault_dashboard/datavault_overview/datavault_overview.json"
+				)
 				self.assertEqual(item["link_to"], dashboard["dashboard_name"])
 			elif item["link_type"] == "URL":
 				self.assertTrue(item["url"].startswith("/"), item["url"])
