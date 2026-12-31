@@ -252,6 +252,19 @@ jobs:
           # page the site cannot serve. Its output is the reason, so it is reported here.
           build=$(bench build --app datavault 2>&1 | tail -n 40 || true)
           echo "::error title=bench build::$(emit "$build")"
+          # The builder keeps vite's own output on the exception; without it the traceback says
+          # only "exit status 1".
+          frontend=$(ls apps/frappe/studio/frontend/node_modules/.bin/vite 2>&1 | tail -n 1 || true)
+          studio=$(bench --site test_site console <<'PY' 2>&1 | tail -n 25 || true
+          from frappe.studio.build import StudioAppBuilder
+          try:
+              StudioAppBuilder("vault", is_standard=True, frappe_app="datavault").build()
+          except Exception as error:
+              print("OUTPUT:", getattr(error, "output", error))
+          PY
+          )
+          echo "::error title=vite::$(emit "$frontend")"
+          echo "::error title=studio build output::$(emit "$studio")"
         shell: bash
 
       - name: Summarize Browser Failures
