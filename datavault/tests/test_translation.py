@@ -164,9 +164,10 @@ class DirectionalStyleTests(unittest.TestCase):
 	"""Arabic is right-to-left; physical `left`/`right` styles mirror the interface wrongly."""
 
 	def test_app_styles_use_logical_properties(self):
+		"""Source only: `public/dist` and `public/app_builds` are what `bench build` writes."""
 		offenders = []
 		for path in sorted(APP.rglob("*")):
-			if path.suffix not in {".css", ".vue"} or "dist" in path.parts:
+			if path.suffix not in {".css", ".vue"} or {"dist", "app_builds"} & set(path.parts):
 				continue
 			for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
 				if PHYSICAL.search(line):
