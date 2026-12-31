@@ -17,6 +17,25 @@ const { chromium } = await import(
 const base = process.env.DATAVAULT_URL || "http://127.0.0.1:8000";
 const APP_ROUTE = "/vault";
 
+// The site answers 500 to the first request after `bench clear-cache` while its caches warm, so
+// the login is retried a few times; the body is kept because a 500 from Frappe carries the
+// traceback that explains it.
+async function login(context, base) {
+  let last = "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await context.request.post(`${base}/api/method/login`, {
+      form: {
+        usr: process.env.DATAVAULT_USER || "Administrator",
+        pwd: process.env.DATAVAULT_PASSWORD || "admin",
+      },
+    });
+    if (response.status() === 200) return;
+    last = `${response.status()}: ${(await response.text()).slice(0, 800)}`;
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  }
+  throw new Error(`login did not succeed: ${last}`);
+}
+
 let browser, context, page, pageErrors;
 
 before(async () => {
@@ -27,13 +46,7 @@ before(async () => {
   context = await browser.newContext({
     viewport: { width: 1400, height: 1000 },
   });
-  const login = await context.request.post(`${base}/api/method/login`, {
-    form: {
-      usr: process.env.DATAVAULT_USER || "Administrator",
-      pwd: process.env.DATAVAULT_PASSWORD || "admin",
-    },
-  });
-  assert.equal(login.status(), 200);
+  await login(context, base);
 });
 
 after(async () => browser?.close());
