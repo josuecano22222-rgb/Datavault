@@ -1,0 +1,506 @@
+"""The ledger of database artifacts: what was found, what was imported, and what has gone.
+
+Discovery without a ledger would offer the same file forever, which is the problem this module
+solves. Every artifact ever seen in the import folder has one row in **Datavault Import Artifact**,
+and the row's state decides what the Desk shows:
+
+    Discovered ──import──▶ Importing ──finish──▶ Imported
+        ▲                      │                    │
+        │                      └──fail──▶ Failed    │ file changed
+        │                                           ▼
+        └────────── file returns ────── Missing ◀── file deleted / Changed
+
+Two rules make the list trustworthy:
+
+- **A file that was imported is not offered again**, even if it was moved or renamed: rows are keyed
+  by path, but an imported file whose *fingerprint* matches a new row makes that row an Imported
+  duplicate, so a copy in another folder is not imported twice.
+- **A deleted file is remembered, not forgotten.** The row becomes `Missing` and leaves the ready
+  list; when the file reappears with the same fingerprint the row returns to what it was, so an
+  import that happened once stays done.
+
+Nothing here imports a database: `datavault.api.import_queue` does that, and this module is what it
+records the outcome in.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import frappe
+from frappe.utils import cint, get_datetime, now_datetime
+
+from datavault.artifact_scan import (
+	DATAVAULT,
+	describe,
+	is_importable,
+	quick_fingerprint,
+	resolve_root,
+	scan,
+)
+from datavault.translation import _
+
+DOCTYPE = "Datavault Import Artifact"
+
+#: Site configuration key that names the folder. Absolute, because a relative path in a bench would
+#: mean whatever the worker's working directory happened to be.
+FOLDER_CONFIG_KEY = "datavault_import_artifacts_path"
+DEFAULT_FOLDER = "/home/frappe/artifacts"
+
+DISCOVERED = "Discovered"
+IMPORTING = "Importing"
+IMPORTED = "Imported"
+CHANGED = "Changed"
+MISSING = "Missing"
+FAILED = "Failed"
+UNSUPPORTED = "Unsupported"
+
+#: States the list offers for import. `Changed` and `Failed` are here on purpose: a re-import is a
+#: normal response to both, and hiding them would make a failed file disappear without a trace.
+READY_STATES = (DISCOVERED, CHANGED, FAILED)
+#: States that mean "this file is done" — the answer to "do not show it again".
+SETTLED_STATES = (IMPORTED,)
+
+#: An artifact claimed for import but never reported back — a worker that died, a queue that was
+#: flushed — returns to the queue after this long. Without it a crash would hide a file forever.
+STALE_IMPORT_HOURS = 6
+
+FIELDS = (
+	"name",
+	"artifact_path",
+	"path_key",
+	"file_name",
+	"folder",
+	"state",
+	"kind",
+	"size",
+	"modified_on",
+	"fingerprint",
+	"content_hash",
+	"first_seen",
+	"last_seen",
+	"duplicate_of",
+	"imported_on",
+	"import_type",
+	"import_job",
+	"rows_total",
+	"rows_processed",
+	"rows_failed",
+	"last_error",
+	"reason",
+)
+
+
+def configured_folder() -> Path:
+	"""The folder to scan: the site's configuration, or the conventional artifacts path."""
+
+	value = getattr(frappe.conf, FOLDER_CONFIG_KEY, None) or DEFAULT_FOLDER
+	return resolve_root(value)
+
+
+def path_key(path: Any) -> str:
+	"""A fixed-length key for a path, so a long path still has one unique column."""
+
+	absolute = os.path.abspath(os.path.expanduser(str(path or "").strip()))
+	return hashlib.sha256(absolute.encode("utf-8")).hexdigest()[:40]
+
+
+def _get(key: str) -> dict[str, Any] | None:
+	names = frappe.get_all(DOCTYPE, filters={"path_key": key}, pluck="name", limit=1)
+	if not names:
+		return None
+	return frappe.db.get_value(DOCTYPE, names[0], list(FIELDS), as_dict=True)
+
+
+def _by_name(name: str) -> dict[str, Any] | None:
+	if not name or not frappe.db.exists(DOCTYPE, name):
+		return None
+	return frappe.db.get_value(DOCTYPE, name, list(FIELDS), as_dict=True)
+
+
+def _imported_twin(fingerprint: str, key: str) -> str | None:
+	"""A row already imported whose file has this fingerprint and lives elsewhere."""
+
+	if not fingerprint:
+		return None
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"fingerprint": fingerprint, "state": ("in", [IMPORTED, IMPORTING])},
+		fields=["name", "path_key"],
+		limit=5,
+	)
+	for row in rows:
+		if row["path_key"] != key:
+			return row["name"]
+	return None
+
+
+def _create(values: dict[str, Any]) -> str:
+	document = frappe.get_doc({"doctype": DOCTYPE, **values})
+	document.insert(ignore_permissions=True)
+	return document.name
+
+
+def _update(name: str, values: dict[str, Any]) -> None:
+	if not values:
+		return
+	frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
+
+
+def _candidate_values(candidate: dict[str, Any], now: str) -> dict[str, Any]:
+	return {
+		"artifact_path": candidate["path"],
+		"path_key": path_key(candidate["path"]),
+		"file_name": candidate["name"],
+		"folder": candidate.get("folder") or "",
+		"kind": candidate.get("kind") or "other",
+		"size": cint(candidate.get("size")),
+		"rows_total": cint(candidate.get("rows") or 0),
+		"reason": candidate.get("reason") or "",
+		"fingerprint": candidate.get("fingerprint") or "",
+		"modified_on": _as_datetime(candidate.get("modified")),
+		"first_seen": now,
+		"last_seen": now,
+	}
+
+
+def _as_datetime(epoch: Any) -> str | None:
+	"""A file's mtime as the site stores datetimes, in the site's own timezone."""
+
+	if not epoch:
+		return None
+	try:
+		return frappe.utils.get_datetime(datetime.fromtimestamp(float(epoch))).strftime("%Y-%m-%d %H:%M:%S")
+	except (TypeError, ValueError, OSError, OverflowError):
+		return None
+
+
+def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, Any]:
+	"""Reconcile the ledger with a scan of the folder, and report what changed.
+
+	The scan is passed in when one was already made; otherwise it is taken here. Only files the scan
+	found are touched, so a scan of a smaller folder cannot mark the rest of the ledger missing — a
+	separate sweep does that, for the folder the site is configured with.
+	"""
+
+	scan_report = (
+		report if report is not None else scan(folder if folder is not None else configured_folder())
+	)
+	now = now_datetime()
+	seen_keys = set()
+	created = updated = 0
+	for candidate in scan_report.get("candidates", []):
+		key = path_key(candidate["path"])
+		seen_keys.add(key)
+		values = _candidate_values(candidate, now)
+		existing = _get(key)
+		if existing is None:
+			duplicate = _imported_twin(candidate.get("fingerprint") or "", key)
+			values["state"] = UNSUPPORTED if not is_importable(candidate) else DISCOVERED
+			if duplicate:
+				values["state"] = IMPORTED
+				values["duplicate_of"] = duplicate
+				values["imported_on"] = now
+			_create(values)
+			created += 1
+			continue
+		changes = {
+			"size": values["size"],
+			"rows_total": values["rows_total"],
+			"reason": values["reason"],
+			"kind": values["kind"],
+			"folder": values["folder"],
+			"last_seen": now,
+			"modified_on": values["modified_on"],
+		}
+		state = existing["state"]
+		fingerprint_changed = (
+			candidate.get("fingerprint") and candidate["fingerprint"] != existing["fingerprint"]
+		)
+		if fingerprint_changed:
+			changes["fingerprint"] = candidate["fingerprint"]
+		if not is_importable(candidate):
+			# A file that stops being a readable database is not offered, whatever it was before.
+			if state not in (IMPORTED, IMPORTING):
+				changes["state"] = UNSUPPORTED
+		elif fingerprint_changed and state in SETTLED_STATES:
+			# A newer copy of a file already imported: offer it again, deliberately.
+			changes["state"] = CHANGED
+			changes["content_hash"] = None
+		elif candidate["fingerprint"] and state == MISSING:
+			changes["state"] = IMPORTED if existing.get("imported_on") else DISCOVERED
+		if state != changes.get("state", state):
+			updated += 1
+		_update(existing["name"], changes)
+	return {"root": scan_report.get("root"), "created": created, "updated": updated, "seen": len(seen_keys)}
+
+
+def sweep(folder: Any = None) -> dict[str, Any]:
+	"""Mark the rows whose file is gone, and restore the ones that came back.
+
+	The scan only sees what is there, so absence is decided here: every row under this folder that the
+	scan did not find is looked at on disk. That is also what makes a deleted artifact visible on the
+	Desk instead of silently staying "Imported".
+	"""
+
+	root = resolve_root(folder if folder is not None else configured_folder())
+	report = scan(root, describe_files=False)
+	seen = {path_key(candidate["path"]) for candidate in report["candidates"]}
+	missing = restored = stalled = 0
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"state": ("in", [*READY_STATES, IMPORTED, IMPORTING])},
+		fields=["name", "artifact_path", "path_key", "state", "imported_on", "fingerprint", "modified"],
+		limit=10000,
+	)
+	for row in rows:
+		if row["state"] == IMPORTING:
+			if _stale(row.get("modified")):
+				_update(
+					row["name"],
+					{
+						"state": IMPORTED if row.get("imported_on") else DISCOVERED,
+						"last_error": _("The import did not report back; the artifact is ready again"),
+					},
+				)
+				stalled += 1
+			continue
+		path = Path(row["artifact_path"])
+		inside = os.path.abspath(str(path)).startswith(str(root))
+		if inside and not path.is_file():
+			if row["state"] != MISSING:
+				_update(row["name"], {"state": MISSING})
+				missing += 1
+			continue
+		if row["state"] == MISSING and path.is_file():
+			here = quick_fingerprint(path)
+			state = IMPORTED if row.get("imported_on") else DISCOVERED
+			changes = {"state": state, "last_seen": now_datetime()}
+			if here and here != row.get("fingerprint"):
+				changes["fingerprint"] = here
+				changes["state"] = CHANGED
+			_update(row["name"], changes)
+			restored += 1
+	return {
+		"root": str(root),
+		"missing": missing,
+		"restored": restored,
+		"stalled": stalled,
+		"present": len(seen),
+	}
+
+
+def _stale(modified: Any) -> bool:
+	"""True when a claimed import is older than a worker could plausibly still be running."""
+
+	try:
+		moment = get_datetime(modified)
+	except (TypeError, ValueError):
+		return True
+	if not moment:
+		return True
+	return (now_datetime() - moment).total_seconds() > STALE_IMPORT_HOURS * 3600
+
+
+def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
+	"""What the Desk shows: the folder, its artifacts grouped by state, and the counts."""
+
+	root = resolve_root(folder if folder is not None else configured_folder())
+	report = scan(root)
+	if refresh:
+		sync(report, folder=root)
+		sweep(root)
+	rows = [
+		row
+		for row in frappe.get_all(
+			DOCTYPE,
+			fields=list(FIELDS),
+			order_by="modified desc",
+			limit=2000,
+		)
+		if _under(root, row["artifact_path"])
+	]
+	sections: dict[str, list[dict[str, Any]]] = {
+		"ready": [],
+		"imported": [],
+		"missing": [],
+		"unsupported": [],
+	}
+	for row in rows:
+		item = _row_for_desk(row)
+		state = row["state"]
+		if state in READY_STATES:
+			sections["ready"].append(item)
+		elif state in (IMPORTED, IMPORTING):
+			sections["imported"].append(item)
+		elif state == MISSING:
+			sections["missing"].append(item)
+		else:
+			sections["unsupported"].append(item)
+	sections["ready"].sort(key=lambda item: (-item["rows_total"], item["file_name"].casefold()))
+	sections["missing"].sort(key=lambda item: item["file_name"].casefold())
+	return {
+		"folder": str(root),
+		"configured": str(configured_folder()),
+		"exists": bool(report.get("exists")),
+		"truncated": bool(report.get("truncated")),
+		"sections": sections,
+		"counts": {
+			"discovered": len(sections["ready"]),
+			"imported": len(sections["imported"]),
+			"missing": len(sections["missing"]),
+			"unsupported": len(sections["unsupported"]),
+			"files_in_folder": report.get("counts", {}).get("files", 0),
+		},
+	}
+
+
+def _under(root: Path, path: Any) -> bool:
+	"""True when `path` is the folder itself or lives inside it, after normalisation."""
+
+	candidate = os.path.abspath(os.path.expanduser(str(path or "")))
+	base = str(root)
+	return candidate == base or candidate.startswith(base.rstrip(os.sep) + os.sep)
+
+
+def _row_for_desk(row: dict[str, Any]) -> dict[str, Any]:
+	"""The row the Vue page renders: no stored value, and nothing that needs a second call."""
+
+	return {
+		"name": row["name"],
+		"path": row["artifact_path"],
+		"file_name": row["file_name"],
+		"folder": row.get("folder") or "",
+		"state": row["state"],
+		"kind": row.get("kind") or "",
+		"size": cint(row.get("size")),
+		"rows_total": cint(row.get("rows_total")),
+		"rows_processed": cint(row.get("rows_processed")),
+		"rows_failed": cint(row.get("rows_failed")),
+		"modified_on": str(row.get("modified_on") or ""),
+		"imported_on": str(row.get("imported_on") or ""),
+		"import_job": row.get("import_job") or "",
+		"duplicate_of": row.get("duplicate_of") or "",
+		"reason": row.get("reason") or "",
+		"last_error": row.get("last_error") or "",
+		"fingerprint": (row.get("fingerprint") or "")[:12],
+	}
+
+
+def claim(name: str, import_type: str = "upsert") -> dict[str, Any]:
+	"""Take a row for import: verify the file is still the one that was scanned, then mark it.
+
+	The fingerprint is checked again here because the folder is the operator's: a file that changed
+	between the scan and the click must not be imported under the old description.
+	"""
+
+	row = _by_name(name)
+	if row is None:
+		frappe.throw(_("That artifact is not in the import ledger"), frappe.DoesNotExistError)
+	if row["state"] == IMPORTING:
+		frappe.throw(_("This artifact is already being imported"), frappe.ValidationError)
+	path = Path(row["artifact_path"])
+	if not path.is_file():
+		_update(name, {"state": MISSING})
+		frappe.throw(
+			_("The file is no longer in its folder: {0}").format(row["artifact_path"]),
+			frappe.ValidationError,
+		)
+	current = quick_fingerprint(path)
+	changes: dict[str, Any] = {
+		"state": IMPORTING,
+		"import_type": import_type,
+		"last_seen": now_datetime(),
+	}
+	if current and row.get("fingerprint") and current != row["fingerprint"]:
+		changes["fingerprint"] = current
+		changes["content_hash"] = None
+	_update(name, changes)
+	return {**row, **{key: value for key, value in changes.items() if value is not None}}
+
+
+def claimed_row(name: str) -> dict[str, Any] | None:
+	"""The stored row for an artifact a queued job has already claimed, if it still is claimed."""
+
+	row = _by_name(name)
+	if row is None or row["state"] != IMPORTING:
+		return None
+	return row
+
+
+def complete(name: str, status: dict[str, Any]) -> None:
+	"""Record how an import ended, with counts and a value-free reason."""
+
+	state = str(status.get("state") or "")
+	rows = {
+		"import_job": status.get("job_id") or "",
+		"rows_processed": cint(status.get("processed")),
+		"rows_failed": cint(status.get("failed")),
+		"rows_total": cint(status.get("total")) or None,
+		"import_type": status.get("import_type") or None,
+	}
+	if state in ("completed", "completed_with_errors"):
+		rows["state"] = IMPORTED
+		rows["imported_on"] = now_datetime()
+		rows["last_error"] = ""
+	else:
+		rows["state"] = FAILED
+		rows["last_error"] = str(status.get("error") or _("The import did not finish"))[:500]
+	_update(name, {key: value for key, value in rows.items() if value is not None})
+
+
+def fail(name: str, message: str) -> None:
+	_update(name, {"state": FAILED, "last_error": str(message or "")[:500]})
+
+
+def restore_after_dry_run(name: str, job_id: str) -> None:
+	"""A dry run read the file but wrote nothing, so the artifact stays ready to import."""
+
+	_update(name, {"state": DISCOVERED, "import_job": job_id or ""})
+
+
+def forget(name: str) -> None:
+	"""Drop a row so the file is offered again, for example after a deliberate re-import."""
+
+	row = _by_name(name)
+	if row is None:
+		frappe.throw(_("That artifact is not in the import ledger"), frappe.DoesNotExistError)
+	if row["state"] == IMPORTING:
+		frappe.throw(_("This artifact is being imported"), frappe.ValidationError)
+	frappe.delete_doc(DOCTYPE, name, ignore_permissions=True, delete_permanently=True)
+
+
+def ready_rows(folder: Any = None) -> list[dict[str, Any]]:
+	"""Every row the queue would import now, newest file first."""
+
+	queue_report = queue(folder)
+	return [row for row in queue_report["sections"]["ready"] if row["state"] != UNSUPPORTED]
+
+
+def detail(name: str) -> dict[str, Any]:
+	"""One artifact's description, re-read from the file, plus what the ledger remembers."""
+
+	row = _by_name(name)
+	if row is None:
+		frappe.throw(_("That artifact is not in the import ledger"), frappe.DoesNotExistError)
+	path = Path(row["artifact_path"])
+	if not path.is_file():
+		return {**_row_for_desk(row), "present": False, "description": None}
+	description = describe(path)
+	if description.get("kind") != DATAVAULT and row["state"] not in (IMPORTED, MISSING):
+		_update(name, {"state": UNSUPPORTED, "reason": description.get("reason") or ""})
+	return {
+		**_row_for_desk(row),
+		"present": True,
+		"description": {
+			"kind": description.get("kind"),
+			"reason": description.get("reason"),
+			"rows": description.get("rows"),
+			"format": description.get("format"),
+			"columns": description.get("columns"),
+		},
+	}

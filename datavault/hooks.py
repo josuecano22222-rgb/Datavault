@@ -228,6 +228,9 @@ after_migrate = [
 # `datavault_maintenance` in its configuration. See datavault/tasks.py.
 scheduler_events = {
 	"daily": ["datavault.tasks.daily_maintenance"],
+	# The import folder is swept hourly: a file dropped in should appear (and, at level 2, import)
+	# without anyone opening the Desk. Silent unless `datavault_import_auto` is set.
+	"hourly": ["datavault.tasks.hourly_artifact_sweep"],
 }
 #
 # scheduler_events_example = {

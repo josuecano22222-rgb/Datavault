@@ -1,0 +1,236 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:ARTIFACT-{######}",
+ "creation": "2026-12-27 10:00:00.000000",
+ "description": "One database artifact found in the import folder, and what happened to it",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "file_name",
+  "folder",
+  "state",
+  "kind",
+  "column_break_main",
+  "size",
+  "modified_on",
+  "rows_total",
+  "artifact_section",
+  "artifact_path",
+  "path_key",
+  "fingerprint",
+  "content_hash",
+  "column_break_hash",
+  "first_seen",
+  "last_seen",
+  "duplicate_of",
+  "import_section",
+  "imported_on",
+  "import_type",
+  "import_job",
+  "column_break_import",
+  "rows_processed",
+  "rows_failed",
+  "last_error",
+  "reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "file_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "File name",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "folder",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Folder",
+   "read_only": 1
+  },
+  {
+   "default": "Discovered",
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "State",
+   "options": "Discovered\nImporting\nImported\nChanged\nMissing\nFailed\nUnsupported",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "datavault\nsqlite\nother",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "size",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Size (bytes)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "modified_on",
+   "fieldtype": "Datetime",
+   "label": "File modified",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rows_total",
+   "fieldtype": "Int",
+   "label": "Rows in the file",
+   "read_only": 1
+  },
+  {
+   "fieldname": "artifact_section",
+   "fieldtype": "Section Break",
+   "label": "Artifact"
+  },
+  {
+   "fieldname": "artifact_path",
+   "fieldtype": "Small Text",
+   "label": "Path",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "Digest of the path, so a long path still has one unique key",
+   "fieldname": "path_key",
+   "fieldtype": "Data",
+   "label": "Path key",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "unique": 1
+  },
+  {
+   "description": "Size and both ends of the file, read at scan time",
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "description": "SHA-256 of the whole file, computed while it was imported",
+   "fieldname": "content_hash",
+   "fieldtype": "Data",
+   "label": "Content hash",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "column_break_hash",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "first_seen",
+   "fieldtype": "Datetime",
+   "label": "First seen",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_seen",
+   "fieldtype": "Datetime",
+   "label": "Last seen in the folder",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duplicate_of",
+   "fieldtype": "Data",
+   "label": "Duplicate of",
+   "read_only": 1
+  },
+  {
+   "fieldname": "import_section",
+   "fieldtype": "Section Break",
+   "label": "Import"
+  },
+  {
+   "fieldname": "imported_on",
+   "fieldtype": "Datetime",
+   "label": "Imported on",
+   "read_only": 1
+  },
+  {
+   "fieldname": "import_type",
+   "fieldtype": "Select",
+   "label": "Import type",
+   "options": "\ninsert\nupdate\nupsert",
+   "read_only": 1
+  },
+  {
+   "fieldname": "import_job",
+   "fieldtype": "Data",
+   "label": "Import job",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_import",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rows_processed",
+   "fieldtype": "Int",
+   "label": "Rows processed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rows_failed",
+   "fieldtype": "Int",
+   "label": "Rows failed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_error",
+   "fieldtype": "Small Text",
+   "label": "Last error",
+   "read_only": 1
+  },
+  {
+   "description": "Why the file was not offered: not_sqlite, not_datavault, locked, unreadable, empty",
+   "fieldname": "reason",
+   "fieldtype": "Data",
+   "label": "Reason",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Datavault",
+ "name": "Datavault Import Artifact",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "file_name",
+ "track_changes": 1
+}
