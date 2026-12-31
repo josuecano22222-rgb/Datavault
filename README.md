@@ -16,6 +16,13 @@ Datavault runs on MariaDB and PostgreSQL. The choice is made when the site is cr
 cannot be changed in its configuration later. See
 [MariaDB and PostgreSQL](docs/DATABASES.md).
 
+**One step for the Studio app, once per bench.** `bench build` bundles `vault` with frappe's Studio
+builder, which runs vite from `apps/frappe/studio/frontend` — a standalone Node package that a
+fresh bench does not install. Run `cd apps/frappe/studio/frontend && yarn install` before the first
+`bench build`; without it the build stops with `StudioAppBuildError: build failed for app 'vault'`
+and `bench build` fails with it. Every Desk surface, the Vue pages and the API work without that
+bundle; `/vault` is the one surface that needs it.
+
 `bench install-app` migrates the site, and that migrate is what creates the app's **standard
 documents**: the Workspace, the Sidebar, the Dock, the print format, the six number cards, the
 four Dashboard Charts, the Vault Dashboard, and the Studio app at `/vault`. They are documents,

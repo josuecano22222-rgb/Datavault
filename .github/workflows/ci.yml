@@ -165,6 +165,9 @@ jobs:
           {
             bench get-app datavault $GITHUB_WORKSPACE
             bench setup requirements --dev
+            # A standard Studio app is bundled with frappe's own studio frontend, which is a
+            # standalone package: without its node_modules `bench build` fails on it.
+            (cd apps/frappe/studio/frontend && yarn install --silent)
             bench new-site $SITE_OPTIONS --admin-password admin test_site
             bench --site test_site install-app datavault
             bench build

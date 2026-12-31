@@ -15,6 +15,11 @@ never reached an installed site, and this release is what puts them there.
   Dashboard unless its file sits under a folder matching `*_dashboard`, so a dashboard imported
   from `dashboard/` was created by the sync and deleted by the reaper in the same migrate. It
   lives in `datavault_dashboard/` now, which is also where `sync_dashboards` looks.
+- **The Studio app needs frappe's studio frontend installed before it can be built.** That
+  frontend, `apps/frappe/studio/frontend`, is a standalone Node package with its own lockfile; a
+  fresh bench has no `node_modules` there, so `yarn build-studio-app` exits 1, the builder raises
+  `StudioAppBuildError`, and `bench build` fails with it. README says to run `yarn install` there
+  once per bench, and CI does the same before `bench build`.
 - **The Studio app was never imported, because it sat inside the Python package.** The exported
   app was in `datavault/studio/`, and `frappe.studio.sync` reads
   `get_app_source_path(app, "studio")` — one level above the package, the app's source root. So
