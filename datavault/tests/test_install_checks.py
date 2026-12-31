@@ -122,6 +122,22 @@ class InstallCheckTests(unittest.TestCase):
 			report = module.verify_install()
 		return report, out.getvalue()
 
+	def _bundle_site(self, build: str | None):
+		"""A fake app folder and a fake bench, so the answer cannot come from this checkout."""
+
+		import tempfile
+
+		module = self.load(FakeDb())
+		root = Path(tempfile.mkdtemp())
+		self.addCleanup(lambda: __import__("shutil").rmtree(root, ignore_errors=True))
+		module.package = lambda: root / "apps" / "datavault" / "datavault"
+		sys.modules["frappe"].utils = types.SimpleNamespace(get_bench_path=lambda: root / "bench")
+		if build:
+			manifest = root / build / "vault" / ".vite" / "manifest.json"
+			manifest.parent.mkdir(parents=True)
+			manifest.write_text("{}", encoding="utf-8")
+		return module
+
 	def test_a_bundle_synced_to_the_bench_assets_counts_as_built(self):
 		"""`bench build` syncs the app's public folder into sites/assets, so ask both places.
 
@@ -129,32 +145,16 @@ class InstallCheckTests(unittest.TestCase):
 		built" — the pages rendered from the synced copy the whole time.
 		"""
 
-		import tempfile
+		module = self._bundle_site("bench/sites/assets/datavault/app_builds")
+		self.assertTrue(module.studio_bundle("vault")["built"])
 
-		module = self.load(FakeDb())
-		with tempfile.TemporaryDirectory() as bench:
-			manifest = (
-				Path(bench)
-				/ "sites"
-				/ "assets"
-				/ "datavault"
-				/ "app_builds"
-				/ "vault"
-				/ ".vite"
-				/ "manifest.json"
-			)
-			manifest.parent.mkdir(parents=True)
-			manifest.write_text("{}", encoding="utf-8")
-			sys.modules["frappe"].utils = types.SimpleNamespace(get_bench_path=lambda: bench)
-			self.assertTrue(module.studio_bundle("vault")["built"])
+	def test_the_apps_own_public_folder_also_counts(self):
+		module = self._bundle_site("apps/datavault/datavault/public/app_builds")
+		self.assertTrue(module.studio_bundle("vault")["built"])
 
 	def test_a_bundle_that_exists_nowhere_is_reported_missing(self):
-		import tempfile
-
-		module = self.load(FakeDb())
-		with tempfile.TemporaryDirectory() as bench:
-			sys.modules["frappe"].utils = types.SimpleNamespace(get_bench_path=lambda: bench)
-			self.assertFalse(module.studio_bundle("vault")["built"])
+		module = self._bundle_site(None)
+		self.assertFalse(module.studio_bundle("vault")["built"])
 
 	def test_the_check_covers_every_surface_this_app_ships(self):
 		counts = {}
