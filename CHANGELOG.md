@@ -15,6 +15,12 @@ never reached an installed site, and this release is what puts them there.
   Dashboard unless its file sits under a folder matching `*_dashboard`, so a dashboard imported
   from `dashboard/` was created by the sync and deleted by the reaper in the same migrate. It
   lives in `datavault_dashboard/` now, which is also where `sync_dashboards` looks.
+- **The Studio app was never imported, because it sat inside the Python package.** The exported
+  app was in `datavault/studio/`, and `frappe.studio.sync` reads
+  `get_app_source_path(app, "studio")` — one level above the package, the app's source root. So
+  no migrate imported it, no build bundled it, and `/vault` answered 404 on every site however
+  many times the site was migrated. It lives in `studio/vault/` now, and
+  `test_fixture_import.py` refuses an export inside the package.
 - **The Studio pages could not be reached at `/vault`.** A page's stored `route` is relative to
   the app route — the built app mounts at `createWebHistory('/' + app.route)` and matches
   `/import` after that base — but both pages stored `/vault/import` and `/vault/home`, i.e. the

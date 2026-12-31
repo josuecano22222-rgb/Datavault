@@ -42,6 +42,15 @@ def package() -> Path:
 	return Path(frappe.get_app_path("datavault"))
 
 
+def source_root() -> Path:
+	"""The app's repository root (`apps/datavault`), where `studio/` lives.
+
+	`frappe.studio.sync` reads `get_app_source_path(app, "studio")`, and that helper is
+	`get_app_path(app, "..")`: a Studio app belongs beside the package, not inside it.
+	"""
+	return package().parent
+
+
 def shipped_documents() -> list[tuple[str, str]]:
 	"""`(doctype, name)` for every standard document in this app's fixture tree."""
 
@@ -87,7 +96,7 @@ def shipped_studio_apps() -> dict[str, dict]:
 	"""`{app name: app document}` for every exported Studio app in this app."""
 
 	found = {}
-	for folder in sorted((package() / "studio").iterdir()):
+	for folder in sorted((source_root() / "studio").iterdir()):
 		path = folder / f"{folder.name}.json"
 		if path.is_file():
 			found[folder.name] = json.loads(path.read_text(encoding="utf-8"))
@@ -96,7 +105,7 @@ def shipped_studio_apps() -> dict[str, dict]:
 
 def shipped_studio_pages(app_name: str) -> list[dict]:
 	pages = []
-	for path in sorted((package() / "studio" / app_name / "studio_page").glob("*/*.json")):
+	for path in sorted((source_root() / "studio" / app_name / "studio_page").glob("*/*.json")):
 		pages.append(json.loads(path.read_text(encoding="utf-8")))
 	return pages
 

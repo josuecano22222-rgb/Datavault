@@ -52,7 +52,8 @@ Page, a shortcut to the **Vault Dashboard**, six number cards, four charts, thre
 quick lists, and link cards. Filtered shortcuts use the framework's own
 `stats_filter`, so the number under the shortcut and the list it opens are the same
 filter, and both are permission-checked. A **Vault** app built in Frappe Studio
-ships in `studio/vault/` and is served at `/vault`; `bench migrate` imports it and
+ships in `studio/vault/` (at the app's source root, where the framework looks for it) and is served
+at `/vault`; `bench migrate` imports it and
 `bench build` bundles it, and it reads the same APIs as the Desk.
 
 The console and search page use Vue single-file components bundled by Frappe;

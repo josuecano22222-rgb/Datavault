@@ -19,7 +19,7 @@ APP = Path(__file__).resolve().parent.parent
 PACKAGE = APP / "datavault"
 WORKSPACE = PACKAGE / "workspace" / "datavault_home" / "datavault_home.json"
 SIDEBAR = PACKAGE / "sidebar" / "datavault" / "datavault.json"
-STUDIO = APP / "studio"
+STUDIO = APP.parent / "studio"  # get_app_source_path(app, "studio")
 
 # DocTypes and pages this app targets but does not own.
 EXTERNAL_DOCTYPES = {"Data Import", "DocType", "Report", "Dashboard"}

@@ -29,7 +29,7 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent
 PACKAGE = APP / "datavault"
 HOOKS = APP / "hooks.py"
-STUDIO = APP / "studio"
+STUDIO = APP.parent / "studio"  # get_app_source_path(app, "studio")
 
 # frappe/model/sync.py:IMPORTABLE_DOCTYPES, version-16, second element of each pair.
 FRAMEWORK_IMPORTABLE = {
@@ -207,6 +207,32 @@ class FixtureImportTests(unittest.TestCase):
 				cards = {row["card"] for row in dashboard.get("cards") or []}
 				self.assertEqual(charts - shipped_charts, set(), "the dashboard links a chart we ship")
 				self.assertEqual(cards - shipped_cards, set(), "the dashboard links a card we ship")
+
+
+class StudioLocationTests(unittest.TestCase):
+	"""`frappe.studio.sync` reads `get_app_source_path(app, "studio")`, which is `get_app_path(app, "..")`.
+
+	The source root, not the package: for frappe itself that is the repository that holds
+	`studio/frontend`. An export written *inside* the package is never scanned, never imported and
+	never built, so `/vault` answers 404 on every site while every file looks right — which is
+	what a real site did before this test existed.
+	"""
+
+	def test_the_studio_folder_sits_beside_the_package(self):
+		self.assertTrue(STUDIO.is_dir(), "studio/ must sit at the app source root")
+		self.assertFalse(
+			(PACKAGE / "studio").exists(),
+			"a studio/ inside the package is never read: get_app_source_path() is one level up",
+		)
+
+	def test_each_exported_app_is_a_folder_named_for_its_document(self):
+		folders = [path for path in sorted(STUDIO.iterdir()) if path.is_dir()]
+		self.assertTrue(folders, "this app ships a Studio app")
+		for folder in folders:
+			with self.subTest(app=folder.name):
+				path = folder / f"{folder.name}.json"
+				self.assertTrue(path.is_file(), f"{folder.name}/{folder.name}.json is what the sync opens")
+				self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["doctype"], "Studio App")
 
 
 class StudioRouteTests(unittest.TestCase):

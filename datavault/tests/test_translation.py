@@ -180,7 +180,7 @@ class DirectionalStyleTests(unittest.TestCase):
 		values are evaluated against that scope, so `{{ t('…') }}` would resolve to nothing and the
 		label would render empty. The Desk surfaces that carry the same information are translated.
 		"""
-		for path in sorted(APP.glob("studio/*/studio_page/*/*.json")):
+		for path in sorted(APP.parent.glob("studio/*/studio_page/*/*.json")):
 			body = path.read_text(encoding="utf-8")
 			with self.subTest(page=path.parent.name):
 				self.assertNotIn("{{ t(", body, f"{path} binds a translator Studio does not have")

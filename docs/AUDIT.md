@@ -50,6 +50,7 @@ marked inline.
 | `AVAIL-001` | DDL failure aborted `bench migrate` | **fixed** — per-index transaction, logged error, printed statements, `strict=True` for CI | `tests/test_index_install.py` |
 | `ERR-001` | `pg_trgm` failure swallowed | **fixed** — the database's own error is logged | `tests/test_index_install.py::test_the_reason_pg_trgm_is_missing_is_logged` |
 | `UI-001` | Studio deep links unverified | **fixed and diagnosed** — see the correction under §5: the pages stored the app route twice | `test_fixture_import.py::StudioRouteTests` |
+| `STUDIO-002` | *(found on a real CI site, not in this audit)* the exported Studio app sat in `datavault/studio/`, which `frappe.studio.sync` never reads — `get_app_source_path(app, "studio")` is one level above the package | **fixed** — moved to `studio/` at the app source root; `/vault` answered 404 on every migrated site until then | `test_fixture_import.py::StudioLocationTests`, CI browser test |
 | `ERR-002` | "one silent row skip" | **withdrawn** — see the correction under §3: the flagged line is the CSV encoding fallback | `import_utils.py:115` |
 | `TEST-001` | no fixture-import contract test | **added** | `tests/test_fixture_import.py` |
 | `TEST-002` | no coverage gate | **added** — the source job runs `--cov-fail-under=74` | `.github/workflows/ci.yml` |
@@ -197,6 +198,12 @@ import page degrades to an explained error rather than a dead panel when the ser
 
 **Gaps.**
 
+- `STUDIO-002` (HIGH, **found after the audit, on a migrated CI site**): the app shipped at
+  `datavault/studio/vault/`, inside the Python package, and the framework reads
+  `get_app_source_path(app, "studio")` — `get_app_path(app, "..")`, the repository root. Nothing
+  imported the app, so `/vault` was 404 for every site, migrated or not. The audit's §6.3 said
+  the folder was "the right one"; on a real site it was not, and only a browser request could
+  show it.
 - `UI-001` (MEDIUM, **diagnosed after the audit**): the missing `router.ts` was a red herring — a router file is
   optional, and the built app derives one route per **page record** (`app_router.ts::getPageRoutes`, `path:
   page.route`) under `createWebHistory('/' + app.route)`. Because the two pages stored `/vault/home` and

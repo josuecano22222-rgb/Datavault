@@ -101,12 +101,15 @@ the files with each other and never ask whether Frappe reads the folder at all.
 
 Frappe v16.60 moved Studio into the framework: it is a page builder that stores apps as
 `Studio App` and `Studio Page` records and serves them at their own routes. This app ships one,
-as a **standard** app, in `studio/vault/`:
+as a **standard** app, in `studio/vault/` — at the app's source root, beside the Python package,
+because `frappe.studio.sync` reads `get_app_source_path(app, "studio")`, i.e. one level above the
+package (`get_app_path(app, "..")`). An export written inside the package is never scanned: no
+import, no build, and `/vault` answers 404 on every site.
 
 ```text
-datavault/studio/vault/vault.json                                  Studio App (route: vault)
-datavault/studio/vault/studio_page/vault_home/vault_home.json       Studio Page (/home)   -> /vault
-datavault/studio/vault/studio_page/import_cockpit/import_cockpit.json  Studio Page (/import) -> /vault/import
+studio/vault/vault.json                                            Studio App (route: vault)
+studio/vault/studio_page/vault_home/vault_home.json                Studio Page (/home)   -> /vault
+studio/vault/studio_page/import_cockpit/import_cockpit.json        Studio Page (/import) -> /vault/import
 ```
 
 A page's stored `route` is **relative to the app route**, and the URL is the two joined. The
@@ -153,7 +156,7 @@ the Studio app shows the same status and links to the controls. It is also not a
 for the DocType forms — an entry with eight link fields is better served by the Desk form than
 by a hand-laid-out block tree.
 
-**Turning it off.** It is one folder. Delete `datavault/studio/` and run `bench migrate`; the
+**Turning it off.** It is one folder. Delete `studio/` and run `bench migrate`; the
 framework removes orphaned standard apps and pages whose files are gone
 (`frappe.studio.sync.remove_orphaned_apps_and_pages`).
 
