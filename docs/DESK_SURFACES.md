@@ -75,15 +75,23 @@ job would be a link to a snapshot that goes stale on the next batch.
 
 ## 4. What `bench migrate` imports, and what it does not
 
-Frappe imports an app's standard documents from folder names it chooses, and the two walks are
+Frappe imports an app's standard documents from folder names it chooses, and the walks are
 narrow. `frappe.model.sync.sync_for` walks each module for `IMPORTABLE_DOCTYPES` plus any DocType
 an app adds with `hooks.importable_doctypes`, then walks the app root for `APP_ROOTED_DOCTYPES`
-only (dock, sidebar). **Number Card, Dashboard Chart and Dashboard are in neither list**: since
-v15 the framework reads those three from the pre-export names (`number card/`,
-`dashboard chart/`, `<module>_dashboard/`) via `frappe.utils.dashboard.sync_dashboards`. This app
-ships the layout an export writes — `number_card/`, `dashboard_chart/`, `dashboard/` — and
-therefore declares the three doctypes in `hooks.importable_doctypes`. The order in that list is
-the import order, and it matters: the dashboard links cards and charts, so they must exist first.
+only (dock, sidebar). **Number Card and Dashboard Chart are in neither list**: since v15 the
+framework reads them from the pre-export names (`number card/`, `dashboard chart/`) via
+`frappe.utils.dashboard.sync_dashboards`, while this app ships the layout the exporter writes
+(`number_card/`, `dashboard_chart/`). It therefore declares those two in
+`hooks.importable_doctypes`, in import order, so the cards and charts exist before the dashboard
+that links them.
+
+**The Dashboard is the exception, and it takes two names to keep.** `sync_dashboards` reads it
+from `<module>_dashboard/`, and `frappe.model.sync.remove_orphan_entities` deletes a standard
+Dashboard unless `create_entity_file_map` finds its file under a folder matching `*_dashboard`.
+A dashboard in a plain `dashboard/` folder is therefore imported by the sync and deleted by the
+reaper **in the same migrate** — cards and charts survive, the dashboard never appears, and Desk
+answers "No dashboard named Datavault Overview". This app ships
+`datavault/datavault_dashboard/datavault_overview/…`, which is the one name both walks accept.
 
 `datavault/tests/test_fixture_import.py` carries both framework lists and fails when a shipped
 fixture folder is in neither, which is the check the surface tests could not make: they compare

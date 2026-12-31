@@ -44,7 +44,7 @@ marked inline.
 
 | ID | Was | Now | Proof |
 | --- | --- | --- | --- |
-| `DAT-001` | the 11 standard documents were never imported | **fixed** — `importable_doctypes = ["Number Card", "Dashboard Chart", "Dashboard"]`; a replay of `frappe.model.sync.get_doc_files` over the tree finds 26 module documents with the hook and 15 without | `hooks.py`, `tests/test_fixture_import.py` (fails with `dashboard`, `dashboard_chart`, `number_card` when the hook is removed) |
+| `DAT-001` | the 11 standard documents were never imported | **fixed — and it had a second half the audit missed.** The hook imports the cards and charts; the Dashboard also needed its folder renamed to `datavault_dashboard/`, because `remove_orphan_entities` deletes a standard Dashboard whose file is not under `*_dashboard`. Proved on a real CI site: with the hook alone the check reported **17 of 18 documents, missing: Dashboard Datavault Overview**; with the rename, all 18. | `hooks.py`, `datavault_dashboard/`, `tests/test_fixture_import.py::test_a_standard_dashboard_sits_where_the_orphan_reaper_looks`, CI `verify_install` |
 | `DEP-001` | Upgrading omitted `bench migrate` | **fixed** — Installation and Upgrading name it in bold and say what it creates | `README.md` |
 | `DEP-002` | no way to ask a site whether it is complete | **added** — `datavault.checks.verify_install` prints and returns one line per surface and never writes | `datavault/checks.py`, `tests/test_install_checks.py` |
 | `AVAIL-001` | DDL failure aborted `bench migrate` | **fixed** — per-index transaction, logged error, printed statements, `strict=True` for CI | `tests/test_index_install.py` |
@@ -244,7 +244,7 @@ mechanisms. Reading the framework:
 | Studio App / Page | `<app>/studio/<app>/…` (`after_migrate` → `frappe.studio.sync`) | `datavault/studio/vault/…` | ✅ **after migrate** |
 | **Number Card** | `sync_dashboards()` → `<module>/number card/` | `<module>/number_card/` | ❌ |
 | **Dashboard Chart** | `sync_dashboards()` → `<module>/dashboard chart/` | `<module>/dashboard_chart/` | ❌ |
-| **Dashboard** | `sync_dashboards()` → `<module>/<module>_dashboard/` | `<module>/dashboard/` | ❌ |
+| **Dashboard** | `sync_dashboards()` → `<module>/<module>_dashboard/` **and** the orphan reaper only keeps `*_dashboard/` | `<module>/dashboard/` → renamed to `<module>/datavault_dashboard/` in 2.3.3 | ❌ before, ✅ after |
 
 Evidence, `verified-frappe`:
 
@@ -261,11 +261,13 @@ Evidence, `verified-frappe`:
   `<module>_dashboard` name) and `erpnext/accounts/number_card/…`.
 
 **Consequence (what the operator sees).** 11 standard documents are absent from every site: 6 number cards,
-4 dashboard charts, 1 dashboard. Opening the dashboard gives *"No dashboard named Datavault Overview"*; the
+4 dashboard charts, 1 dashboard. (A real CI site later showed that the hook alone produces the cards and
+charts but not the dashboard: the reaper deletes it. Both halves are in 2.3.3.) Opening the dashboard gives *"No dashboard named Datavault Overview"*; the
 workspace's card and chart blocks render empty, and `test_desk_surfaces.py` cannot see it because it checks the
 *files*, not whether Frappe imports them (`TEST-001`).
 
-**Minimal fix (not applied — audit only).** One line in `datavault/hooks.py`, using the framework's own walker:
+**Minimal fix (applied in 2.3.3).** One line in `datavault/hooks.py`, using the framework's own walker,
+plus the folder rename described below it:
 
 ```python
 importable_doctypes = ["Number Card", "Dashboard Chart", "Dashboard"]
@@ -436,7 +438,11 @@ IDs are stable; severity is CRITICAL / HIGH / MEDIUM / LOW / INFO; priority is P
   does not walk, and does not declare the `importable_doctypes` hook that would make it.
 - **Impact:** 3 of the advertised Desk surfaces are dead (dashboard, cards, charts); the workspace looks broken
   to a new user even though the engine works.
-- **Fix:** `importable_doctypes = ["Number Card", "Dashboard Chart", "Dashboard"]` in `hooks.py`; document it.
+- **Fix:** `importable_doctypes = ["Number Card", "Dashboard Chart"]` in `hooks.py`, and the dashboard's
+folder renamed to `datavault_dashboard/`. The second half was found on a real site, not in the audit:
+`remove_orphan_entities` deletes a standard Dashboard unless `create_entity_file_map` finds its file
+under a folder matching `*_dashboard`, so the hook alone gave 17 of 18 documents with exactly the
+Dashboard missing.
 - **Validation:** after `bench migrate`: `frappe.db.exists("Dashboard","Datavault Overview")` truthy and
   `frappe.db.count("Number Card") >= 6`; plus new bench-free test `test_fixture_import.py` (below).
 - **Depends on:** nothing. **Priority:** **P0**, **Severity:** **HIGH**.

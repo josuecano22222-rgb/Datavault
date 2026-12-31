@@ -32,7 +32,7 @@ MODULE_FOLDERS = {
 	"print_format": "Print Format",
 	"number_card": "Number Card",
 	"dashboard_chart": "Dashboard Chart",
-	"dashboard": "Dashboard",
+	"datavault_dashboard": "Dashboard",
 }
 APP_FOLDERS = {"dock": "Dock"}
 

@@ -201,7 +201,7 @@ def dashboard_charts():
 def dashboards():
 	return {
 		doc["dashboard_name"]: doc
-		for doc in (load(path) for path in sorted((PACKAGE / "dashboard").glob("*/*.json")))
+		for doc in (load(path) for path in sorted((PACKAGE / "datavault_dashboard").glob("*/*.json")))
 	}
 
 

@@ -6,13 +6,15 @@ No DocType, column, validation, or import-contract change. Two surfaces that shi
 never reached an installed site, and this release is what puts them there.
 
 - **The six number cards, the four Dashboard Charts and the Vault Dashboard were never
-  imported.** They were files and nothing else: Frappe v16 walks `IMPORTABLE_DOCTYPES` on
-  migrate and reads Number Card, Dashboard Chart and Dashboard from neither that list nor the
-  app root — `sync_dashboards` still expects the pre-export names (`number card/`,
-  `dashboard chart/`, `<module>_dashboard/`), and this app ships the layout an export writes.
-  `hooks.importable_doctypes` now names the three doctypes, so `bench migrate` imports all
-  eleven documents on every site, in import order: cards, charts, then the dashboard that links
-  them. A site that had already run `bench migrate` gets them on the next one.
+  imported.** Two framework rules, not one. `frappe.model.sync` walks `IMPORTABLE_DOCTYPES` and
+  reads Number Card and Dashboard Chart from neither that list nor the app root —
+  `sync_dashboards` still expects the pre-export names (`number card/`, `dashboard chart/`),
+  while this app ships the export layout. `hooks.importable_doctypes` now names those two, so
+  the cards and charts arrive on every migrate, before the dashboard that links them. The
+  Dashboard itself needed its folder renamed: `remove_orphan_entities` deletes a standard
+  Dashboard unless its file sits under a folder matching `*_dashboard`, so a dashboard imported
+  from `dashboard/` was created by the sync and deleted by the reaper in the same migrate. It
+  lives in `datavault_dashboard/` now, which is also where `sync_dashboards` looks.
 - **The Studio pages could not be reached at `/vault`.** A page's stored `route` is relative to
   the app route — the built app mounts at `createWebHistory('/' + app.route)` and matches
   `/import` after that base — but both pages stored `/vault/import` and `/vault/home`, i.e. the

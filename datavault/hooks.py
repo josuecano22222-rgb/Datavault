@@ -112,16 +112,21 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # Standard documents that Frappe would otherwise never import.
 #
 # `frappe.model.sync.IMPORTABLE_DOCTYPES` lists the doctypes a migrate walks by default, and
-# Number Card, Dashboard Chart and Dashboard are not among them: since v15 the framework reads
-# those three only from the pre-export folder names (`number card/`, `dashboard chart/`,
-# `<module>_dashboard/`) via `frappe.utils.dashboard.sync_dashboards`. This app ships the modern
-# export layout (`number_card/`, `dashboard_chart/`, `dashboard/`), so it declares the doctypes
-# here and `get_doc_files` scrubs the names into exactly those folders.
+# Number Card and Dashboard Chart are not among them: since v15 the framework reads those two
+# only from the pre-export folder names (`number card/`, `dashboard chart/`) via
+# `frappe.utils.dashboard.sync_dashboards`. This app ships the export layout the editor and the
+# exporter write (`number_card/`, `dashboard_chart/`), so it declares the doctypes here and
+# `get_doc_files` scrubs the names into exactly those folders.
 #
 # Order is import order: the six cards and four charts are inserted before the dashboard that
-# links to them. All eleven documents carry `is_standard: 1`, which keeps Frappe's orphan reaper
-# from touching them while their files exist.
-importable_doctypes = ["Number Card", "Dashboard Chart", "Dashboard"]
+# links to them, which `sync_dashboards` reads from `datavault_dashboard/`.
+#
+# The Dashboard is deliberately not in this list. `frappe.model.sync.remove_orphan_entities`
+# treats a standard Dashboard as an orphan unless its file sits under a folder matching
+# `*_dashboard` (`create_entity_file_map`), so a dashboard imported from `dashboard/` is created
+# by the sync and deleted by the reaper in the same migrate: cards and charts stay, the dashboard
+# never appears. `datavault_dashboard/` is the one folder name that satisfies both walks.
+importable_doctypes = ["Number Card", "Dashboard Chart"]
 
 # Jinja
 # ----------

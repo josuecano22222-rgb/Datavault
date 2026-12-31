@@ -65,8 +65,11 @@ FRAMEWORK_APP_ROOTED = {"dock", "sidebar"}
 # for every installed app, so this folder is read by name rather than by doctype.
 STUDIO_FOLDER = "studio"
 
-# frappe/utils/dashboard.py: the three paths `sync_dashboards` reads, with the legacy names.
-LEGACY_DASHBOARD_FOLDERS = {"number_card", "dashboard_chart", "dashboard"}
+# frappe/utils/dashboard.py: `make_records_in_module` reads `<module>_dashboard/`,
+# `dashboard chart/` and `number card/`. frappe/model/sync.py: `create_entity_file_map` recognises
+# a standard Dashboard only under a folder matching `*_dashboard`, and `remove_orphan_entities`
+# deletes one that it does not recognise.
+DASHBOARD_FOLDER_SUFFIX = "_dashboard"
 
 
 def scrub(value: str) -> str:
@@ -105,14 +108,19 @@ def readable_folders() -> dict[str, str]:
 
 
 def unreadable(folders: dict[str, str], hook: list[str]) -> list[str]:
-	"""Folders Frappe would walk past: not importable, not app-rooted, not a Studio app."""
+	"""Folders Frappe would walk past: not importable, not app-rooted, not a Studio app, not a
+	dashboard folder — the last of which `sync_dashboards` reads and the orphan reaper keeps."""
 	allowed = FRAMEWORK_IMPORTABLE | FRAMEWORK_APP_ROOTED | {STUDIO_FOLDER}
 	allowed |= {scrub(doctype) for doctype in hook}
 	return [
 		f"{name} ({label})"
 		for name, label in sorted(folders.items())
-		if name not in allowed and scrub(name) not in allowed
+		if name not in allowed and scrub(name) not in allowed and not is_dashboard_folder(name)
 	]
+
+
+def is_dashboard_folder(name: str) -> bool:
+	return scrub(name).endswith(DASHBOARD_FOLDER_SUFFIX)
 
 
 def documents(folder: Path) -> dict[str, dict]:
@@ -135,7 +143,7 @@ class FixtureImportTests(unittest.TestCase):
 	def test_the_hook_declares_the_three_doctypes_the_framework_skips(self):
 		self.assertEqual(
 			declared_importable_doctypes(),
-			["Number Card", "Dashboard Chart", "Dashboard"],
+			["Number Card", "Dashboard Chart"],
 			"order is import order: the cards and charts must exist before the dashboard that links them",
 		)
 
@@ -166,10 +174,33 @@ class FixtureImportTests(unittest.TestCase):
 						f"{name} must sit in {folder.name}/{scrub(name)}/{scrub(name)}.json",
 					)
 
+	def test_a_standard_dashboard_sits_where_the_orphan_reaper_looks(self):
+		"""A dashboard anywhere else is imported and then deleted in the same migrate.
+
+		`create_entity_file_map` searches `*_dashboard` for a standard Dashboard and
+		`remove_orphan_entities` deletes what it did not find there. This app learned that from a
+		real site: cards and charts survived, the dashboard never appeared, and Desk answered
+		"No dashboard named Datavault Overview".
+		"""
+
+		dashboards = {}
+		for folder in PACKAGE.iterdir():
+			if folder.is_dir():
+				for name, doc in documents(folder).items():
+					if doc["doctype"] == "Dashboard":
+						dashboards[name] = folder.name
+		self.assertTrue(dashboards, "this app ships a dashboard")
+		for name, folder in dashboards.items():
+			with self.subTest(dashboard=name):
+				self.assertTrue(
+					is_dashboard_folder(folder),
+					f"{name} sits in {folder}/; the reaper only keeps a standard Dashboard under *{DASHBOARD_FOLDER_SUFFIX}/",
+				)
+
 	def test_the_dashboard_links_documents_this_app_ships(self):
 		shipped_charts = set(documents(PACKAGE / "dashboard_chart"))
 		shipped_cards = set(documents(PACKAGE / "number_card"))
-		for path in sorted((PACKAGE / "dashboard").glob("*/*.json")):
+		for path in sorted((PACKAGE / "datavault_dashboard").glob("*/*.json")):
 			dashboard = json.loads(path.read_text(encoding="utf-8"))
 			with self.subTest(dashboard=dashboard["name"]):
 				charts = {row["chart"] for row in dashboard.get("charts") or []}
@@ -259,6 +290,10 @@ class NegativeControlTests(unittest.TestCase):
 
 	def test_the_hook_makes_the_same_folder_readable(self):
 		self.assertEqual(unreadable({"number_card": "module"}, ["Number Card"]), [])
+
+	def test_a_plain_dashboard_folder_is_not_what_the_reaper_reads(self):
+		self.assertEqual(unreadable({"dashboard": "module"}, []), ["dashboard (module)"])
+		self.assertEqual(unreadable({"datavault_dashboard": "module"}, []), [])
 
 	def test_a_page_route_that_repeats_the_app_route_is_a_failure_shape(self):
 		route, app_route = "/vault/import", "vault"
