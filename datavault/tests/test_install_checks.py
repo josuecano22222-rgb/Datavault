@@ -181,8 +181,13 @@ class InstallCheckTests(unittest.TestCase):
 
 	def test_an_imported_but_unbuilt_studio_app_is_named(self):
 		module = self.load(self.a_complete_site())
+		# Whether this checkout has a built bundle depends on who built it, so the answer is set.
+		module.studio_bundle = lambda name: {
+			"built": False,
+			"manifest": f"public/app_builds/{name}/.vite/manifest.json",
+		}
 		report, output = self.run_check(module)
-		self.assertFalse(report["studio"]["apps"]["vault"]["built"], "this checkout has no built bundle")
+		self.assertFalse(report["studio"]["apps"]["vault"]["built"])
 		self.assertIn("not built: run bench build --app datavault", output)
 		self.assertTrue(report["ok"], "an unbuilt bundle is a warning, not an incomplete install")
 
