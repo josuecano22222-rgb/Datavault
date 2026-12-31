@@ -228,14 +228,19 @@ jobs:
         if: always() && matrix.main
         working-directory: /home/runner/frappe-bench
         run: |
+          emit() {
+            local text="$1"
+            text=${text//'%'/'%25'}
+            text=${text//$'\n'/'%0A'}
+            text=${text//$'\r'/''}
+            printf '%s\n' "$text"
+          }
           report=$(bench --site test_site execute datavault.checks.verify_install 2>&1 | tail -n 20 || true)
-          report=${report//'%'/'%25'}
-          report=${report//$'\n'/'%0A'}
-          echo "::notice title=verify_install::${report}"
-          log=$(tail -n 30 serve.log 2>/dev/null || true)
-          log=${log//'%'/'%25'}
-          log=${log//$'\n'/'%0A'}
-          echo "::notice title=serve.log::${log}"
+          echo "::error title=verify_install::$(emit "$report")"
+          built=$(ls -la apps/datavault/datavault/public/app_builds/vault/.vite/ 2>&1 | tail -n 5 || true)
+          echo "::error title=vault bundle::$(emit "$built")"
+          log=$(tail -n 40 serve.log 2>/dev/null || echo "no serve.log")
+          echo "::error title=serve.log::$(emit "$log")"
         shell: bash
 
       - name: Summarize Browser Failures
