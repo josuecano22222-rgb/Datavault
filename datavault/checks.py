@@ -119,8 +119,29 @@ def studio_bundle(app_name: str) -> dict:
 	out loud rather than debugging from a blank page.
 	"""
 
-	path = package() / "public" / "app_builds" / app_name / ".vite" / "manifest.json"
-	return {"built": path.is_file(), "manifest": path.relative_to(package()).as_posix()}
+	for path in _bundle_paths(app_name):
+		if path.is_file():
+			return {"built": True, "manifest": str(path)}
+	return {"built": False, "manifest": str(_bundle_paths(app_name)[0])}
+
+
+def _bundle_paths(app_name: str) -> list[Path]:
+	"""Where a standard Studio app's bundle can be: the app's public folder, or the bench assets.
+
+	`bench build` writes into the app's `public/app_builds/`, and afterwards syncs that folder into
+	`sites/assets/<app>/`, so which of the two exists depends on how far the build got. Asking only
+	one of them told operators a working site was "not built".
+	"""
+
+	paths = [package() / "public" / "app_builds" / app_name / ".vite" / "manifest.json"]
+	try:
+		bench = Path(frappe.utils.get_bench_path())
+	except Exception:
+		return paths
+	paths.append(
+		bench / "sites" / "assets" / "datavault" / "app_builds" / app_name / ".vite" / "manifest.json"
+	)
+	return paths
 
 
 def studio_report() -> dict:

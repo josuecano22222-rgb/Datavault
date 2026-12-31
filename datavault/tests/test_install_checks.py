@@ -122,6 +122,40 @@ class InstallCheckTests(unittest.TestCase):
 			report = module.verify_install()
 		return report, out.getvalue()
 
+	def test_a_bundle_synced_to_the_bench_assets_counts_as_built(self):
+		"""`bench build` syncs the app's public folder into sites/assets, so ask both places.
+
+		Asking only the app's own `public/app_builds/` told operators a working site was "not
+		built" — the pages rendered from the synced copy the whole time.
+		"""
+
+		import tempfile
+
+		module = self.load(FakeDb())
+		with tempfile.TemporaryDirectory() as bench:
+			manifest = (
+				Path(bench)
+				/ "sites"
+				/ "assets"
+				/ "datavault"
+				/ "app_builds"
+				/ "vault"
+				/ ".vite"
+				/ "manifest.json"
+			)
+			manifest.parent.mkdir(parents=True)
+			manifest.write_text("{}", encoding="utf-8")
+			sys.modules["frappe"].utils = types.SimpleNamespace(get_bench_path=lambda: bench)
+			self.assertTrue(module.studio_bundle("vault")["built"])
+
+	def test_a_bundle_that_exists_nowhere_is_reported_missing(self):
+		import tempfile
+
+		module = self.load(FakeDb())
+		with tempfile.TemporaryDirectory() as bench:
+			sys.modules["frappe"].utils = types.SimpleNamespace(get_bench_path=lambda: bench)
+			self.assertFalse(module.studio_bundle("vault")["built"])
+
 	def test_the_check_covers_every_surface_this_app_ships(self):
 		counts = {}
 		for doctype, _name in self.shipped():
