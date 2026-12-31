@@ -43,6 +43,7 @@ class Store:
 	def __init__(self):
 		self.rows: dict[str, dict] = {}
 		self.counter = 0
+		self.writes = 0
 
 	def insert(self, values):
 		self.counter += 1
@@ -174,6 +175,27 @@ class LedgerTests(unittest.TestCase):
 		first = len(self.store.rows)
 		self.ledger.queue()
 		self.assertEqual(len(self.store.rows), first)
+
+	def test_a_scan_that_finds_nothing_new_does_not_rewrite_the_rows(self):
+		self.two_artifacts()
+		self.ledger.queue()
+		before = self.store.writes
+		self.ledger.queue()
+		self.assertEqual(self.store.writes, before, "a page load must not write every row")
+
+	def test_an_hour_old_row_gets_its_last_seen_refreshed(self):
+		import datetime
+
+		make_artifact(self.folder / "jan.sqlite")
+		self.ledger.queue()
+		row = self.store.rows[next(iter(self.store.rows))]
+		row["last_seen"] = datetime.datetime(2026, 12, 26, 12, 0, 0)
+		self.ledger.queue()
+		self.assertEqual(row["last_seen"], now())
+
+	def two_artifacts(self):
+		make_artifact(self.folder / "jan.sqlite", rows=3)
+		make_artifact(self.folder / "feb.sqlite", rows=5)
 
 	def test_a_file_dropped_in_later_appears_on_the_next_refresh(self):
 		make_artifact(self.folder / "jan.sqlite")

@@ -65,6 +65,11 @@ READY_STATES = (DISCOVERED, CHANGED, FAILED)
 #: States that mean "this file is done" — the answer to "do not show it again".
 SETTLED_STATES = (IMPORTED,)
 
+#: How stale `last_seen` may get before a scan refreshes it. Every page load scans the folder; writing
+#: every row on every scan would be 2,000 updates for a glance at the page, and would move `modified`
+#: on rows nobody changed — which is also what the stale-claim check reads.
+LAST_SEEN_REFRESH_HOURS = 1
+
 #: An artifact claimed for import but never reported back — a worker that died, a queue that was
 #: flushed — returns to the queue after this long. Without it a crash would hide a file forever.
 STALE_IMPORT_HOURS = 6
@@ -233,9 +238,20 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 			changes["content_hash"] = None
 		elif candidate["fingerprint"] and state == MISSING:
 			changes["state"] = IMPORTED if existing.get("imported_on") else DISCOVERED
-		if state != changes.get("state", state):
+
+		changed = {
+			field: value
+			for field, value in changes.items()
+			if field != "last_seen" and str(existing.get(field) or "") != str(value or "")
+		}
+		if not changed and not _older_than(existing.get("last_seen"), now, LAST_SEEN_REFRESH_HOURS):
+			# Nothing about the file moved, so the row is left alone: `modified` stays at the moment
+			# it really changed, which is what the stale-claim check and the list view both read.
+			continue
+		changed["last_seen"] = now
+		if "state" in changed:
 			updated += 1
-		_update(existing["name"], changes)
+		_update(existing["name"], changed)
 	return {"root": scan_report.get("root"), "created": created, "updated": updated, "seen": len(seen_keys)}
 
 
@@ -292,6 +308,21 @@ def sweep(folder: Any = None) -> dict[str, Any]:
 		"stalled": stalled,
 		"present": len(seen),
 	}
+
+
+def _older_than(moment_value: Any, now: Any, hours: float) -> bool:
+	"""True when a stored timestamp is missing or older than `hours` — a refresh is due."""
+
+	try:
+		moment = get_datetime(moment_value)
+	except (TypeError, ValueError):
+		return True
+	if not moment:
+		return True
+	try:
+		return (now - moment).total_seconds() >= hours * 3600
+	except TypeError:
+		return True
 
 
 def _stale(modified: Any) -> bool:

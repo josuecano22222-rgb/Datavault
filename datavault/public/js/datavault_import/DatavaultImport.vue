@@ -228,7 +228,11 @@ async function refreshQueue(silent = false) {
 	if (!silent) state.busy = "queue";
 	state.queueError = "";
 	try {
-		state.queue = await call("datavault.api.import_queue.artifact_queue", { refresh: 1 });
+		// A silent poll reads the ledger the worker is writing; only an explicit scan re-reads the
+		// folder, so watching an import does not rescan the disk every second.
+		state.queue = await call("datavault.api.import_queue.artifact_queue", {
+			refresh: silent ? 0 : 1,
+		});
 	} catch (error) {
 		state.queueError = messageFrom(error);
 	} finally {
