@@ -59,6 +59,12 @@ never reached an installed site, and this release is what puts them there.
   link keeps its path with no page errors.
 - CI's source job now runs the stub tests under `--cov=datavault --cov-fail-under=74`: a floor,
   not a target, so a module that stops being covered at all cannot arrive unnoticed.
+- **Proved on CI, on six benches.** MariaDB 10.11/11.4/11.8 and PostgreSQL 14/16/18 each install the app,
+  migrate, run the suite, drive the Desk and Studio surfaces in a real browser, and print `verify_install`:
+  18/18 standard documents, the `vault` Studio app installed with both pages published, 12/12 search indexes,
+  the Arabic catalogue present.
+- The direction guard (Arabic is right-to-left) now skips built output — `public/app_builds/` is what
+  `bench build` writes, and its minified CSS is not source.
 
 ## 2.3.2 — 2026-12-27
 

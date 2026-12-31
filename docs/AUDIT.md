@@ -329,7 +329,7 @@ That is the second reported failure, and it is a documentation defect, not a rou
 | XSS | Non-password values containing HTML are refused (`README §API notes`); Vue escapes by default | ✅ no finding |
 | IDOR | Entry/value reads go through DocPerm; `validate_entry` reports `not_checked` instead of existence | ✅ no finding |
 | Dependency risk | `pip-audit` job green on 2.3.2; no third-party runtime dependency is declared (`pyproject.toml` has an empty `dependencies`) | ✅ no finding |
-| Secrets in repo | none found; `app_email` is a personal address (`hooks.py:5`) — cosmetic privacy nit (`DOC-002`) | LOW |
+| Secrets in repo | none found; `app_email` is the maintainer's contact (`hooks.py:5`, `pyproject.toml:4`), published since the first commit — `DOC-002` accepted, see below | LOW |
 
 No CRITICAL or HIGH security finding was established. The password-plaintext posture is a **product decision**
 with documented blast radius; it is the largest residual risk in the app and cannot be fixed without changing a
@@ -542,10 +542,35 @@ Dashboard missing.
   ratcheting upward.
 - **Priority:** **P4**, **Severity:** **LOW**.
 
-### DOC-002 — Personal email in app metadata
+### Verified on the release candidate, not just locally
 
-- **Location:** `hooks.py:5` (`app_email = "keithspence1907@outlook.com"`)
-- **Fix:** use a project address or drop the field.
+`2.3.3` is the first release whose claims were re-proved on real benches: six database lanes (MariaDB 10.11 /
+11.4 / 11.8, PostgreSQL 14 / 16 / 18) each install the app, migrate, run the suite, run the Desk + Studio
+browser tests against a served site, and print `verify_install` — which now reports, on every lane:
+
+```
+standard documents: 18/18 present
+Studio app vault (/vault): installed
+  page Import Cockpit (/import): published
+  page Vault Home (/home): published
+search indexes: 12/12 present
+Arabic catalogue: present
+```
+
+The three original faults were real and each hid the next: a `500` on the first login minutes after
+`bench clear-cache` (transient, now retried), the Studio app sitting inside the Python package where
+`frappe.studio.sync` never looks (`STUDIO-002`), and a standard Studio app being unbuildable on a fresh bench
+whose `apps/frappe/studio/frontend` has no `node_modules` (`STUDIO-003`). What the audit called "the right
+folder" in §6.3 was wrong; §6.3 is corrected above, and `StudioLocationTests` now fails any layout that puts the
+export back inside the package.
+
+
+### DOC-002 — Personal email in app metadata — **accepted, not changed**
+
+- **Location:** `hooks.py:5` (`app_email`), `pyproject.toml:4` (packaging author).
+- **Decision:** it is the maintainer's published contact and has been in the repository since the first commit;
+  rewriting it now would remove a working contact without removing the address from history. Nothing is leaked
+  that was not already public. If Datavault ever gets a project address, both fields change together.
 - **Priority:** **P4**, **Severity:** **INFO**.
 
 ### PERF-001 … PERF-003, MAIN-001, UX-001, UX-002, TEST-003 … TEST-005
