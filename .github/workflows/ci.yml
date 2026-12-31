@@ -159,15 +159,28 @@ jobs:
           pip install frappe-bench
           bench init --skip-redis-config-generation --skip-assets --frappe-branch "$FRAPPE_BRANCH" --python "$(which python)" ~/frappe-bench
 
+      # A standard Studio app is bundled with frappe's own studio frontend, a standalone package:
+      # without its node_modules the build stops with `Cannot find package 'vite'`.
+      - name: Install Studio frontend
+        working-directory: /home/runner/frappe-bench/apps/frappe/studio/frontend
+        run: |
+          set +e
+          yarn install --network-timeout 600000 > /tmp/yarn.log 2>&1
+          status=$?
+          tail -n 12 /tmp/yarn.log
+          if [ "$status" -ne 0 ]; then
+            msg=$(tail -n 25 /tmp/yarn.log | tr '\n' '|')
+            echo "::error title=yarn install::${msg}"
+            exit "$status"
+          fi
+        shell: bash
+
       - name: Install
         working-directory: /home/runner/frappe-bench
         run: |
           {
             bench get-app datavault $GITHUB_WORKSPACE
             bench setup requirements --dev
-            # A standard Studio app is bundled with frappe's own studio frontend, which is a
-            # standalone package: without its node_modules `bench build` fails on it.
-            (cd apps/frappe/studio/frontend && yarn install --silent)
             bench new-site $SITE_OPTIONS --admin-password admin test_site
             bench --site test_site install-app datavault
             bench build
