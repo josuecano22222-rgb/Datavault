@@ -626,10 +626,13 @@ Pre-commit is configured to use the following tools for checking and formatting 
 The tests that use stubs need no bench:
 
 ```bash
-pip install pytest openpyxl xlrd jinja2
-python -m pytest datavault/tests
+pip install pytest pytest-cov openpyxl xlrd jinja2
+python -m pytest datavault/tests --cov=datavault --cov-fail-under=74
 node --test datavault/tests/js/*.test.mjs
 ```
+
+The 74% floor is what these stub tests reach today; CI fails below it, so a module that stops
+being covered at all cannot arrive unnoticed.
 
 The integration tests need a Frappe v16 site:
 

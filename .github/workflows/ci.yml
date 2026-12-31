@@ -42,10 +42,14 @@ jobs:
         with:
           node-version: 24
 
+      # The stub tests replace Frappe, so this job also measures them: a floor that only ever
+      # ratchets upward catches a module that stops being covered at all. It is a floor, not a
+      # target — the bench-only suites cover the search, lane and permission paths these cannot.
       - name: Run source-only Python tests
         run: |
-          pip install pytest openpyxl xlrd jinja2
-          python -m pytest datavault/tests -ra
+          pip install pytest pytest-cov openpyxl xlrd jinja2
+          python -m pytest datavault/tests -ra \
+            --cov=datavault --cov-report=term-missing:skip-covered --cov-fail-under=74
 
       - name: Run JavaScript tests
         run: node --test datavault/tests/js/*.test.mjs

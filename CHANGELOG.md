@@ -40,6 +40,12 @@ never reached an installed site, and this release is what puts them there.
   hook fails it with exactly `dashboard`, `dashboard_chart`, `number_card`.
 - `datavault/tests/test_install_checks.py` and `datavault/tests/test_index_install.py` cover the
   check and the non-fatal index path against fake sites, so both keep working without a bench.
+- `datavault/tests/browser/studio.test.mjs` proves the routing fix where it can actually be
+  seen: `/vault` and `/vault/import` answer 200, `window.app_pages` holds the pages the migrate
+  imported, `app_home` names one of them, no stored route repeats the app route, and the deep
+  link keeps its path with no page errors.
+- CI's source job now runs the stub tests under `--cov=datavault --cov-fail-under=74`: a floor,
+  not a target, so a module that stops being covered at all cannot arrive unnoticed.
 
 ## 2.3.2 — 2026-12-27
 

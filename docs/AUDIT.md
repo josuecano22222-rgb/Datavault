@@ -52,7 +52,7 @@ marked inline.
 | `UI-001` | Studio deep links unverified | **fixed and diagnosed** — see the correction under §5: the pages stored the app route twice | `test_fixture_import.py::StudioRouteTests` |
 | `ERR-002` | "one silent row skip" | **withdrawn** — see the correction under §3: the flagged line is the CSV encoding fallback | `import_utils.py:115` |
 | `TEST-001` | no fixture-import contract test | **added** | `tests/test_fixture_import.py` |
-| `TEST-002` | no coverage gate | open — Phase 3 | — |
+| `TEST-002` | no coverage gate | **added** — the source job runs `--cov-fail-under=74` | `.github/workflows/ci.yml` |
 
 ---
 
@@ -388,7 +388,7 @@ search-equivalence helper each has an explicit "this must fail" case).
 
 - `TEST-001` (MEDIUM): **no test ties fixture directories to Frappe's import contract.** That is exactly why
   `DAT-001` shipped: `test_desk_surfaces.py` verifies widget references, never importability.
-- `TEST-002` (LOW): no coverage measurement or gate in CI.
+- `TEST-002` (LOW, **fixed in 2.3.3**): the source job now runs `--cov=datavault --cov-fail-under=74`.
 - `TEST-003` (LOW): the JS tests cover models, not components; a Vue template regression (a wrong prop name)
   is caught only by the browser job, which runs in one DB combination.
 - `TEST-004` (INFO): bench-only suites (101 skips locally) are the only place search equivalence, import lanes
@@ -406,7 +406,7 @@ search-equivalence helper each has an explicit "this must fail" case).
 | Studio app pages reachable at `/vault` | **absent until migrate**; no self-check | `DEP-001`, `DEP-002` |
 | Studio deep link `/vault/import` | **unverified**; no router file shipped | `UI-001` |
 | `importable_doctypes` hook | **commented out** (`hooks.py:113`) | `DAT-001` |
-| Coverage gate | missing | `TEST-002` |
+| Coverage gate | **added in 2.3.3** (74% floor in the source job) | `TEST-002` |
 | Diagnostic command for "is my install complete?" | missing | `DEP-002` |
 | Documented update path | incomplete (no `bench migrate`) | `DEP-001` |
 | Password encryption/masking | **deliberately** not implemented, documented | §7 |
@@ -591,7 +591,7 @@ See §3, §5, §9, §10 — informational to low, no action required for release
 
 9. `AVAIL-001` make index creation non-fatal, with the exact remedy printed.
 10. `ERR-001`/`ERR-002` log the swallowed errors and count skipped rows.
-11. `TEST-002` coverage gate in the source job; `TEST-003` one Playwright case per Vue page (search, console,
+11. ✅ `TEST-002` coverage gate in the source job (2.3.3); `TEST-003` one Playwright case per Vue page (search, console,
     import) so template regressions are caught once, not once per database.
 
 ### Phase 4 — Performance and scalability
@@ -634,9 +634,9 @@ See §3, §5, §9, §10 — informational to low, no action required for release
 
 **Verified vs unverified in this report.**
 
-**Update (2.3.3).** Eight findings are closed with tests, one is withdrawn (`ERR-002`), one is
-diagnosed differently from the audit's working theory (`UI-001`), and `TEST-002` (coverage gate)
-remains open for Phase 3. The scores in §1 move as follows: functional completeness 6 → 8,
+**Update (2.3.3).** Nine findings are closed with tests, one is withdrawn (`ERR-002`), and one
+is diagnosed differently from the audit's working theory (`UI-001`). A browser test now proves
+the Studio routing on a real site, and the source job carries a coverage floor. The scores in §1 move as follows: functional completeness 6 → 8,
 reliability 6 → 8, documentation 6 → 8, production readiness 6.5 → **8.5**, with the remaining
 gap being the bench-only evidence this sandbox cannot produce — one `bench migrate`, one
 `verify_install`, and one direct load of `/vault/import` on a real site.
