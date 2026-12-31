@@ -90,6 +90,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Vault Health",
+   "link_count": 0,
+   "link_to": "vault-health",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Vault Dashboard",
    "link_count": 0,
    "link_to": "Datavault Overview",

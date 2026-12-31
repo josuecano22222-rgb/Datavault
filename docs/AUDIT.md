@@ -152,7 +152,7 @@ per-DocType permission-query conditions (`search/engine.py:186`, `:234-237`, `:3
 | --- | --- | --- | --- |
 | `ERR-001` | LOW | `search/indexes.py:61` | `_trigram_schema()` catches **all** exceptions, rolls back, and continues with no log; an operator only sees the generic "pg_trgm is not available" print (`:107-112`), never the actual error (e.g. a lock timeout). |
 | `ERR-002` | — | `import_utils.py:115` | **withdrawn after reading the line**: it is the CSV encoding fallback (`UnicodeDecodeError` → try the next encoding), which is the correct behaviour and names the failure if no encoding fits. The only skip in the import path is `native_values.py:164`, documented and counted by its caller. |
-| `MAIN-001` | INFO | `DatavaultImport.vue` 1,519 / `DatavaultSearch.vue` 1,078 / `DatavaultConsole.vue` 1,013 | three monolith single-file components; logic that needs no reactivity already lives in `.js` models, so the risk is review cost, not correctness. |
+| `MAIN-001` | INFO | `DatavaultImport.vue` 1,519 / `DatavaultSearch.vue` 1,078 / `DatavaultConsole.vue` 970 | three monolith single-file components; logic that needs no reactivity already lives in `.js` models, so the risk is review cost, not correctness. **2.4.0 extracted the console's chart, label and sort logic into `console_model.js` and covered it with `node --test`; the remaining template split is listed in §11 as a reviewed change, not a blind one.** |
 | `ERR-003` | INFO | 7 × `except Exception` (5 outside tests) | broad but each is at a boundary (bulk enqueue, security helper, transaction retry, legacy export, index setup); acceptable, except where silent (`ERR-001`). |
 
 ---
@@ -374,14 +374,18 @@ and no benchmark artifact in the repository carries a dated, reproducible measur
 
 **Risks.**
 
-- `PERF-001` (INFO, verified-repo): `export_search_results` caps a request at `max_rows = 10000`
+**Resolved in 2.4.0.** The three items below were informational because nobody had measured them;
+`docs/PERFORMANCE.md` now carries the method and the numbers, and the README's export table states the
+ceiling instead of implying it. Original findings kept for the record:
+
+- `PERF-001` (INFO, verified-repo, **fixed in 2.4.0**): `export_search_results` caps a request at `max_rows = 10000`
   (`api/exports.py:190`) and base64-encodes XLSX to carry it through the JSON API, so the worst case is a bounded
   ~13 MB payload per request — a documented ceiling rather than an unbounded materialisation. Worth stating in the
   README next to the export table, which currently does not name it.
-- `PERF-002` (INFO): the workspace loads 37 blocks and 6 card counts on first paint; each card is a
+- `PERF-002` (INFO, **pinned in 2.4.0**): the workspace loads 37 blocks and 6 card counts on first paint; each card is a
   permission-checked `frappe.client.get_count`. On a large table this is the slowest Desk page cost; the
   framework caches it, but a cold cache means 6 counts.
-- `PERF-003` (INFO): no query-count instrumentation in the API tests, so an accidental N+1 in a future change
+- `PERF-003` (INFO, **fixed in 2.4.0**): no query-count instrumentation in the API tests, so an accidental N+1 in a future change
   would not be caught.
 
 ---
@@ -399,8 +403,10 @@ search-equivalence helper each has an explicit "this must fail" case).
 - `TEST-001` (MEDIUM): **no test ties fixture directories to Frappe's import contract.** That is exactly why
   `DAT-001` shipped: `test_desk_surfaces.py` verifies widget references, never importability.
 - `TEST-002` (LOW, **fixed in 2.3.3**): the source job now runs `--cov=datavault --cov-fail-under=74`.
-- `TEST-003` (LOW): the JS tests cover models, not components; a Vue template regression (a wrong prop name)
-  is caught only by the browser job, which runs in one DB combination.
+- `TEST-003` (LOW, **fixed in 2.4.0**): the JS tests cover models, not components; a Vue template regression
+  (a wrong prop name) is caught only by the browser job, which runs in one DB combination. Each Vue page now
+  has one case that asserts its rendered markers (hero heading, panels, bound input, the health table), plus a
+  fourth for the Vault Health page.
 - `TEST-004` (INFO): bench-only suites (101 skips locally) are the only place search equivalence, import lanes
   and DocPerm behaviour are proven; a contributor without a bench cannot run them.
 - `TEST-005` (INFO): `test_databases.py::names()` was made pagination-aware in 2.3.1 after it failed on `main`
@@ -646,13 +652,25 @@ See §3, §5, §9, §10 — informational to low, no action required for release
     `.js` models as the seam (no behaviour change).
 16. Replace the `try/except Exception` boundaries with named exceptions where the failure mode is known.
 
-### Phase 6 — Advanced enhancements
+### Phase 6 — Advanced enhancements — **shipped in 2.4.0**
 
-17. A `bench` subcommand wrapper for the importer (status/steer) so operators need not read job ids.
-18. Scheduled (opt-in) maintenance: unused values and expired Deleted Document copies, with a dry-run default.
-19. A "vault health" Desk page that renders `DEP-002`'s output and the index/pg_trgm state.
-20. Optional: `in_global_search = 0` on the password DocType behind a setting, for sites that want the stricter
-    posture without changing the field type.
+17. ✅ `bench datavault status|cleanup|purge` (`datavault/commands.py`); `status` exits 1 on an incomplete site,
+    which is the gate a deploy script wants, and both destructive commands are dry runs without `--apply`.
+18. ✅ Opt-in scheduled maintenance (`datavault/tasks.py`): `datavault_maintenance = 1` reports in the log,
+    `= 2` deletes; nothing runs when the key is absent.
+19. ✅ A Vault Health Desk page (`/desk/vault-health`) that renders the `verify_install` report — documents,
+    Studio app and pages, indexes, pg_trgm state, catalogue, counts — through `datavault.api.health.vault_health`.
+20. ✅ The stricter posture: `set-config datavault_hide_values_from_global_search 1` sets
+    `in_global_search = 0` on the Entry and every value DocType on the next migrate, and removing the key
+    restores the default. `datavault/privacy.py`.
+
+### Still open after 2.4.0
+
+- `MAIN-001`, second half: split the three Vue templates into components. The pure logic seam is done
+  (`console_model.js`, `filter_model.js`, `progress_model.js`), so what remains is template surgery that only a
+  browser can validate — worth a PR of its own rather than a blind 3,600-line change.
+- `TEST-004`: the bench-only suites (search equivalence, import lanes, DocPerm) still need a site; that is a
+  property of what they prove, not a gap that code can close.
 
 ---
 

@@ -148,6 +148,7 @@ after_install = "datavault.search.indexes.ensure_search_indexes"
 # named Datavault Overview" should say so in the migrate output, not only in the browser.
 after_migrate = [
 	"datavault.search.indexes.ensure_search_indexes",
+	"datavault.privacy.apply_global_search_posture",
 	"datavault.checks.report_after_migrate",
 ]
 
@@ -223,7 +224,13 @@ after_migrate = [
 # Scheduled Tasks
 # ---------------
 
-# scheduler_events = {
+# Opt-in scheduled maintenance: nothing runs until the site sets
+# `datavault_maintenance` in its configuration. See datavault/tasks.py.
+scheduler_events = {
+	"daily": ["datavault.tasks.daily_maintenance"],
+}
+#
+# scheduler_events_example = {
 # 	"all": [
 # 		"datavault.tasks.all"
 # 	],

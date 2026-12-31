@@ -54,6 +54,11 @@ jobs:
       - name: Run JavaScript tests
         run: node --test datavault/tests/js/*.test.mjs
 
+      # The runtime catalogue is generated from the PO; a hand-edited CSV is how a translation
+      # silently disappears.
+      - name: Check the Arabic catalogue is in step with the PO
+        run: python3 scripts/build_arabic_catalog.py --check
+
   tests:
     runs-on: ubuntu-latest
     name: Server (${{ matrix.db }} ${{ matrix.version }})
@@ -248,6 +253,10 @@ jobs:
           }
           report=$(bench --site test_site execute datavault.checks.verify_install 2>&1 | tail -n 20 || true)
           echo "::error title=verify_install::$(emit "$report")"
+          # `bench datavault status` is the operator's entry point; it has to work, and it has to
+          # agree with the check above.
+          cli=$(bench --site test_site datavault status 2>&1 | tail -n 20 || true)
+          echo "::error title=bench datavault status::$(emit "$cli")"
           built=$(ls -la apps/datavault/datavault/public/app_builds/vault/.vite/ 2>&1 | tail -n 5 || true)
           echo "::error title=vault bundle::$(emit "$built")"
           # The first traceback in the log is the cause; the later ones are the handler failing.

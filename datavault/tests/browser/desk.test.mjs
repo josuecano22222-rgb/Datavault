@@ -220,27 +220,69 @@ test("search shows text literally, exports it, and keeps it out of URLs", async 
   assert.deepEqual(pageErrors, []);
 });
 
-test("the console opens without errors", async () => {
+// TEST-003: one case per Vue page, asserting the template rendered rather than only that the
+// route opened — a wrong prop name empties a panel without raising an error, and only the browser
+// sees that. These are the three pages' own hero and panel markers.
+test("the console renders its metrics and actions", async () => {
   await page.goto(`${base}/desk/datavault-console`);
+  const console_ = page.locator(".dv-console");
+  await console_.waitFor({ timeout: 60000 });
   await page.waitForFunction(
-    () => document.body.innerText.includes("Datavault"),
+    () => document.querySelectorAll(".dv-console .dv-metric").length >= 3,
     null,
     { timeout: 60000 }
   );
-  await page.waitForTimeout(3000);
+  assert.match(
+    await page.locator(".dv-console h1").first().innerText(),
+    /vault, at a glance/i
+  );
+  for (const name of ["New entry", "Import Excel", "Export CSV"]) {
+    await page.getByRole("button", { name, exact: false }).first().waitFor();
+  }
+  await page.waitForTimeout(2000);
   assert.deepEqual(pageErrors, []);
 });
 
-test("the database import page opens without errors", async () => {
+test("the database import page renders its import panel", async () => {
   await page.goto(`${base}/desk/datavault-import`);
+  const page_ = page.locator(".dvi");
+  await page_.waitFor({ timeout: 60000 });
+  assert.match(
+    await page.locator(".dvi h1").first().innerText(),
+    /database import/i
+  );
+  for (const heading of ["Start an import", "Recent imports"]) {
+    await page.getByText(heading, { exact: false }).first().waitFor();
+  }
+  // The artifact field is bound through a prop; if that binding breaks, the label stays but the
+  // input does not render.
+  await page.locator(".dvi label.dvi-field input.dvi-input").first().waitFor();
+  await page.waitForTimeout(2000);
+  assert.deepEqual(pageErrors, []);
+});
+
+// The health page is the report `bench datavault status` prints, so it must render rows even on a
+// complete site — and say so.
+test("the health page reports the site as complete", async () => {
+  await page.goto(`${base}/desk/vault-health`);
+  await page.locator(".dv-health-page").waitFor({ timeout: 60000 });
+  const rows = page.locator(".dv-health tbody tr, .dv-health table tr");
   await page.waitForFunction(
-    () => document.body.innerText.includes("Database import"),
+    () => document.querySelectorAll(".dv-health tr").length >= 4,
     null,
     { timeout: 60000 }
   );
-  await page.waitForTimeout(3000);
-  const text = await page.evaluate(() => document.body.innerText);
-  assert.match(text, /Start an import/);
-  assert.match(text, /Recent imports/);
+  const text = await page.locator(".dv-health").first().innerText();
+  for (const label of [
+    "Version",
+    "Database",
+    "Standard documents",
+    "Search indexes",
+    "Arabic catalogue",
+  ]) {
+    assert.ok(text.includes(label), `the health page must show a ${label} row`);
+  }
+  assert.match(text, /Everything Datavault ships is present on this site\./);
+  assert.ok((await rows.count()) >= 4);
   assert.deepEqual(pageErrors, []);
 });

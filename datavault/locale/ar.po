@@ -160,6 +160,10 @@ msgstr "تطبيق المسارات"
 msgid "Apply pace"
 msgstr "تطبيق الوتيرة"
 
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Arabic catalogue"
+msgstr "الفهرس العربي"
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Artifact path on the server"
 msgstr "مسار ملف المصدر على الخادم"
@@ -402,6 +406,10 @@ msgstr "استيراد البيانات"
 #: datavault/db_import.py
 msgid "Data Import is not allowed for {0}"
 msgstr "استيراد البيانات غير مسموح لـ {0}"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Database"
+msgstr "قاعدة البيانات"
 
 #: datavault/datavault/workspace/datavault_home/datavault_home.json
 msgid "Database Import"
@@ -733,6 +741,10 @@ msgstr "يجب أن يكون كل شرط تصفية كائنًا"
 #: datavault/search/filters.py
 msgid "Every filter group must be an object"
 msgstr "يجب أن تكون كل مجموعة تصفية كائنًا"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Everything Datavault ships is present on this site."
+msgstr "كل ما يوفّره Datavault موجود على هذا الموقع."
 
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
@@ -1095,6 +1107,10 @@ msgstr "يجب أن يتراوح الحد الأقصى للصفوف بين 1 و1
 msgid "Measure this server"
 msgstr "قياس هذا الخادم"
 
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Missing"
+msgstr "مفقود"
+
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Mode"
 msgstr "الوضع"
@@ -1244,6 +1260,14 @@ msgstr "لا تحتاج هذه العملية إلى قيمة."
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "None"
 msgstr "لا شيء"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Not installed"
+msgstr "غير مثبَّت"
+
+#: datavault/api/health.py
+msgid "Not permitted"
+msgstr "غير مسموح"
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Nothing yet. Imports you start appear here with their progress."
@@ -1410,6 +1434,10 @@ msgstr "بادئة"
 msgid "Preparing…"
 msgstr "جارٍ الإعداد…"
 
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Present"
+msgstr "موجود"
+
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Preview, map & validate rows"
 msgstr "معاينة الصفوف وتعيينها والتحقق منها"
@@ -1477,6 +1505,10 @@ msgstr "قابل للقراءة"
 #: datavault/public/js/datavault_console/DatavaultConsole.vue
 msgid "Readable value types"
 msgstr "أنواع القيم القابلة للقراءة"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Reading the site…"
+msgstr "جارٍ قراءة الموقع…"
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Reason"
@@ -1656,6 +1688,10 @@ msgstr "فشل البحث. تحقق من الاستعلام وأذوناتك ث�
 msgid "Search failed. Check your filters and permissions, then try again."
 msgstr "فشل البحث. تحقق من عوامل التصفية والأذونات ثم حاول مرة أخرى."
 
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Search indexes"
+msgstr "فهارس البحث"
+
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 msgid "Search metadata could not be loaded. Check your permissions."
 msgstr "تعذر تحميل بيانات البحث الوصفية. تحقق من أذوناتك."
@@ -1804,6 +1840,10 @@ msgstr "أعمدة جدول البيانات"
 msgid "Sr"
 msgstr "الرقم التسلسلي"
 
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Standard documents"
+msgstr "المستندات القياسية"
+
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Start an import"
 msgstr "بدء استيراد"
@@ -1832,6 +1872,14 @@ msgstr "الحالة والأذونات"
 #: datavault/datavault/doctype/password_datavault/password_datavault.json
 msgid "Storing credentials as unencrypted plain text in the database"
 msgstr "تخزين بيانات الاعتماد في قاعدة البيانات كنص صريح غير مشفر"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Studio app"
+msgstr "تطبيق الاستوديو"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Studio page"
+msgstr "صفحة الاستوديو"
 
 #: datavault/public/js/datavault_search/DatavaultSearch.vue
 #: datavault/public/js/datavault_search/FilterGroup.vue
@@ -1955,6 +2003,10 @@ msgstr "يتضمن عامل التصفية شروطًا أكثر من المسم
 #: datavault/search/filters.py
 msgid "The filter nesting is too deep"
 msgstr "تداخل مجموعات التصفية أعمق من المسموح"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "The health report could not be read. Run bench migrate, then refresh."
+msgstr "تعذّرت قراءة تقرير الحالة. شغّل bench migrate ثم حدّث الصفحة."
 
 #: datavault/maintenance.py
 msgid "The number of days must be at least 1"
@@ -2092,6 +2144,10 @@ msgstr "سيعيد هذا الاستيراد قياس الخادم عند است
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "This import will run {0} lanes when it resumes."
 msgstr "سيشغّل هذا الاستيراد {0} مسارات عند استئنافه."
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "This site is missing part of Datavault. Run bench migrate, then refresh."
+msgstr "هذا الموقع يفتقد جزءًا من Datavault. شغّل bench migrate ثم حدّث الصفحة."
 
 #: datavault/public/js/datavault_import/DatavaultImport.vue
 msgid "Time left"
@@ -2354,9 +2410,17 @@ msgstr "تم نسخ القيم"
 msgid "Vault Dashboard"
 msgstr "لوحة Vault"
 
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Vault Health"
+msgstr "صحة الخزنة"
+
 #: datavault/datavault/sidebar/datavault/datavault.json
 msgid "Vault Studio"
 msgstr "استوديو Vault"
+
+#: datavault/datavault/page/vault_health/vault_health.js
+msgid "Version"
+msgstr "الإصدار"
 
 #: datavault/datavault/workspace/datavault_home/datavault_home.json
 msgid "Vue Console"

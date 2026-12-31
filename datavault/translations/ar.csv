@@ -34,6 +34,7 @@ Any,أيٌّ منها
 Apply filters,تطبيق عوامل التصفية
 Apply lanes,تطبيق المسارات
 Apply pace,تطبيق الوتيرة
+Arabic catalogue,الفهرس العربي
 Artifact path on the server,مسار ملف المصدر على الخادم
 At least one value is required to determine the Datavault type,يلزم إدخال قيمة واحدة على الأقل لتحديد نوع Datavault
 Authentication is required,المصادقة مطلوبة
@@ -93,6 +94,7 @@ DOMAIN_USERNAME_PHONE_PASSWORD,النطاق + اسم المستخدم + الها
 DOMAIN_USERNAME_PHONE_PASSWORD_IP,النطاق + اسم المستخدم + الهاتف + كلمة المرور + عنوان IP
 Data Import,استيراد البيانات
 Data Import is not allowed for {0},استيراد البيانات غير مسموح لـ {0}
+Database,قاعدة البيانات
 Database Import,استيراد قاعدة البيانات
 Database import,استيراد قاعدة البيانات
 Database import status was not found,لم يتم العثور على حالة استيراد قاعدة البيانات
@@ -169,6 +171,7 @@ Equals,يساوي
 Every bulk entry must be an object,يجب أن يكون كل سجل في الدفعة كائنًا
 Every filter condition must be an object,يجب أن يكون كل شرط تصفية كائنًا
 Every filter group must be an object,يجب أن تكون كل مجموعة تصفية كائنًا
+Everything Datavault ships is present on this site.,كل ما يوفّره Datavault موجود على هذا الموقع.
 Exact,مطابق تمامًا
 Excel import,استيراد Excel
 Exclude expression (optional),تعبير الاستبعاد (اختياري)
@@ -257,6 +260,7 @@ Match any,مطابقة أيٍّ منها
 Maximum rows,الحد الأقصى للصفوف
 Maximum rows must be between 1 and 10000.,يجب أن يتراوح الحد الأقصى للصفوف بين 1 و10000.
 Measure this server,قياس هذا الخادم
+Missing,مفقود
 Mode,الوضع
 Modified,تاريخ التعديل
 Modified from,عُدّل من
@@ -293,6 +297,8 @@ No permission,لا يوجد إذن
 No rows on this page.,لا توجد صفوف في هذه الصفحة.
 No value is needed for this operator.,لا تحتاج هذه العملية إلى قيمة.
 None,لا شيء
+Not installed,غير مثبَّت
+Not permitted,غير مسموح
 Nothing yet. Imports you start appear here with their progress.,لا شيء بعد. تظهر هنا عمليات الاستيراد التي تبدأها مع تقدّمها.
 OPERATIONS,العمليات
 OR must be followed by a search term,يجب أن يتبع OR مصطلح بحث
@@ -333,6 +339,7 @@ Plain text,نص صريح
 "Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. A specialized value is omitted when its own DocType read permission is unavailable.",تُصدّر القيم بنصها الصريح، بما فيها المسافات في كلمات المرور، وتُطبع عند توفر إذن القراءة المعتاد لسجل Datavault. تُحذف القيمة المتخصصة عند غياب إذن القراءة الخاص بنوع مستندها.
 Prefix,بادئة
 Preparing…,جارٍ الإعداد…
+Present,موجود
 "Preview, map & validate rows",معاينة الصفوف وتعيينها والتحقق منها
 Previous,السابق
 Progress,التقدّم
@@ -350,6 +357,7 @@ Range start,بداية النطاق
 Raw values and Links,القيم الخام والروابط
 Readable,قابل للقراءة
 Readable value types,أنواع القيم القابلة للقراءة
+Reading the site…,جارٍ قراءة الموقع…
 Reason,السبب
 Recent Drafts,المسودات الأخيرة
 Recent Entries,السجلات الأخيرة
@@ -393,6 +401,7 @@ Search,بحث
 Search & Specifications,البحث والمواصفات
 "Search failed. Check the query and your permissions, then try again.",فشل البحث. تحقق من الاستعلام وأذوناتك ثم حاول مرة أخرى.
 "Search failed. Check your filters and permissions, then try again.",فشل البحث. تحقق من عوامل التصفية والأذونات ثم حاول مرة أخرى.
+Search indexes,فهارس البحث
 Search metadata could not be loaded. Check your permissions.,تعذر تحميل بيانات البحث الوصفية. تحقق من أذوناتك.
 Search results,نتائج البحث
 Search scopes,نطاقات البحث
@@ -429,6 +438,7 @@ Specialized DocTypes available,أنواع المستندات المتخصصة ا
 Speed,السرعة
 Spreadsheet columns,أعمدة جدول البيانات
 Sr,الرقم التسلسلي
+Standard documents,المستندات القياسية
 Start an import,بدء استيراد
 Start import,بدء الاستيراد
 Start row id,معرّف صف البداية
@@ -436,6 +446,8 @@ Starting…,جارٍ البدء…
 Starts with,يبدأ بـ
 Status & Permissions,الحالة والأذونات
 Storing credentials as unencrypted plain text in the database,تخزين بيانات الاعتماد في قاعدة البيانات كنص صريح غير مشفر
+Studio app,تطبيق الاستوديو
+Studio page,صفحة الاستوديو
 Submitted,مُرسل
 Submitted Entries,السجلات المقدَّمة
 Suffix,لاحقة
@@ -464,6 +476,7 @@ The filter contains an unsupported field,يتضمن عامل التصفية حق
 The filter contains an unsupported operator,يتضمن عامل التصفية عملية غير مدعومة
 The filter contains too many conditions,يتضمن عامل التصفية شروطًا أكثر من المسموح
 The filter nesting is too deep,تداخل مجموعات التصفية أعمق من المسموح
+"The health report could not be read. Run bench migrate, then refresh.",تعذّرت قراءة تقرير الحالة. شغّل bench migrate ثم حدّث الصفحة.
 The number of days must be at least 1,يجب ألا يقل عدد الأيام عن 1
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل
 "The page is newer than the running server: run bench restart, and bench update if it persists.",الصفحة أحدث من الخادم العامل: شغّل bench restart، ثم bench update إذا استمر الأمر.
@@ -498,6 +511,7 @@ This import provider cannot preview an update,لا يستطيع مزوّد ال�
 This import reached its row limit,بلغ هذا الاستيراد حد الصفوف
 This import will measure the server again when it resumes.,سيعيد هذا الاستيراد قياس الخادم عند استئنافه.
 This import will run {0} lanes when it resumes.,سيشغّل هذا الاستيراد {0} مسارات عند استئنافه.
+"This site is missing part of Datavault. Run bench migrate, then refresh.",هذا الموقع يفتقد جزءًا من Datavault. شغّل bench migrate ثم حدّث الصفحة.
 Time left,الوقت المتبقي
 Tools & specifications,الأدوات والمواصفات
 Type,النوع
@@ -560,7 +574,9 @@ Value,القيمة
 Value Records,سجلات القيم
 Values copied,تم نسخ القيم
 Vault Dashboard,لوحة Vault
+Vault Health,صحة الخزنة
 Vault Studio,استوديو Vault
+Version,الإصدار
 Vue Console,وحدة تحكم Vue
 Vue search,بحث Vue
 Wait for this import to stop before retrying its failed rows,انتظر توقّف هذا الاستيراد قبل إعادة محاولة صفوفه الفاشلة
