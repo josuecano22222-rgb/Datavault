@@ -25,6 +25,25 @@ import {
 	staleNotice,
 	stateTone,
 } from "./progress_model.js";
+import {
+	actionFor,
+	artifactLine,
+	artifactReason,
+	canForget,
+	canImport,
+	folderLine,
+	folderNotice,
+	formatBytes,
+	hasBusyRows,
+	importableRows,
+	importAllLabel,
+	isBusy,
+	missingNote,
+	sectionViews,
+	stateLabel,
+	stateTone as queueTone,
+	summaryText,
+} from "./discovery_model.js";
 
 const emit = defineEmits(["ready"]);
 const POLL_MS = 1200;
@@ -65,6 +84,11 @@ const state = reactive({
 	capacity: null,
 	capacityError: "",
 	lanesDraft: "",
+	// The import folder: what it holds, what has already been imported, what has gone away.
+	queue: null,
+	queueError: "",
+	// The row whose "Forget" button is waiting for a second click.
+	forgetFor: "",
 	form: {
 		source_path: "",
 		import_type: "upsert",
@@ -192,11 +216,95 @@ async function refreshStatus() {
 	applyStatus(snapshot);
 }
 
+const discovery = computed(() => sectionViews(state.queue));
+const importable = computed(() => importableRows(state.queue));
+const importAll = computed(() => importAllLabel(importable.value.length));
+const queueSummary = computed(() => summaryText(state.queue && state.queue.counts));
+const queueFolder = computed(() => folderLine(state.queue));
+const queueNotice = computed(() => folderNotice(state.queue));
+const queueBusy = computed(() => hasBusyRows(state.queue));
+
+async function refreshQueue(silent = false) {
+	if (!silent) state.busy = "queue";
+	state.queueError = "";
+	try {
+		state.queue = await call("datavault.api.import_queue.artifact_queue", { refresh: 1 });
+	} catch (error) {
+		state.queueError = messageFrom(error);
+	} finally {
+		if (!silent && state.busy === "queue") state.busy = "";
+		state.loading = false;
+	}
+}
+
+async function queueImport(names, label) {
+	if (!names.length) return;
+	state.busy = "queue-import";
+	state.error = "";
+	state.notice = "";
+	try {
+		await call("datavault.api.import_queue.import_artifacts", {
+			names: JSON.stringify(names),
+			import_type: state.form.import_type,
+			batch_size: Number(state.form.batch_size) || 500,
+			background: 1,
+		});
+		state.notice = label;
+		await refreshQueue(true);
+		await loadJobs();
+	} catch (error) {
+		state.error = messageFrom(error);
+	} finally {
+		if (state.busy === "queue-import") state.busy = "";
+	}
+}
+
+function importDetected() {
+	const names = importable.value.map((row) => row.name);
+	return queueImport(
+		names,
+		__("Import of {0} started; the files stay listed as imported once they are done.", [
+			names.length,
+		])
+	);
+}
+
+function importRow(row) {
+	return queueImport([row.name], __("Import of {0} started.", [row.file_name]));
+}
+
+function askForget(row) {
+	state.forgetFor = state.forgetFor === row.name ? "" : row.name;
+}
+
+async function forgetRow(row) {
+	state.forgetFor = "";
+	state.busy = `forget:${row.name}`;
+	try {
+		await call("datavault.api.import_queue.forget_artifact", { name: row.name });
+		state.notice = __("Forget {0}: the next scan offers it again.", [row.file_name]);
+		await refreshQueue(true);
+	} catch (error) {
+		state.error = messageFrom(error);
+	} finally {
+		if (state.busy === `forget:${row.name}`) state.busy = "";
+	}
+}
+
+// Fill the manual form from a detected file, for the cases the folder import does not cover
+// (a dry run before committing, a different batch size).
+function useInForm(row) {
+	state.form.source_path =
+		(state.queue && state.queue.folder ? `${state.queue.folder}/` : "") + row.file_name;
+	state.notice = __("The form now points at {0}.", [row.file_name]);
+}
+
 async function refreshAll() {
 	state.busy = "refresh";
 	state.error = "";
 	try {
 		await loadJobs();
+		await refreshQueue();
 		if (state.selected) await refreshStatus();
 	} catch (error) {
 		state.error = messageFrom(error);
@@ -417,25 +525,32 @@ let ticks = 0;
 async function pollTick() {
 	state.now = Date.now();
 	if (state.polling) return;
+	ticks += 1;
 	const watching = state.selected && isActive(state.status);
-	if (!watching) {
-		// Refresh the list now and then so other jobs stay current.
-		if (ticks++ % 4 === 0) {
-			try {
-				await loadJobs();
-			} catch (error) {
-				// A failed poll keeps the last known numbers on screen.
-			}
+	if (watching) {
+		state.polling = true;
+		try {
+			await refreshStatus();
+		} catch (error) {
+			// Keep the last known numbers; the stale notice covers a silent worker.
+		} finally {
+			state.polling = false;
 		}
-		return;
+	} else if (ticks % 4 === 0) {
+		try {
+			await Promise.all([loadJobs(), refreshQueue(true)]);
+		} catch (error) {
+			// A failed poll keeps the last known list on screen.
+		}
 	}
-	state.polling = true;
-	try {
-		await refreshStatus();
-	} catch (error) {
-		// Keep the last known numbers; the stale notice covers a silent worker.
-	} finally {
-		state.polling = false;
+	// The folder changes by itself when a queued import finishes, so watch it closely while one
+	// is running: that is when the operator is waiting for the row to turn into "Imported".
+	if (queueBusy.value) {
+		try {
+			await refreshQueue(true);
+		} catch (error) {
+			// As above: the previous list stays until the next tick.
+		}
 	}
 }
 
@@ -490,6 +605,119 @@ onBeforeUnmount(() => {
 			<span>{{ state.notice }}</span>
 			<button type="button" class="dvi-dismiss" @click="state.notice = ''">×</button>
 		</div>
+
+		<section class="dvi-panel dvi-discovery">
+			<div class="dvi-panel-head">
+				<div>
+					<h2>{{ __("Databases in the import folder") }}</h2>
+					<p class="dvi-muted">
+						{{ queueFolder }}
+						<span v-if="queueSummary">— {{ queueSummary }}</span>
+					</p>
+				</div>
+				<div class="dvi-actions">
+					<button
+						class="dvi-button is-quiet"
+						type="button"
+						:disabled="state.busy === 'queue'"
+						@click="refreshQueue()"
+					>
+						{{ state.busy === "queue" ? __("Scanning…") : __("Scan now") }}
+					</button>
+					<button
+						class="dvi-button"
+						type="button"
+						:disabled="!importable.length || state.busy === 'queue-import'"
+						@click="importDetected"
+					>
+						{{ importAll }}
+					</button>
+				</div>
+			</div>
+
+			<p class="dvi-muted">
+				{{
+					__(
+						"Every database in this folder is listed here once. An import is remembered against the file, so a file that is renamed, copied, or moved back is not imported twice, and a file deleted after its import stays on record."
+					)
+				}}
+			</p>
+
+			<div v-if="queueNotice" class="dvi-alert is-warning">
+				<span>{{ queueNotice }}</span>
+			</div>
+			<div v-if="state.queueError" class="dvi-alert is-error">
+				<span>{{ state.queueError }}</span>
+				<button type="button" class="dvi-dismiss" @click="state.queueError = ''">×</button>
+			</div>
+
+			<div v-for="section in discovery" :key="section.key" class="dvi-discovery-group">
+				<h3 class="dvi-discovery-title">
+					{{ section.title }}
+					<span class="dvi-badge">{{ section.rows.length }}</span>
+				</h3>
+				<p v-if="!section.rows.length" class="dvi-muted">{{ section.empty }}</p>
+				<ul v-else class="dvi-artifacts">
+					<li v-for="row in section.rows" :key="row.name" class="dvi-artifact">
+						<div class="dvi-artifact-text">
+							<span class="dvi-artifact-name">{{ row.file_name }}</span>
+							<span class="dvi-badge" :class="`tone-${queueTone(row)}`">{{
+								stateLabel(row)
+							}}</span>
+						</div>
+						<p v-if="artifactLine(row)" class="dvi-muted">{{ artifactLine(row) }}</p>
+						<p v-if="missingNote(row)" class="dvi-muted">{{ missingNote(row) }}</p>
+						<p v-if="artifactReason(row)" class="dvi-muted">
+							{{ artifactReason(row) }}
+						</p>
+						<div class="dvi-actions">
+							<button
+								v-if="canImport(row)"
+								class="dvi-button"
+								type="button"
+								:disabled="state.busy === 'queue-import'"
+								@click="importRow(row)"
+							>
+								{{ actionFor(row).label }}
+							</button>
+							<button
+								class="dvi-button is-quiet"
+								type="button"
+								@click="useInForm(row)"
+							>
+								{{ __("Use in the form") }}
+							</button>
+							<template v-if="canForget(row)">
+								<button
+									v-if="state.forgetFor === row.name"
+									class="dvi-button is-quiet is-danger"
+									type="button"
+									:disabled="state.busy === `forget:${row.name}`"
+									@click="forgetRow(row)"
+								>
+									{{ __("Forget it") }}
+								</button>
+								<button
+									v-else
+									class="dvi-button is-quiet"
+									type="button"
+									@click="askForget(row)"
+								>
+									{{ __("Forget") }}
+								</button>
+							</template>
+						</div>
+						<p v-if="state.forgetFor === row.name" class="dvi-muted">
+							{{
+								__(
+									"Forgetting removes the record only; the database is not touched, and the file becomes importable again."
+								)
+							}}
+						</p>
+					</li>
+				</ul>
+			</div>
+		</section>
 
 		<div class="dvi-grid">
 			<section class="dvi-panel">
@@ -1003,6 +1231,67 @@ onBeforeUnmount(() => {
 	display: flex;
 	gap: 8px;
 	flex-wrap: wrap;
+}
+.dvi-discovery {
+	margin-bottom: 16px;
+}
+.dvi-discovery-group + .dvi-discovery-group {
+	margin-top: 14px;
+}
+.dvi-discovery-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 6px;
+	color: var(--dv-ink);
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.6px;
+	text-transform: uppercase;
+}
+.dvi-artifacts {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.dvi-artifact {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 10px 12px;
+	border: 1px solid var(--dv-line);
+	border-radius: 8px;
+	background: var(--dv-subtle);
+}
+.dvi-artifact p {
+	margin: 0;
+}
+.dvi-artifact-text {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.dvi-artifact-name {
+	color: var(--dv-ink);
+	font-size: 13px;
+	font-weight: 700;
+	word-break: break-all;
+}
+.dvi-badge.tone-success {
+	border-color: var(--dv-success);
+	color: var(--dv-success);
+}
+.dvi-badge.tone-warning {
+	border-color: var(--dv-warning);
+	color: var(--dv-warning);
+}
+.dvi-badge.tone-danger {
+	border-color: var(--dv-danger);
+	color: var(--dv-danger);
 }
 .dvi-grid {
 	display: grid;
