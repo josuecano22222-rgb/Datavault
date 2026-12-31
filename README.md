@@ -428,6 +428,19 @@ Log with its format, columns, and row count, but never its search text. XLSX
 export requires `openpyxl` in the
 Frappe environment.
 
+| Format | 10,000 rows, one request | Payload | Transport |
+| --- | --- | --- | --- |
+| CSV | ~55 ms of encoding | 1.7 MB | text |
+| JSON | ~20 ms of encoding | 2.7 MB | text |
+| XLSX | ~1.0 s of encoding | 361 KB, 482 KB as base64 | base64 inside the JSON response |
+
+The 10,000-row bound is the ceiling, not a target: a request above it is refused
+rather than truncated, and the numbers above are encoding cost only — measured on
+the 8-column table `scripts/export_benchmark.py` generates, with no database,
+HTTP, or permission layer. Reproduce them with
+`python3 scripts/export_benchmark.py`; `docs/PERFORMANCE.md` has the method and
+the rest of the measurements.
+
 The structured filter API accepts the same tree as `filter_groups`, for example:
 
 ```json

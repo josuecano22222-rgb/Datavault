@@ -279,6 +279,19 @@ class WorkspaceTests(unittest.TestCase):
 			with self.subTest(dashboard=name):
 				self.assertIn(name, reachable)
 
+	def test_the_first_paint_asks_for_six_counts_and_four_charts(self):
+		"""PERF-002: every number card is a permission-checked count on a cold cache.
+
+		The workspace is one document, but each card is a separate `frappe.client.get_count`
+		and each chart a separate data call. Adding a seventh card is a deliberate cost, so it
+		has to change this test as well as the fixture.
+		"""
+
+		self.assertEqual(len(self.workspace["number_cards"]), 6)
+		self.assertEqual(len(self.workspace["charts"]), 4)
+		self.assertLessEqual(len(self.workspace["shortcuts"]), 20)
+		self.assertLessEqual(len(self.workspace["links"]), 20)
+
 	def test_content_blocks_reference_widgets_the_workspace_declares(self):
 		blocks = json.loads(self.workspace["content"])
 		declared = {
