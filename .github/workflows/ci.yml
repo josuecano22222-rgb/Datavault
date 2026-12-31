@@ -210,6 +210,11 @@ jobs:
             "$CHROMIUM_PATH" --version
             # A new site opens the setup wizard instead of the Desk.
             bench --site test_site execute frappe.db.set_value --args "['Installed Application', {'app_name': 'frappe'}, 'is_setup_complete', 1]"
+            # The lifecycle migrated the site, which is what creates the Studio app; the bundle
+            # is what serves it, and `bench build` is the step that makes it. This mirrors the
+            # order README documents: migrate, then build, then restart.
+            bench --site test_site execute datavault.checks.verify_install
+            bench build --app datavault
             bench --site test_site clear-cache
             bench --site test_site serve --port 8000 --noreload > serve.log 2>&1 &
             timeout 60 bash -c 'until curl -fs http://127.0.0.1:8000/api/method/ping; do sleep 1; done'

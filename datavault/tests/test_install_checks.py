@@ -179,6 +179,13 @@ class InstallCheckTests(unittest.TestCase):
 		self.assertFalse(report["studio"]["ok"])
 		self.assertIn("Studio app vault (/vault): missing", output)
 
+	def test_an_imported_but_unbuilt_studio_app_is_named(self):
+		module = self.load(self.a_complete_site())
+		report, output = self.run_check(module)
+		self.assertFalse(report["studio"]["apps"]["vault"]["built"], "this checkout has no built bundle")
+		self.assertIn("not built: run bench build --app datavault", output)
+		self.assertTrue(report["ok"], "an unbuilt bundle is a warning, not an incomplete install")
+
 	def test_a_complete_site_keeps_the_migrate_output_quiet(self):
 		module = self.load(self.a_complete_site())
 		report, output = self.run_check(module)

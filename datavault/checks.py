@@ -101,6 +101,19 @@ def shipped_studio_pages(app_name: str) -> list[dict]:
 	return pages
 
 
+def studio_bundle(app_name: str) -> dict:
+	"""Whether `bench build` produced the bundle a standard Studio app is served from.
+
+	`bench build --app <app>` runs `after_app_build`, which builds every standard Studio app of
+	that app into `public/app_builds/<name>/`. Without it the renderer falls back to the editor's
+	own bundle, so a site that migrated but never built serves the app differently — worth saying
+	out loud rather than debugging from a blank page.
+	"""
+
+	path = package() / "public" / "app_builds" / app_name / ".vite" / "manifest.json"
+	return {"built": path.is_file(), "manifest": path.relative_to(package()).as_posix()}
+
+
 def studio_report() -> dict:
 	"""Whether the Standard Studio app and its pages exist on this site, and their routes."""
 
@@ -116,6 +129,7 @@ def studio_report() -> dict:
 			"pages": {},
 			"home": home,
 			"home_names_a_page": any(page.get("page_name") == home for page in pages),
+			**studio_bundle(name),
 		}
 		for page in pages:
 			docname = page.get("page_name")
@@ -185,6 +199,8 @@ def verify_install(expected: list[tuple[str, str]] | None = None) -> dict:
 				"published" if page["published"] else ("unpublished" if page["installed"] else "missing")
 			)
 			print(f"    page {page['title']} ({page['route']}): {page_state}")
+		if app["installed"] and not app["built"]:
+			print(f"    not built: run bench build --app datavault (expected {app['manifest']})")
 		if not app["home_names_a_page"]:
 			print(f"    app_home ({app['home']}) does not name one of its pages")
 		elif not app["home_installed"]:
