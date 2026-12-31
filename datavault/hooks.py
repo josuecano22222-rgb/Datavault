@@ -109,8 +109,19 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # automatically create page for each record of this doctype
 # website_generators = ["Web Page"]
 
-# automatically load and sync documents of this doctype from downstream apps
-# importable_doctypes = [doctype_1]
+# Standard documents that Frappe would otherwise never import.
+#
+# `frappe.model.sync.IMPORTABLE_DOCTYPES` lists the doctypes a migrate walks by default, and
+# Number Card, Dashboard Chart and Dashboard are not among them: since v15 the framework reads
+# those three only from the pre-export folder names (`number card/`, `dashboard chart/`,
+# `<module>_dashboard/`) via `frappe.utils.dashboard.sync_dashboards`. This app ships the modern
+# export layout (`number_card/`, `dashboard_chart/`, `dashboard/`), so it declares the doctypes
+# here and `get_doc_files` scrubs the names into exactly those folders.
+#
+# Order is import order: the six cards and four charts are inserted before the dashboard that
+# links to them. All eleven documents carry `is_standard: 1`, which keeps Frappe's orphan reaper
+# from touching them while their files exist.
+importable_doctypes = ["Number Card", "Dashboard Chart", "Dashboard"]
 
 # Jinja
 # ----------
@@ -127,7 +138,13 @@ get_print_format_template = ["datavault.printing.get_print_format_template"]
 # before_install = "datavault.install.before_install"
 before_install = "datavault.database.require_supported_engine"
 after_install = "datavault.search.indexes.ensure_search_indexes"
-after_migrate = "datavault.search.indexes.ensure_search_indexes"
+# Index creation never aborts a migrate (it reports what it could not create), and the second
+# hook is silent unless the migrate left a surface behind: a site that answers "No dashboard
+# named Datavault Overview" should say so in the migrate output, not only in the browser.
+after_migrate = [
+	"datavault.search.indexes.ensure_search_indexes",
+	"datavault.checks.report_after_migrate",
+]
 
 # Uninstallation
 # ------------

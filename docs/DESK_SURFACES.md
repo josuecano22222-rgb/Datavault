@@ -73,7 +73,23 @@ job would be a link to a snapshot that goes stale on the next batch.
 - **The dashboard** exists because a workspace is a page you scroll and a dashboard is a page a
   NOC can leave open. It links only assets that exist, which the test also checks.
 
-## 4. The Vault Studio app
+## 4. What `bench migrate` imports, and what it does not
+
+Frappe imports an app's standard documents from folder names it chooses, and the two walks are
+narrow. `frappe.model.sync.sync_for` walks each module for `IMPORTABLE_DOCTYPES` plus any DocType
+an app adds with `hooks.importable_doctypes`, then walks the app root for `APP_ROOTED_DOCTYPES`
+only (dock, sidebar). **Number Card, Dashboard Chart and Dashboard are in neither list**: since
+v15 the framework reads those three from the pre-export names (`number card/`,
+`dashboard chart/`, `<module>_dashboard/`) via `frappe.utils.dashboard.sync_dashboards`. This app
+ships the layout an export writes — `number_card/`, `dashboard_chart/`, `dashboard/` — and
+therefore declares the three doctypes in `hooks.importable_doctypes`. The order in that list is
+the import order, and it matters: the dashboard links cards and charts, so they must exist first.
+
+`datavault/tests/test_fixture_import.py` carries both framework lists and fails when a shipped
+fixture folder is in neither, which is the check the surface tests could not make: they compare
+the files with each other and never ask whether Frappe reads the folder at all.
+
+## 5. The Vault Studio app
 
 Frappe v16.60 moved Studio into the framework: it is a page builder that stores apps as
 `Studio App` and `Studio Page` records and serves them at their own routes. This app ships one,
@@ -81,16 +97,26 @@ as a **standard** app, in `studio/vault/`:
 
 ```text
 datavault/studio/vault/vault.json                                  Studio App (route: vault)
-datavault/studio/vault/studio_page/vault_home/vault_home.json       Studio Page (/vault/home)
-datavault/studio/vault/studio_page/import_cockpit/import_cockpit.json  Studio Page (/vault/import)
+datavault/studio/vault/studio_page/vault_home/vault_home.json       Studio Page (/home)   -> /vault
+datavault/studio/vault/studio_page/import_cockpit/import_cockpit.json  Studio Page (/import) -> /vault/import
 ```
+
+A page's stored `route` is **relative to the app route**, and the URL is the two joined. The
+built app does `createWebHistory('/' + app.route)` and gives every page the stored `route` as its
+vue-router path (`studio/frontend/src/runtime/router/app_router.ts`), so a page stored as
+`/vault/import` would only match `/vault/vault/import` and the real URL would render the app's
+Not Found page. The editor generates routes that way too — `camel_case_to_kebab_case(title)` with
+a leading slash and no prefix — and `test_fixture_import.py` now refuses a shipped route that
+repeats the app route.
 
 That layout is the one Studio itself writes for a standard app (`frappe/studio/export.py`):
 the app document at the root of the folder and one folder per page under `studio_page/`. Because
 the files are in the app:
 
 - `bench migrate` imports them — the framework registers `frappe.studio.sync.after_migrate` and
-  `after_app_install`, which read every installed app's `studio/` folder.
+  `after_app_install`, which read every installed app's `studio/` folder. A site that was updated
+  without a migrate has the app in `apps.txt` and no `Studio App` record, so `/<route>` falls
+  through to Frappe's own 404. `datavault.checks.verify_install` names that state in one line.
 - `bench build` bundles them — `frappe.studio.build.after_app_build` builds the exported pages
   of every built app, so a broken page is a failed build rather than a blank screen.
 - `git` is the source of truth, exactly like a DocType.
@@ -123,7 +149,7 @@ by a hand-laid-out block tree.
 framework removes orphaned standard apps and pages whose files are gone
 (`frappe.studio.sync.remove_orphaned_apps_and_pages`).
 
-## 5. Frappe v16 features that were considered
+## 6. Frappe v16 features that were considered
 
 | Feature | Decision |
 | --- | --- |
@@ -137,7 +163,7 @@ framework removes orphaned standard apps and pages whose files are gone
 | Web Forms | **Not adopted.** A public form that writes link-bearing entries with value-level permissions is a different security review, not a layout choice |
 | Child-table Excel importer | **Not adopted for entries.** Entries are not a child table, and the app's own importer does what the framework's does plus lanes, pacing, resume, and failure reasons |
 
-## 6. Translation of these surfaces
+## 7. Translation of these surfaces
 
 Everything above is Arabic-ready, and the release check is a test rather than a review:
 
@@ -164,7 +190,7 @@ Everything above is Arabic-ready, and the release check is a test rather than a 
 `datavault/tests/test_translation.py` also fails when a UI string has no entry, when an entry is
 no longer used, or when a translation changes its source's `{0}` placeholders or HTML tags.
 
-## 7. What is verified, and what is not
+## 8. What is verified, and what is not
 
 `datavault/tests/test_desk_surfaces.py` reads these files and fails when:
 
@@ -177,11 +203,17 @@ no longer used, or when a translation changes its source's `{0}` placeholders or
   never placed;
 - **every** page, DocType, and dashboard this app ships is reachable from the workspace;
 - the Studio app is not a standard app of this app, its `app_home` is not one of its pages, a
-  page id repeats, a page route is missing its leading slash or collides with the app route, a
+  page id repeats, a page route is missing its leading slash, collides with the app route, or
+  repeats it (see section 4), a
   block uses a component that Studio does not ship or an id that repeats, a resource is
   malformed, a binding names something that is not a resource or a page variable, an API
   resource points at a `datavault.*` function that no longer exists, or a page navigates with a
   router push instead of a URL for a Desk route.
+
+`datavault/tests/test_fixture_import.py` adds the contract those tests lack, and
+`datavault/tests/test_install_checks.py` drives the site-side check against a fake site. Both
+are bench-free. `bench --site <site> execute datavault.checks.verify_install` is the same check
+against a real site, and its report is what an operator should read first.
 
 The tests are bench-free: they are JSON and source checks, and they run without a database.
 What they cannot prove is how the pages *look* or that the framework bundles them. The CI
