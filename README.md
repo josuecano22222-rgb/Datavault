@@ -133,6 +133,23 @@ A whole-database load skips the workbook parser. The Rust CLI `datavault organiz
 (in `record_parser`) turns organized files into a SQLite artifact, and Frappe reads
 that artifact directly.
 
+#### Point at a folder instead of a file
+
+`set-config datavault_import_artifacts_path /home/frappe/artifacts` and the **Datavault
+Import** page lists every database in that folder: what is waiting, what has been
+imported, what was deleted after its import, and what is not one of its artifacts. Each
+file is read — header, schema, row count — so a renamed artifact is still recognized and
+a `.sqlite` that is not yours is not offered.
+
+An import is recorded against the file's path *and* its content, so nothing is imported
+twice: a file that was already imported is not offered again, a copy elsewhere in the
+folder is matched to the original, a re-exported file comes back as **Changed**, and a
+file deleted after its import stays on record as **Deleted** instead of failing. Set
+`datavault_import_auto` to `1` (record and log) or `2` (also queue the imports) to run the
+same discovery hourly without opening the page. Path confinement, read-only opens, and
+the import permission are the same as for a hand-typed path. The runbook is in
+[docs/DB_IMPORT_OPERATIONS.md](docs/DB_IMPORT_OPERATIONS.md#part-3--the-import-folder-discovery-without-naming-files).
+
 #### The artifact contract
 
 The producer is [`record_parser`](https://github.com/RussellTCrivello/record_parser):

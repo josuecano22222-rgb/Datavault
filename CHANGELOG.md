@@ -1,5 +1,51 @@
 # Changelog
 
+## 2.5.0 — 2026-12-27
+
+The import stops needing a filename. Point it at a folder and it finds every database in it,
+proves each file is one of its own artifacts, imports what you approve, and remembers what it did
+— including the files that were deleted afterwards.
+
+**One new DocType, no change to the import contract.** `Datavault Import Artifact` is the ledger
+(one row per file), so a site that migrates gains a small table and nothing else: the artifact
+format, `frappe_import` columns, import types, and validation are untouched, and MariaDB and
+PostgreSQL both store it through the ORM with no database-specific SQL.
+
+- **Discovery instead of typing a path.** `artifact_scan.py` walks a folder (depth 3, 2,000 files),
+  skips symlinks, hidden files, and in-flight sidecars (`-wal`, `-shm`, `.part`, `.crdownload`),
+  and decides what each file is from its header and schema: a Datavault artifact, another SQLite
+  database, or not a database. Every database is opened `mode=ro` with `PRAGMA query_only`, so a
+  scan can never write — or block — the organizer's copy in progress. A file being written is
+  reported as *locked*, not as broken.
+- **Imported means imported.** The ledger stores the path (unique key), a cheap fingerprint (size
+  plus both ends of the file) recomputed on every scan, and the content hash computed during the
+  import. An imported artifact is never offered again; a copy elsewhere in the folder is matched
+  to the original (`duplicate_of`); a re-exported file returns as **Changed** and is re-offered for
+  an upsert; a file that comes back unchanged is recognised, not re-imported.
+- **Deleted sources are a state, not an error.** A file deleted after its import becomes
+  **Missing**: it leaves the waiting list, keeps its import date, and says so on the page. A file
+  that returns is restored to **Imported** without a second import, and an import that reaches for
+  a vanished file fails with *"The file is no longer in its folder: …"* instead of a traceback.
+- **Claimed before queued.** A row is marked `Importing` before the job is enqueued, so a double
+  click, a second operator, or a page refresh cannot import the same file twice; a claim that never
+  reports back is released after six hours by the sweep with *"The import did not report back"*.
+- **The page grows a folder section.** **Datavault Import** now lists what is waiting, what has
+  been imported, what was deleted, and what is not importable, with **Scan now**, **Import all
+  waiting**, per-row **Import** / **Import again** / **Forget**, and **Use in the form** for the one
+  file you want to dry-run by hand. The panel polls while a discovered import runs, so the row
+  turns *Imported* without a refresh.
+- **Hourly, if you want it.** `datavault_import_auto` = `1` records new files and logs the queue;
+  `2` also enqueues them on the `long` queue. Absent means nothing runs, and a site with no folder
+  configured logs nothing.
+- **Five endpoints, one permission.** `artifact_queue`, `artifact_detail`, `import_artifacts`,
+  `forget_artifact` (and the queued `run_claimed_imports`) all check the same `import` right as the
+  manual path, and the folder is confined: no `..`, no absolute escapes, no symlinks.
+- **Tests that mean it.** 18 ledger tests and 16 queue tests run without a bench against real
+  SQLite files and a stubbed site, 5 more run on a bench (import, deletion, restoration, forgetting,
+  the sweep), and 12 `node --test` cases cover the panel's rules. New strings are translated into
+  Arabic (`ar.po` and the generated `ar.csv`), and the workspace links the ledger list view.
+
+
 ## 2.4.0 — 2026-12-27
 
 No DocType, column, validation, or import-contract change. This release finishes the roadmap the

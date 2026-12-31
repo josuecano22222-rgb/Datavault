@@ -190,6 +190,16 @@ def _require_import_permission() -> None:
 		)
 
 
+def require_import_permission() -> None:
+	"""Public name for the check every import entry point shares.
+
+	`datavault.api.import_queue` imports a folder's worth of artifacts and must ask exactly the
+	question a manual import asks; exposing it here keeps that one answer in one place.
+	"""
+
+	_require_import_permission()
+
+
 def _provider_import_type(import_type: Any) -> str:
 	"""Return the Frappe label for insert, update, or upsert."""
 

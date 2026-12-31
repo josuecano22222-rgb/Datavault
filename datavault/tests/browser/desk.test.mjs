@@ -251,9 +251,17 @@ test("the database import page renders its import panel", async () => {
     await page.locator(".dvi h1").first().innerText(),
     /database import/i
   );
-  for (const heading of ["Start an import", "Recent imports"]) {
+  for (const heading of [
+    "Databases in the import folder",
+    "Start an import",
+    "Recent imports",
+  ]) {
     await page.getByText(heading, { exact: false }).first().waitFor();
   }
+  // The folder panel renders whether or not the folder exists: with no folder configured it says
+  // so, which is the state a fresh site is in.
+  await page.locator(".dvi-discovery").waitFor();
+  await page.getByRole("button", { name: "Scan now" }).first().waitFor();
   // The artifact field is bound through a prop; if that binding breaks, the label stays but the
   // input does not render.
   await page.locator(".dvi label.dvi-field input.dvi-input").first().waitFor();
