@@ -234,9 +234,14 @@ jobs:
           echo "::error title=verify_install::$(emit "$report")"
           built=$(ls -la apps/datavault/datavault/public/app_builds/vault/.vite/ 2>&1 | tail -n 5 || true)
           echo "::error title=vault bundle::$(emit "$built")"
-          # The exception, not the frames that failed to log it.
-          errors=$(grep -m 6 -E "(Error|Exception)[:=]" serve.log 2>/dev/null | tail -n 4 || true)
-          echo "::error title=serve errors::$(emit "$errors")"
+          # The first traceback in the log is the cause; the later ones are the handler failing.
+          first=$(awk '/Traceback/{seen=1} seen' serve.log 2>/dev/null | head -n 45 || true)
+          echo "::error title=serve traceback::$(emit "$first")"
+          # The response body names the exception, which is why the browser saw 500 and not 200.
+          login=$(curl -s -m 20 -X POST -d 'usr=Administrator&pwd=admin' http://127.0.0.1:8000/api/method/login 2>&1 | head -c 1200 || true)
+          echo "::error title=login body::$(emit "$login")"
+          trace=$(awk '/Traceback/{seen=1} seen' /home/runner/frappe-bench/sites/test_site/logs/*.log 2>/dev/null | head -n 45 || true)
+          echo "::error title=site log traceback::$(emit "$trace")"
           log=$(tail -n 45 serve.log 2>/dev/null || echo "no serve.log")
           echo "::error title=serve.log::$(emit "$log")"
           db=$(bench --site test_site execute frappe.db.sql --args "['select 1']" 2>&1 | tail -n 5 || true)
