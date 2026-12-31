@@ -234,8 +234,15 @@ jobs:
           echo "::error title=verify_install::$(emit "$report")"
           built=$(ls -la apps/datavault/datavault/public/app_builds/vault/.vite/ 2>&1 | tail -n 5 || true)
           echo "::error title=vault bundle::$(emit "$built")"
-          log=$(tail -n 40 serve.log 2>/dev/null || echo "no serve.log")
+          # The exception, not the frames that failed to log it.
+          errors=$(grep -m 6 -E "(Error|Exception)[:=]" serve.log 2>/dev/null | tail -n 4 || true)
+          echo "::error title=serve errors::$(emit "$errors")"
+          log=$(tail -n 45 serve.log 2>/dev/null || echo "no serve.log")
           echo "::error title=serve.log::$(emit "$log")"
+          db=$(bench --site test_site execute frappe.db.sql --args "['select 1']" 2>&1 | tail -n 5 || true)
+          echo "::error title=db::$(emit "$db")"
+          studio=$(grep -m 4 -E "Building Studio App|Built |Build failed|Error" install.log 2>/dev/null | tail -n 6 || true)
+          echo "::error title=install studio build::$(emit "$studio")"
           # `bench build` is what bundles a standard Studio app; when it fails the browser sees a
           # page the site cannot serve. Its output is the reason, so it is reported here.
           build=$(bench build --app datavault 2>&1 | tail -n 40 || true)
