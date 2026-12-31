@@ -6,7 +6,7 @@ import {
   actionFor,
   busyRows,
   hasBusyRows,
-  artifactLine,
+  artifactCaption,
   artifactReason,
   canForget,
   canImport,
@@ -118,9 +118,9 @@ test("sizes and counts read like a person wrote them", () => {
   assert.equal(formatRows(1204), "1,204 rows");
   assert.equal(formatRows(1), "1 row");
   assert.equal(formatRows(0), "");
-  assert.equal(artifactLine(row()), "1,204 rows · 4.0 KB");
+  assert.equal(artifactCaption(row()), "1,204 rows · 4.0 KB");
   assert.equal(
-    artifactLine(row({ duplicate_of: "ARTIFACT-000002", rows_failed: 3 })),
+    artifactCaption(row({ duplicate_of: "ARTIFACT-000002", rows_failed: 3 })),
     "1,204 rows · 4.0 KB · same content as ARTIFACT-000002 · 3 skipped entries"
   );
 });

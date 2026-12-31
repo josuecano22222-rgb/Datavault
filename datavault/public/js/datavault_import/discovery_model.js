@@ -119,7 +119,7 @@ export function formatRows(rows) {
 }
 
 // One line under the file name: what is in it and when it last moved.
-export function artifactLine(row) {
+export function artifactCaption(row) {
 	const parts = [formatRows(row.rows), formatBytes(row.size)];
 	if (row.duplicate_of) parts.push(t("same content as {0}", [row.duplicate_of]));
 	if (row.rows_failed)

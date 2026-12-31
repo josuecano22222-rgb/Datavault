@@ -27,7 +27,7 @@ import {
 } from "./progress_model.js";
 import {
 	actionFor,
-	artifactLine,
+	artifactCaption,
 	artifactReason,
 	canForget,
 	canImport,
@@ -669,7 +669,9 @@ onBeforeUnmount(() => {
 								stateLabel(row)
 							}}</span>
 						</div>
-						<p v-if="artifactLine(row)" class="dvi-muted">{{ artifactLine(row) }}</p>
+						<p v-if="artifactCaption(row)" class="dvi-muted">
+							{{ artifactCaption(row) }}
+						</p>
 						<p v-if="missingNote(row)" class="dvi-muted">{{ missingNote(row) }}</p>
 						<p v-if="artifactReason(row)" class="dvi-muted">
 							{{ artifactReason(row) }}
