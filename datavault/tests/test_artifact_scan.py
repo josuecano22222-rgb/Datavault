@@ -92,6 +92,42 @@ class ScanBudgetTests(unittest.TestCase):
 		kinds = {item["name"]: item["kind"] for item in report["candidates"]}
 		self.assertEqual(kinds, {"jan.sqlite": DATAVAULT, "other.db": SQLITE, "notes.txt": OTHER})
 
+	def test_a_file_too_big_to_count_is_still_read_as_an_artifact(self):
+		path = make_artifact(self.root / "huge.sqlite", rows=4)
+		found = describe(path, count_rows_max_bytes=1)
+		self.assertEqual(found["kind"], DATAVAULT, "skipping the count must not change what it is")
+		self.assertIsNone(found["rows"], "a count it did not run is unknown, not zero")
+
+	def test_a_count_is_skipped_once_the_file_is_big_enough(self):
+		path = make_artifact(self.root / "big.sqlite", rows=2000)
+		self.assertEqual(describe(path, count_rows_max_bytes=10 * 1024 * 1024)["rows"], 2000)
+		self.assertIsNone(describe(path, count_rows_max_bytes=1024)["rows"], "no count, no number")
+
+	def test_a_scan_reuses_what_the_ledger_already_knows(self):
+		make_artifact(self.root / "jan.sqlite", rows=6)
+		make_sqlite(self.root / "other.db")
+		first = scan(self.root)
+		reuse = {item["path"]: {**item, "rows_total": item["rows"]} for item in first["candidates"]}
+		opened = []
+		original = artifact_scan.open_readonly
+		artifact_scan.open_readonly = lambda path, **kwargs: opened.append(path) or original(path, **kwargs)
+		self.addCleanup(setattr, artifact_scan, "open_readonly", original)
+		second = scan(self.root, reuse=reuse)
+		self.assertEqual(opened, [], "an unchanged file is not opened again")
+		self.assertEqual(second["counts"]["cached"], 2)
+		by_name = {item["name"]: item for item in second["candidates"]}
+		self.assertEqual(by_name["jan.sqlite"]["kind"], DATAVAULT)
+		self.assertEqual(by_name["jan.sqlite"]["rows"], 6)
+		self.assertTrue(by_name["other.db"]["cached"])
+
+	def test_a_rewritten_file_is_read_again(self):
+		path = make_artifact(self.root / "jan.sqlite", rows=2)
+		first = scan(self.root)
+		reuse = {item["path"]: {**item, "rows_total": item["rows"]} for item in first["candidates"]}
+		path.write_bytes(path.read_bytes() + b"x" * 4096)
+		second = scan(self.root, reuse=reuse)
+		self.assertEqual(second["counts"]["cached"], 0, "a file that moved is described again")
+
 	def test_a_scan_that_runs_out_of_time_lists_what_it_did_not_read(self):
 		for index in range(5):
 			make_artifact(self.root / f"a{index}.sqlite")
@@ -151,7 +187,15 @@ class ScanTests(unittest.TestCase):
 		self.assertEqual(kinds["notes.txt"], OTHER)
 		self.assertEqual(
 			report["counts"],
-			{"files": 3, "deferred": 0, "datavault": 1, "sqlite": 1, "other": 1, "skipped": 0},
+			{
+				"files": 3,
+				"deferred": 0,
+				"datavault": 1,
+				"sqlite": 1,
+				"other": 1,
+				"skipped": 0,
+				"cached": 0,
+			},
 		)
 
 	def test_an_artifact_is_recognised_by_its_header_not_its_name(self):

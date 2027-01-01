@@ -721,9 +721,22 @@ dropped in is always read, and a deferred file keeps the state the ledger alread
 deferred file is never called *unsupported*, and a file nothing has seen before simply waits for the
 next scan. Press **Scan now** to continue where the budget stopped.
 
-**Counting rows is opt-in per file.** The ledger reads `COUNT(*)` only for a file that is new or
-whose fingerprint moved; a scan on its own skips it, because that query walks the table and on a
-multi-gigabyte artifact it is the difference between a page that paints and a request that times out.
+**Row counts are read only while they are cheap.** `COUNT(*)` is answered by counting the artifact's
+b-tree entries, so it costs what the file's pages cost: 36 ms on this checkout's 176 MB, four-million
+row artifact, minutes on a twenty-gigabyte one — and it cannot be interrupted halfway, because SQLite
+answers it without stepping the virtual machine. So a file above `datavault_import_count_rows_max_mb`
+(default **128**; `0` disables the bound) is not counted at all: its row count stays unknown until the
+import reports what it actually processed. Nothing else changes about the file — it is still read,
+still identified, still offered.
+
+```bash
+bench --site <site> set-config datavault_import_count_rows_max_mb 0   # count everything, however big
+```
+
+**A file nobody touched is not opened.** The ledger's rows go into the scan, so a file whose
+fingerprint and size still match its stored row is answered from the ledger: the databases on the
+folder stay closed. Two hundred 20 MB artifacts reconcile in 66 ms warm against 361 ms cold, and a
+folder of two hundred multi-gigabyte ones costs a `stat` and two 64 KB reads per file.
 
 **A poll does not scan.** While an import runs, the page asks for the list with `refresh: 0`, which
 is answered from the ledger alone. Only the page load, **Scan now**, and the hourly sweep read the
@@ -734,10 +747,10 @@ so the numbers are about the scan and the queries rather than the database round
 
 | | 2.5.1 | 2.5.2 |
 | --- | --- | --- |
-| scan with row counts | 112 ms | — (`COUNT(*)` only for changed files) |
+| scan with row counts | 112 ms | — (only for files under the row-count bound) |
 | scan without row counts | — | 87 ms |
-| second scan of the same folder | 90 ms, **302 queries** | 103 ms, **4 queries** |
-| poll while an import runs | 60 ms (it scanned) | **1.3 ms** (no scan) |
+| second scan of the same folder | 90 ms, **302 queries**, every file opened | **66 ms**, **4 queries**, **no file opened** |
+| poll while an import runs | 60 ms (it scanned) | **1 ms** (no scan) |
 
 The query count is the number that matters in production: each of those was a round-trip to the
 site's database, once per file in the folder.

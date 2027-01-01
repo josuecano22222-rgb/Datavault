@@ -50,6 +50,11 @@ SIDECAR_SUFFIXES: Final = ("-wal", "-shm", "-journal", ".tmp", ".part", ".crdown
 #: looked?" question, not a security hash, and a scan must not read a gigabyte to answer it.
 FINGERPRINT_BYTES: Final = 64 * 1024
 
+#: `COUNT(*)` walks a whole table, and on a multi-gigabyte artifact that is minutes of disk, not
+#: milliseconds. The number is informational here (the import reports the counts it actually
+#: processed), so a file above this size is not counted at all and its row count stays unknown.
+ROW_COUNT_MAX_BYTES: Final = 128 * 1024 * 1024
+
 DEFAULT_MAX_DEPTH: Final = 3
 DEFAULT_MAX_FILES: Final = 2000
 SQLITE_TIMEOUT_SECONDS: Final = 5
@@ -157,14 +162,35 @@ def _format_marker(connection: sqlite3.Connection) -> str | None:
 	return str(row[0]) if row and row[0] is not None else None
 
 
-def _row_count(connection: sqlite3.Connection) -> int | None:
+def _row_count(
+	connection: sqlite3.Connection,
+	*,
+	size: int = 0,
+	max_bytes: int = ROW_COUNT_MAX_BYTES,
+) -> int | None:
+	"""How many rows the artifact holds, or `None` when counting would cost more than it is worth.
+
+	`SELECT COUNT(*)` without a `WHERE` is answered by counting the table's b-tree entries, so it
+	does not step the VM and a progress handler cannot interrupt it: on a twenty-gigabyte artifact it
+	is minutes of page reads with no way to stop halfway. That is why the bound is the file's size —
+	known from the `stat` the scan already made — and not a clock: a count is either started on a file
+	small enough to be worth it, or skipped and reported as unknown.
+	"""
+
+	if max_bytes and size > max_bytes:
+		return None
 	try:
 		return int(connection.execute(f"SELECT COUNT(*) FROM {ARTIFACT_TABLE}").fetchone()[0])
 	except (sqlite3.DatabaseError, TypeError, IndexError):
 		return None
 
 
-def describe(path: Path, *, count_rows: bool = True) -> dict[str, Any]:
+def describe(
+	path: Path,
+	*,
+	count_rows: bool = True,
+	count_rows_max_bytes: int = ROW_COUNT_MAX_BYTES,
+) -> dict[str, Any]:
 	"""Say what a file is: a Datavault artifact, another SQLite database, or something else.
 
 	Never raises and never writes. A database that is being copied is reported as `locked` rather
@@ -174,15 +200,18 @@ def describe(path: Path, *, count_rows: bool = True) -> dict[str, Any]:
 	`count_rows=False` skips `COUNT(*)`, which walks the table: on a multi-gigabyte artifact on a
 	slow disk that single query is the difference between a page that paints and a request that
 	times out. The header and the schema — what decides whether the file is readable at all — are
-	still read; the ledger counts rows for the files that are new or have changed.
+	still read; the ledger counts rows for the files that are new or have changed, and only when the
+	count is cheap: `count_rows_max_bytes` bounds it, and a bounded-out count comes back as `None`
+	(unknown) rather than as a wrong number.
 	"""
 
 	kind, reason, rows, marker, columns = OTHER, None, None, None, 0
+	try:
+		size = path.stat().st_size
+	except OSError:
+		size = 0
 	if not looks_like_sqlite(path):
-		try:
-			empty = path.stat().st_size == 0
-		except OSError:
-			empty = False
+		empty = size == 0
 		return {
 			"kind": OTHER,
 			"reason": EMPTY if empty else NOT_SQLITE,
@@ -199,7 +228,11 @@ def describe(path: Path, *, count_rows: bool = True) -> dict[str, Any]:
 				present = _columns(connection, ARTIFACT_TABLE)
 				if set(REQUIRED_COLUMNS).issubset(present):
 					kind = DATAVAULT
-					rows = _row_count(connection) if count_rows else None
+					rows = (
+						_row_count(connection, size=size, max_bytes=count_rows_max_bytes)
+						if count_rows
+						else None
+					)
 					marker = _format_marker(connection)
 				else:
 					reason = NOT_DATAVAULT
@@ -223,7 +256,9 @@ def scan(
 	extensions: tuple[str, ...] = DEFAULT_EXTENSIONS,
 	describe_files: bool = True,
 	count_rows: bool = True,
+	count_rows_max_bytes: int = ROW_COUNT_MAX_BYTES,
 	time_budget: float = 0,
+	reuse: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
 	"""Walk `folder` and return every file worth showing, newest first.
 
@@ -239,6 +274,11 @@ def scan(
 	just dropped in is the one it reads, and the rest keep the state the ledger already has until a
 	later scan reaches them. A stopped scan says so (`truncated`, `truncated_reason`) instead of
 	quietly reporting a folder it did not finish reading.
+
+	`reuse` is what the ledger already knows, keyed by path: when a file's fingerprint and size still
+	match the stored row, the file is not opened at all — its stored kind, reason, and row count are
+	carried over. A folder nobody touched then costs a stat and two short reads per file, and the
+	hundred databases on it stay closed.
 	"""
 
 	root = resolve_root(folder)
@@ -305,6 +345,7 @@ def scan(
 			"format": None,
 			"columns": 0,
 			"deferred": False,
+			"cached": False,
 		}
 		if describe_files and time_budget and time.monotonic() - started >= time_budget:
 			candidate["deferred"] = True
@@ -314,8 +355,19 @@ def scan(
 			report["candidates"].append(candidate)
 			continue
 		candidate["fingerprint"] = quick_fingerprint(path)
-		if describe_files:
-			candidate.update(describe(path, count_rows=count_rows))
+		stored = (reuse or {}).get(candidate["path"])
+		if describe_files and _unchanged(candidate, stored):
+			# The ledger already decided what this file is, and nothing about it moved: do not open it.
+			candidate.update(
+				{
+					"kind": stored.get("kind") or OTHER,
+					"reason": stored.get("reason") or None,
+					"rows": stored.get("rows_total") or None,
+					"cached": True,
+				}
+			)
+		elif describe_files:
+			candidate.update(describe(path, count_rows=count_rows, count_rows_max_bytes=count_rows_max_bytes))
 		elif candidate["suffix"] not in lowered:
 			candidate["reason"] = NOT_SQLITE
 		report["candidates"].append(candidate)
@@ -323,6 +375,18 @@ def scan(
 	report["seconds"] = round(time.monotonic() - started, 3)
 	_report_counts(report)
 	return report
+
+
+def _unchanged(candidate: dict[str, Any], stored: dict[str, Any] | None) -> bool:
+	"""True when the stored row already describes this file as it is now."""
+
+	if not stored or not candidate.get("fingerprint"):
+		return False
+	if stored.get("fingerprint") != candidate["fingerprint"]:
+		return False
+	if int(stored.get("size") or 0) != int(candidate.get("size") or 0):
+		return False
+	return bool(stored.get("kind"))
 
 
 def _report_counts(report: dict[str, Any]) -> None:
@@ -333,6 +397,7 @@ def _report_counts(report: dict[str, Any]) -> None:
 		"sqlite": sum(1 for item in report["candidates"] if item["kind"] == SQLITE),
 		"other": sum(1 for item in report["candidates"] if item["kind"] == OTHER),
 		"skipped": len(report["skipped"]),
+		"cached": sum(1 for item in report["candidates"] if item.get("cached")),
 	}
 
 

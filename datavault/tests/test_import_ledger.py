@@ -185,6 +185,32 @@ class LedgerTests(unittest.TestCase):
 		self.ledger.queue()
 		self.assertEqual(self.store.writes, before, "a page load must not write every row")
 
+	def test_a_file_above_the_row_count_bound_is_offered_without_a_count(self):
+		path = make_artifact(self.folder / "jan.sqlite", rows=4)
+		self.frappe.conf.datavault_import_count_rows_max_mb = 0.000001
+		report = self.ledger.queue()
+		row = self.rows()["jan.sqlite"]
+		self.assertEqual(row["rows_total"], 0, "a file above the bound is not counted")
+		self.assertEqual(row["state"], "Discovered", "not counting it changes nothing else")
+		self.assertEqual([item["file_name"] for item in report["sections"]["ready"]], ["jan.sqlite"])
+		self.frappe.conf.datavault_import_count_rows_max_mb = 0
+		path.write_bytes(path.read_bytes() + b"\0" * 8192)
+		self.ledger.queue()
+		self.assertEqual(self.rows()["jan.sqlite"]["rows_total"], 4, "with no bound, the count is read")
+
+	def test_a_second_page_load_does_not_open_the_databases(self):
+		self.two_artifacts()
+		scanner = importlib.import_module("datavault.artifact_scan")
+		opened = []
+		original = scanner.open_readonly
+		scanner.open_readonly = lambda path, **kwargs: opened.append(path) or original(path, **kwargs)
+		self.addCleanup(setattr, scanner, "open_readonly", original)
+		self.ledger.queue()
+		self.assertTrue(opened, "the first load reads the folder it has never seen")
+		opened.clear()
+		self.ledger.queue()
+		self.assertEqual(opened, [], "a folder nobody touched is not reopened, however big it is")
+
 	def test_an_hour_old_row_gets_its_last_seen_refreshed(self):
 		import datetime
 
