@@ -170,6 +170,32 @@ class ImportQueueTests(unittest.TestCase):
 
 	# Permission
 
+	def test_an_older_import_module_is_still_usable(self):
+		"""A folder page can be newer than `db_import`: the private check is the same question."""
+
+		importer = sys.modules["datavault.db_import"]
+		calls = []
+		importer._require_import_permission = lambda: calls.append(True)
+		del importer.require_import_permission
+		sys.modules.pop("datavault.api.import_queue")
+		self.queue = importlib.import_module("datavault.api.import_queue")
+
+		make_artifact(self.folder / "jan.sqlite")
+		report = self.queue.artifact_queue()
+		self.assertEqual([row["file_name"] for row in report["sections"]["ready"]], ["jan.sqlite"])
+		self.assertEqual(calls, [True])
+
+	def test_a_module_without_any_permission_check_says_what_to_do(self):
+		importer = sys.modules["datavault.db_import"]
+		del importer.require_import_permission
+		sys.modules.pop("datavault.api.import_queue")
+		self.queue = importlib.import_module("datavault.api.import_queue")
+
+		with self.assertRaises(self.frappe.ValidationError) as context:
+			self.queue.artifact_queue()
+		self.assertIn("partly updated", str(context.exception))
+		self.assertIn("bench restart", str(context.exception))
+
 	def test_the_folder_endpoints_ask_for_the_import_permission(self):
 		self.denied = True
 		for call in (

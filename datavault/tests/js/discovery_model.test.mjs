@@ -20,6 +20,7 @@ import {
   isMissing,
   isReady,
   missingNote,
+  outdatedServerHint,
   sectionViews,
   stateLabel,
   stateTone,
@@ -92,6 +93,21 @@ test("rows being imported make the panel poll faster", () => {
     ).map((r) => r.name),
     ["ARTIFACT-000009"]
   );
+});
+
+test("a page newer than its server says what to run", () => {
+  const hint = outdatedServerHint(
+    "Failed to get method for command datavault.api.import_queue.artifact_queue with cannot import name 'require_import_permission' from 'datavault.db_import'"
+  );
+  assert.match(hint, /bench update/);
+  assert.match(hint, /bench restart/);
+  assert.match(
+    outdatedServerHint("No module named 'datavault.artifact_scan'"),
+    /bench update/
+  );
+  assert.equal(outdatedServerHint("The import folder is not there"), "");
+  assert.equal(outdatedServerHint(""), "");
+  assert.equal(outdatedServerHint(undefined), "");
 });
 
 test("a changed file is re-offered under its own label", () => {

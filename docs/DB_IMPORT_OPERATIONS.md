@@ -552,6 +552,7 @@ not the lane count.
 | the job stays `queued` | no worker on the `long` queue | `bench --site <site> worker --queue long` |
 | `is_stale: true` | the worker stopped reporting | check `bench doctor` / the worker log; resume if it is gone |
 | the page says it could not be loaded | assets were not built | `bench build` (then hard-refresh the browser) |
+| `cannot import name '…' from 'datavault.…'` or `No module named 'datavault.…'` | the app is partly updated: some files are newer than others (a copy over an older checkout, or a pull that skipped a locally modified file) | `cd apps/datavault && git status`, settle any local change, then `git pull`; `bench --site <site> migrate`, `bench build`, `bench restart` |
 | `A <field> that differs only in letter case, accents, or trailing spaces already exists` | the vault keeps one spelling per value on MariaDB; the export has a variant | expected — see §2.11; the row is a duplicate, not data loss |
 | `No listed row matches this reason.` | the chosen chip's rows fell outside the 200 kept | read the chip count, or the CSV, not the table |
 

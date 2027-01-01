@@ -539,7 +539,7 @@ The import did not finish,لم يكتمل الاستيراد
 The import did not report back; the artifact is ready again,لم يُبلغ الاستيراد عن نتيجته؛ الملف جاهز مرة أخرى
 The number of days must be at least 1,يجب ألا يقل عدد الأيام عن 1
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل
-"The page is newer than the running server: run bench restart, and bench update if it persists.",الصفحة أحدث من الخادم العامل: شغّل bench restart، ثم bench update إذا استمر الأمر.
+"The page is newer than the running server. Run bench update, then bench restart, and reload this page.",الصفحة أحدث من الخادم العامل. شغّل bench update ثم bench restart، وأعد تحميل هذه الصفحة.
 "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself.",كلمة المرور هي معرّف سجل كلمة مرور موجود. لنسخ إدخال برمجيًا، استخدم datavault.api.entries.create_entry مع links؛ وإلا فأدخل كلمة المرور نفسها.
 The request failed,فشل الطلب
 "The row needs an ID or a value that identifies the entry, such as an email address",يحتاج الصف إلى معرّف أو قيمة تحدد السجل، مثل عنوان البريد الإلكتروني
@@ -566,6 +566,7 @@ These artifacts are not ready to import: {0},هذه الملفات غير جاه
 This artifact is already being imported,يجري استيراد هذا الملف بالفعل
 This artifact is being imported,هذا الملف قيد الاستيراد
 This artifact is format {0}; this app reads {1},هذا الملف بصيغة {0}؛ ويقرأ هذا التطبيق {1}
+"This build is only partly updated: the import permission check is missing. Run bench update (or git pull in apps/datavault), then bench restart.",هذه النسخة محدَّثة جزئيًا: فحص إذن الاستيراد مفقود. شغّل bench update (أو git pull داخل apps/datavault) ثم bench restart.
 This bulk job belongs to another user,تخص مهمة الإنشاء المجمّع هذه مستخدمًا آخر
 This database was not written by the real-estate organizer.,هذه قاعدة بيانات لم يكتبها منظّم العقارات.
 This import has already finished,انتهى هذا الاستيراد بالفعل
