@@ -84,7 +84,7 @@ each with a test.
 6. **Two jobs may read the same artifact at once.** Nothing locks the file. With
    `import_type=upsert` that is safe; with `insert`, the second job reports the duplicates
    as failures. Do not start the same artifact twice.
-7. **Two lanes may race for one value.** The row is retried once in place (§2.12); what
+7. **Two lanes may race for one value.** The row is retried once in place (§2.13); what
    survives that is a failed row, retryable once the lanes finish. This is why the
    default lane ceiling is 8 and not 16.
 8. **Lanes are threads inside one worker process**, not extra workers. They need a real
@@ -432,7 +432,49 @@ exactly.
 After a retry, compare: `failed` on the new job should be the number of rows that are
 still unrepresentable, and the entry count should not have moved.
 
-### 2.12 Tuning the import: lanes, pacing, and batch size
+### 2.12 Where a row's time goes, and what 2.6 changed
+
+Lanes are not the only lever, and they are not the first one. A row used to cost, in queries:
+
+| per row, before 2.6 | queries |
+| --- | --- |
+| find the Entry the row refers to (`get_list` over the identifying fields) | 1–4 |
+| resolve each value to a specialised record (4 values is a normal row) | 4 |
+| write the Entry and its links | 1–5 |
+| read the whole Entry back — twice: once inside `_save_entry`, once for the provider's return | 2 |
+
+Thirty-odd round-trips per row, and the artifact repeats the same few thousand values across
+millions of rows, so most of that work asked the same questions again. Three changes in 2.6 remove
+them:
+
+- **A lane remembers what it found.** Each lane (or an inline import) opens a lookup cache: a value it
+  has already resolved to a record is answered from memory, for as long as the lane runs. Measured on
+  this checkout with the value lookup stubbed over 20,000 rows and 500 distinct values — the shape of
+  a real artifact: **20,000 lookups → 500 queries**, 109 ms → 43 ms, with 19,500 lookups answered
+  from memory. In production each of those was a round-trip, so the saving is larger than the stub's
+  milliseconds suggest.
+- **The import asks for the name, not the document.** `_save_entry(full=False)` returns the record's
+  name and type without re-reading the whole Entry and every link it points at, and the provider
+  returns a handle that loads the document only if something actually looks at it.
+- **A failed match is remembered too, until the next write.** A row that cannot be matched costs two
+  joined queries and then fails; when the next row has the same identifying values, the answer is
+  already known — and it is retracted the moment the import writes anything, which is the only thing
+  that could change it.
+
+The cache is **lane-local and import-local**: no other request can read an answer from it, a miss is
+never remembered (another lane may be creating that value right now), and it is closed when the lane
+ends. The job's closing log line says what it saved:
+
+```
+Datavault import job 5464cb6b: lookups answered from memory 19500, asked of the database 500
+```
+
+What is **not** in 2.6 yet, and is the next step for a hundred-million-row import: writing Entries in
+batches with one multi-row `INSERT` instead of one document per row, and a per-lane resume that
+restarts a dead worker from its last committed row. Lanes, the cache, and the queue below are what
+make those safe to add.
+
+### 2.13 Tuning the import: lanes, pacing, and batch size
 
 The import is one row at a time through the provider — a lookup, the entry, its value
 links, a savepoint — so a single lane is bounded by what one CPU and one connection can
@@ -535,7 +577,7 @@ job was given (`6 lanes, measured` or `6 lanes, chosen`). If one lane lags, the 
 uneven (a gappy `row_id` space); if all of them are slow, the bottleneck is the database,
 not the lane count.
 
-### 2.13 Troubleshooting
+### 2.14 Troubleshooting
 
 | Message | Cause | Action |
 | --- | --- | --- |
@@ -556,7 +598,7 @@ not the lane count.
 | `A <field> that differs only in letter case, accents, or trailing spaces already exists` | the vault keeps one spelling per value on MariaDB; the export has a variant | expected — see §2.11; the row is a duplicate, not data loss |
 | `No listed row matches this reason.` | the chosen chip's rows fell outside the 200 kept | read the chip count, or the CSV, not the table |
 
-### 2.14 Roll back
+### 2.15 Roll back
 
 ```bash
 # Stop the import first, if one is running.
@@ -688,7 +730,24 @@ All five require the same `import` right as the page. `names` accepts a JSON lis
 or a single name; an artifact that is not waiting is refused by name rather than silently
 skipped.
 
-### 3.5 Watch it
+### 3.5 Queued, importing, imported
+
+A click on **Import all waiting** used to claim every file at once: on a folder of five hundred
+artifacts every one of them said *Importing* for the ten hours the job took, and a worker that died
+left five hundred files looking busy at the same time. Now the click **reserves** them:
+
+| state | what it means | who can change it |
+| --- | --- | --- |
+| `Discovered` / `Changed` / `Failed` | ready to import | a click, or the hourly sweep |
+| `Queued` | spoken for by a queued job, waiting its turn | the job that reserved it claims it as it starts |
+| `Importing` | that file is being imported right now — one at a time | the worker, or the sweep if it goes silent |
+
+A second click finds nothing left to reserve, so it cannot import the same file twice, and a job that
+never starts is released by the sweep with *"The queued import never started; the artifact is ready
+again"*. `Queued` is a new Select option on **Datavault Import Artifact**: run `bench migrate` once
+after updating, or the state is rejected by the field's own validation.
+
+### 3.6 Watch it
 
 ```bash
 # The ledger, newest first: what was found, what was imported, what went away.
@@ -703,7 +762,7 @@ The ledger row keeps the job that did the work (`import_job`), the counts it rep
 it was refused (`not_sqlite`, `not_datavault`, `locked`, `unreadable`, `empty`, `outside_root`),
 and the last error, so a failure can be read without opening the log.
 
-### 3.6 Big folders, slow disks, and the request timeout
+### 3.7 Big folders, slow disks, and the request timeout
 
 A page load reconciles the folder with the ledger, and a web request cannot sit there forever: nginx
 answers 504 long before a scan of a mounted share finishes. Three rules keep that from happening.
@@ -755,7 +814,7 @@ so the numbers are about the scan and the queries rather than the database round
 The query count is the number that matters in production: each of those was a round-trip to the
 site's database, once per file in the folder.
 
-### 3.7 What this does not do
+### 3.8 What this does not do
 
 - It does not import from a network share that the `frappe` user cannot read; the scan reports the
   folder as missing rather than hanging.

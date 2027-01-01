@@ -52,6 +52,11 @@ FOLDER_CONFIG_KEY = "datavault_import_artifacts_path"
 DEFAULT_FOLDER = "/home/frappe/artifacts"
 
 DISCOVERED = "Discovered"
+#: A row a queued job has taken responsibility for but has not started yet. The distinction is the
+#: whole point: a folder job of five hundred files used to mark every one of them `Importing` at the
+#: click, so the page showed five hundred imports that were not running — and a worker that died
+#: stranded all five hundred at once instead of one.
+QUEUED = "Queued"
 IMPORTING = "Importing"
 IMPORTED = "Imported"
 CHANGED = "Changed"
@@ -62,6 +67,9 @@ UNSUPPORTED = "Unsupported"
 #: States the list offers for import. `Changed` and `Failed` are here on purpose: a re-import is a
 #: normal response to both, and hiding them would make a failed file disappear without a trace.
 READY_STATES = (DISCOVERED, CHANGED, FAILED)
+#: States that mean a queued job already owns the row: importing it now (Importing) or waiting its
+#: turn (Queued). Both leave the ready list, and both are released by the sweep if the worker dies.
+RESERVED_STATES = (QUEUED, IMPORTING)
 #: States that mean "this file is done" — the answer to "do not show it again".
 SETTLED_STATES = (IMPORTED,)
 
@@ -384,18 +392,21 @@ def sweep(folder: Any = None) -> dict[str, Any]:
 	missing = restored = stalled = 0
 	rows = frappe.get_all(
 		DOCTYPE,
-		filters={"state": ("in", [*READY_STATES, IMPORTED, IMPORTING])},
+		filters={"state": ("in", [*READY_STATES, QUEUED, IMPORTED, IMPORTING])},
 		fields=["name", "artifact_path", "path_key", "state", "imported_on", "fingerprint", "modified"],
 		limit=10000,
 	)
 	for row in rows:
-		if row["state"] == IMPORTING:
+		if row["state"] in RESERVED_STATES:
 			if _stale(row.get("modified")):
 				_update(
 					row["name"],
 					{
 						"state": IMPORTED if row.get("imported_on") else DISCOVERED,
-						"last_error": _("The import did not report back; the artifact is ready again"),
+						"import_job": "",
+						"last_error": _("The import did not report back; the artifact is ready again")
+						if row["state"] == IMPORTING
+						else _("The queued import never started; the artifact is ready again"),
 					},
 				)
 				stalled += 1
@@ -485,6 +496,7 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 	]
 	sections: dict[str, list[dict[str, Any]]] = {
 		"ready": [],
+		"queued": [],
 		"imported": [],
 		"missing": [],
 		"unsupported": [],
@@ -494,6 +506,8 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 		state = row["state"]
 		if state in READY_STATES:
 			sections["ready"].append(item)
+		elif state == QUEUED:
+			sections["queued"].append(item)
 		elif state in (IMPORTED, IMPORTING):
 			sections["imported"].append(item)
 		elif state == MISSING:
@@ -516,6 +530,7 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 		"sections": sections,
 		"counts": {
 			"discovered": len(sections["ready"]),
+			"queued": len(sections["queued"]),
 			"imported": len(sections["imported"]),
 			"missing": len(sections["missing"]),
 			"unsupported": len(sections["unsupported"]),
@@ -556,11 +571,15 @@ def _row_for_desk(row: dict[str, Any]) -> dict[str, Any]:
 	}
 
 
-def claim(name: str, import_type: str = "upsert") -> dict[str, Any]:
+def claim(name: str, import_type: str = "upsert", job_key: str | None = None) -> dict[str, Any]:
 	"""Take a row for import: verify the file is still the one that was scanned, then mark it.
 
 	The fingerprint is checked again here because the folder is the operator's: a file that changed
 	between the scan and the click must not be imported under the old description.
+
+	`job_key` is the queued job asking. A row reserved for another job is refused, so two jobs cannot
+	import the same file; a row reserved for this one is claimed, which is the moment its state moves
+	from `Queued` to `Importing` — one file at a time, for as long as the import really runs.
 	"""
 
 	row = _by_name(name)
@@ -568,6 +587,8 @@ def claim(name: str, import_type: str = "upsert") -> dict[str, Any]:
 		frappe.throw(_("That artifact is not in the import ledger"), frappe.DoesNotExistError)
 	if row["state"] == IMPORTING:
 		frappe.throw(_("This artifact is already being imported"), frappe.ValidationError)
+	if row["state"] == QUEUED and job_key and row.get("import_job") != job_key:
+		frappe.throw(_("This artifact is already queued for import"), frappe.ValidationError)
 	path = Path(row["artifact_path"])
 	if not path.is_file():
 		_update(name, {"state": MISSING})
@@ -588,12 +609,33 @@ def claim(name: str, import_type: str = "upsert") -> dict[str, Any]:
 	return {**row, **{key: value for key, value in changes.items() if value is not None}}
 
 
-def claimed_row(name: str) -> dict[str, Any] | None:
+def reserve(names: list[str], job_key: str) -> list[str]:
+	"""Hand the rows to a queued job, and return the ones it actually got.
+
+	A row that is already imported, already queued, or not ready is simply not in the answer: the job
+	imports what it was given and nothing else.
+	"""
+
+	reserved = []
+	for name in names or []:
+		row = _by_name(name)
+		if row is None or row["state"] not in READY_STATES:
+			continue
+		_update(name, {"state": QUEUED, "import_job": job_key, "last_error": ""})
+		reserved.append(name)
+	return reserved
+
+
+def claimed_row(name: str, job_key: str | None = None) -> dict[str, Any] | None:
 	"""The stored row for an artifact a queued job has already claimed, if it still is claimed."""
 
 	row = _by_name(name)
 	if row is None or row["state"] != IMPORTING:
-		return None
+		# A queued job may arrive before its claim, or after a resume: the row is still its own.
+		if row is None or row["state"] != QUEUED:
+			return None
+		if job_key and row.get("import_job") != job_key:
+			return None
 	return row
 
 

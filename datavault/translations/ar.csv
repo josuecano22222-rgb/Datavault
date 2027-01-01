@@ -322,6 +322,7 @@ No Datavault entries were created in the last year.,لم تُنشأ أي سجل�
 No conditions in this group yet.,لا توجد شروط في هذه المجموعة بعد.
 No entries match this view.,لا توجد سجلات تطابق هذا العرض.
 "No existing entry has all the values in this row. To add or change an identifying value, add the entry's ID",لا يوجد إدخال يحتوي على جميع القيم في هذا الصف. لإضافة قيمة تعريفية أو تغييرها، أضف معرّف الإدخال
+No file is waiting for a queued import.,لا يوجد ملف ينتظر استيرادًا مجدولًا.
 "No import selected. Start one, or pick a recent import below.",لم يُحدَّد أي استيراد. ابدأ استيرادًا أو اختر استيرادًا حديثًا أدناه.
 No imported database has gone missing.,لم يفقد أي مستورد قاعدة بيانات.
 No limit,بلا حد
@@ -392,6 +393,8 @@ Provide the path of the SQLite artifact,قدّم مسار ملف SQLite
 Public raw APIs and Entry model saves use authoritative raw values. Explicit Links select existing records. Spreadsheet imports accept renamed non-password record names; password names remain opaque and are never implicit selections.,تستخدم واجهات API الخام العامة وحفظ نموذج السجل القيم المعتمدة. تحدد الروابط الصريحة السجلات الموجودة. يقبل استيراد الجداول أسماء السجلات غير المتعلقة بكلمات المرور بعد تغييرها؛ أما أسماء كلمات المرور فتبقى مبهمة ولا تُستخدم مطلقًا للاختيار الضمني.
 "Put the artifact on the server first. The path is resolved there, so it is not uploaded through the browser.",ضع ملف المصدر على الخادم أولًا. يُحلّ المسار هناك، لذا لا يُرفع عبر المتصفح.
 Query plan inspection requires System Manager,يتطلب فحص خطة الاستعلام دور مدير النظام
+Queued,في قائمة الانتظار
+Queued for import,في قائمة انتظار الاستيراد
 Quick filters,عوامل تصفية سريعة
 Range end,نهاية النطاق
 Range start,بداية النطاق
@@ -542,6 +545,7 @@ The number of days must be at least 1,يجب ألا يقل عدد الأيام �
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل
 "The page is newer than the running server. Run bench update, then bench restart, and reload this page.",الصفحة أحدث من الخادم العامل. شغّل bench update ثم bench restart، وأعد تحميل هذه الصفحة.
 "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself.",كلمة المرور هي معرّف سجل كلمة مرور موجود. لنسخ إدخال برمجيًا، استخدم datavault.api.entries.create_entry مع links؛ وإلا فأدخل كلمة المرور نفسها.
+The queued import never started; the artifact is ready again,لم يبدأ الاستيراد المجدول قط؛ الملف جاهز مرة أخرى
 The request failed,فشل الطلب
 "The row needs an ID or a value that identifies the entry, such as an email address",يحتاج الصف إلى معرّف أو قيمة تحدد السجل، مثل عنوان البريد الإلكتروني
 "The scan stopped after {0} s, so the folder is only partly listed. The rest appears on the next scan.",توقّف الفحص بعد {0} ثانية، لذا تظهر المجلدات جزئيًا فقط. يُستكمل الباقي في الفحص التالي.
@@ -565,8 +569,10 @@ The value resolution grant expired; please select the value again,انتهت ص�
 The worker has not reported for a while. Its last known progress is shown; pause or resume if it does not continue.,لم يُبلّغ العامل منذ فترة. يُعرض آخر تقدّم معروف له؛ أوقفه مؤقتًا أو استأنفه إن لم يتابع.
 The {0} mapping contains unsupported fields,يتضمن تعيين {0} حقولًا غير مدعومة
 There is nothing new to import in this folder,لا جديد لاستيراده في هذا المجلد
+These artifacts are already queued for import,هذه الملفات في قائمة انتظار الاستيراد بالفعل
 These artifacts are not ready to import: {0},هذه الملفات غير جاهزة للاستيراد: {0}
 This artifact is already being imported,يجري استيراد هذا الملف بالفعل
+This artifact is already queued for import,هذا الملف في قائمة انتظار الاستيراد بالفعل
 This artifact is being imported,هذا الملف قيد الاستيراد
 This artifact is format {0}; this app reads {1},هذا الملف بصيغة {0}؛ ويقرأ هذا التطبيق {1}
 "This build is only partly updated: the import permission check is missing. Run bench update (or git pull in apps/datavault), then bench restart.",هذه النسخة محدَّثة جزئيًا: فحص إذن الاستيراد مفقود. شغّل bench update (أو git pull داخل apps/datavault) ثم bench restart.
@@ -653,6 +659,7 @@ Version,الإصدار
 Vue Console,وحدة تحكم Vue
 Vue search,بحث Vue
 Wait for this import to stop before retrying its failed rows,انتظر توقّف هذا الاستيراد قبل إعادة محاولة صفوفه الفاشلة
+Waiting for its turn in the running import.,ينتظر دوره في الاستيراد الجاري.
 Waiting to be imported,بانتظار الاستيراد
 Whitespace preserved on export,تُحفظ المسافات البيضاء عند التصدير
 "Why the file was not offered: not_sqlite, not_datavault, locked, unreadable, empty",سبب عدم عرض الملف: ليس SQLite، ليس من Datavault، مقفل، غير قابل للقراءة، فارغ

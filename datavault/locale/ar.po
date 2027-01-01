@@ -3035,3 +3035,31 @@ msgstr "قُرئت أول {0} ملفات في المجلد فقط."
 #: datavault/public/js/datavault_import/discovery_model.js
 msgid "The server gave up waiting for the folder scan. Import what is listed, then point datavault_import_artifacts_path at a smaller folder, or lower datavault_import_scan_seconds and let the remaining files arrive on later scans."
 msgstr "توقّف الخادم عن انتظار فحص المجلد. استورد ما هو مدرج، ثم وجّه datavault_import_artifacts_path إلى مجلد أصغر، أو خفّض datavault_import_scan_seconds ليظهر باقي الملفات في الفحوص التالية."
+
+#: datavault/datavault/doctype/datavault_import_artifact/datavault_import_artifact.json
+msgid "Queued"
+msgstr "في قائمة الانتظار"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Queued for import"
+msgstr "في قائمة انتظار الاستيراد"
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "No file is waiting for a queued import."
+msgstr "لا يوجد ملف ينتظر استيرادًا مجدولًا."
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "Waiting for its turn in the running import."
+msgstr "ينتظر دوره في الاستيراد الجاري."
+
+#: datavault/import_ledger.py
+msgid "This artifact is already queued for import"
+msgstr "هذا الملف في قائمة انتظار الاستيراد بالفعل"
+
+#: datavault/api/import_queue.py
+msgid "These artifacts are already queued for import"
+msgstr "هذه الملفات في قائمة انتظار الاستيراد بالفعل"
+
+#: datavault/import_ledger.py
+msgid "The queued import never started; the artifact is ready again"
+msgstr "لم يبدأ الاستيراد المجدول قط؛ الملف جاهز مرة أخرى"

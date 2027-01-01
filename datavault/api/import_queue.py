@@ -25,6 +25,7 @@ from datavault.import_ledger import (
 	forget,
 	queue,
 	ready_rows,
+	reserve,
 	restore_after_dry_run,
 )
 from datavault.translation import _
@@ -95,9 +96,11 @@ def import_artifacts(
 ) -> dict[str, Any]:
 	"""Import the named artifacts — or every ready one — in the order the list shows them.
 
-	Each artifact is claimed before it is read, so a second click, a second operator, or a restart
-	cannot start the same file twice. A queued run imports them one after another in a single job:
-	one worker, one commit per batch, and a ledger row per file as each one ends.
+	The click **reserves** the rows for a job rather than claiming them all: they become `Queued`, and
+	the worker claims each one as it actually starts it. That is what keeps the page honest on a
+	folder of five hundred artifacts — one row says `Importing` at a time, the rest say `Queued` — and
+	what makes a dead worker strand one file instead of five hundred. A second click finds nothing
+	left to reserve, so it cannot import the same file twice.
 	"""
 
 	require_import_permission()
@@ -108,23 +111,28 @@ def import_artifacts(
 	if not int(background or 0):
 		return _run_inline(wanted, import_type, batch_size, bool(int(dry_run or 0)))
 
-	# Claimed before the job is queued: a second click, a second operator, or a page refresh while
-	# the worker is starting all see "already being imported" instead of a second import of the
-	# same rows. A claim that never reports back is released by the ledger's stale sweep.
-	claimed = [_claim_row(row["name"], import_type) for row in wanted]
+	# Reserved before the job is queued: a second click, a second operator, or a page refresh while
+	# the worker is starting all see a row that is already spoken for. A reservation that never
+	# reports back is released by the ledger's stale sweep.
+	job_key = frappe.generate_hash(length=12)
+	reserved = reserve([row["name"] for row in wanted], job_key)
+	if not reserved:
+		frappe.throw(_("These artifacts are already queued for import"), frappe.ValidationError)
 	frappe.enqueue(
 		"datavault.api.import_queue.run_claimed_imports",
-		artifacts=[name for name in claimed if name],
+		artifacts=reserved,
 		import_type=import_type,
 		batch_size=int(batch_size or DEFAULT_BATCH_SIZE),
 		dry_run=bool(int(dry_run or 0)),
 		user=frappe.session.user,
+		job_key=job_key,
 		queue="long",
 		timeout=QUEUE_JOB_TIMEOUT,
 	)
 	return {
-		"queued": [name for name in claimed if name],
-		"count": len([name for name in claimed if name]),
+		"queued": reserved,
+		"count": len(reserved),
+		"job_key": job_key,
 		"dry_run": bool(int(dry_run or 0)),
 		"import_type": import_type,
 	}
@@ -168,19 +176,6 @@ def _names(names: Any) -> list[str]:
 	return []
 
 
-def _claim_row(name: str, import_type: str) -> str:
-	"""Claim a row for a queued run; a refusal removes it from the job instead of failing it all."""
-
-	try:
-		claim(name, import_type)
-	except Exception as error:
-		frappe.logger("datavault.import_queue").warning(
-			f"Datavault import folder: {name} could not be claimed ({_safe(error)})"
-		)
-		return ""
-	return name
-
-
 def _run_inline(
 	rows: list[dict[str, Any]], import_type: str, batch_size: int, dry_run: bool
 ) -> dict[str, Any]:
@@ -193,7 +188,12 @@ def _run_inline(
 
 
 def _import_one(
-	name: str, import_type: str, batch_size: int, dry_run: bool, claimed: bool = False
+	name: str,
+	import_type: str,
+	batch_size: int,
+	dry_run: bool,
+	claimed: bool = False,
+	job_key: str | None = None,
 ) -> dict[str, Any]:
 	"""Import one artifact, and record how it ended.
 
@@ -207,7 +207,7 @@ def _import_one(
 			return {"artifact": name, "state": "refused", "error": _("Unknown artifact")}
 	else:
 		try:
-			row = claim(name, import_type)
+			row = claim(name, import_type, job_key=job_key)
 		except Exception as error:
 			return {"artifact": name, "state": "refused", "error": _safe(error)}
 	try:
@@ -267,8 +267,13 @@ def run_claimed_imports(
 	batch_size: int = DEFAULT_BATCH_SIZE,
 	dry_run: bool = False,
 	user: str | None = None,
+	job_key: str | None = None,
 ) -> dict[str, Any]:
-	"""The queued body: import the claimed artifacts one after another, recording each outcome."""
+	"""The queued body: import the reserved artifacts one after another, recording each outcome.
+
+	Each file is claimed here, not at the click, so a row is `Importing` only while it really is, and
+	the file a dead worker strands is the file it was on.
+	"""
 
 	if user and frappe.session.user != user:
 		frappe.throw(_("This import job belongs to another user"), frappe.PermissionError)
@@ -279,7 +284,8 @@ def run_claimed_imports(
 			import_type,
 			int(batch_size or DEFAULT_BATCH_SIZE),
 			bool(dry_run),
-			claimed=True,
+			claimed=False,
+			job_key=job_key,
 		)
 		results.append(result)
 		frappe.logger("datavault.import_queue").info(
