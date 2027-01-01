@@ -11,6 +11,7 @@ import a database cannot import a folder of them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import frappe
@@ -30,6 +31,9 @@ from datavault.import_ledger import (
 )
 from datavault.translation import _
 
+#: The floor of a queued folder import's budget. The timeout itself follows the rows of the files a
+#: request reserves: a fixed twelve hours killed a real import at 74%, and a folder can hold a
+#: file with half a billion rows.
 QUEUE_JOB_TIMEOUT = 60 * 60 * 12
 
 
@@ -127,7 +131,9 @@ def import_artifacts(
 		user=frappe.session.user,
 		job_key=job_key,
 		queue="long",
-		timeout=QUEUE_JOB_TIMEOUT,
+		# The ledger already counted these files, so the worker's limit follows their rows rather
+		# than a fixed number of hours that a real import has already outgrown.
+		timeout=_queue_timeout([row for row in wanted if row["name"] in set(reserved)]),
 	)
 	return {
 		"queued": reserved,
@@ -136,6 +142,32 @@ def import_artifacts(
 		"dry_run": bool(int(dry_run or 0)),
 		"import_type": import_type,
 	}
+
+
+def _queue_timeout(rows: Sequence[dict[str, Any]]) -> int:
+	"""How long the worker that takes these files may run, following their rows.
+
+	The ledger knows how many rows each file holds, so the budget is the same one a single import
+	gets, over all of them — never less than the twelve hours a folder import used to be given.
+	"""
+
+	total = 0
+	for row in rows:
+		if not isinstance(row, Mapping):
+			continue
+		try:
+			total += int(row.get("rows") or 0)
+		except (TypeError, ValueError):
+			continue
+	# Read at call time, like the permission check: a build updated by copying files over an older
+	# checkout may not have the budget helper yet, and a missing name must not fail the click.
+	import importlib
+
+	module = importlib.import_module("datavault.db_import")
+	budget = getattr(module, "job_timeout_seconds", None)
+	if budget is None:
+		return QUEUE_JOB_TIMEOUT
+	return max(QUEUE_JOB_TIMEOUT, int(budget(total)))
 
 
 def _wanted_rows(names: Any, folder: str | None) -> list[dict[str, Any]]:

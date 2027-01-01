@@ -1,5 +1,38 @@
 # Changelog
 
+## 2.6.1 — 2026-12-27
+
+The real run that prompted 2.6.0 also showed the other half of the problem: ten hours in, the worker
+reached its twelve-hour limit, two lanes froze at a slice boundary, the job kept saying `running`, and
+every button refused to touch it. A slow row is survivable; an import that can be neither finished nor
+resumed is not.
+
+**A dead worker is now a few seconds, not a lost import**
+
+- **A slice that fails is retried from its own cursor.** A lost connection, a deadlock that outlasted
+  the retry, a database error: the lane reconnects, the slice goes back where it stopped, and a lane —
+  or a replacement the supervisor starts — carries on. Three attempts per slice, each one logged.
+- **A slice that cannot be finished fails the job and names its rows.** No slice is left looking busy,
+  and the message says which row ranges were not reached and that resuming continues from there.
+- **The worker's time limit is a backstop.** The budget follows the work (six times the rows at the
+  slowest measured rate, two hours to two days), and the job hands over to a fresh worker five minutes
+  before it — same job id, every lane's cursor kept. A 1.2-million-row artifact gets 48 hours.
+- **A job whose worker vanished can be taken over.** After three minutes without a heartbeat, resume
+  adopts the slices instead of refusing, and cancel finishes it at once.
+- Folder imports get the same budget: the ledger already counted the rows, so a request's worker limit
+  is the sum of its files rather than a fixed twelve hours.
+
+**Cheaper batches**
+
+- **One query per field per batch**: the values of a whole batch are resolved with a single `IN (…)`
+  before its first row is written, using the same exact-match rule as the per-row lookup and leaving
+  ambiguous values to it.
+- **One savepoint per batch instead of one per row**: a failing row still costs only `ROLLBACK TO`,
+  and no `RELEASE` round trip is paid for the rows that succeeded.
+
+Docs: §2.12 (what a batch costs), §2.14 (restarts, hand-over, taking a job over). Arabic complete
+(741 rows). Tests: 454 passed / 102 skipped / 1,133 subtests, plus 66 JavaScript tests.
+
 ## 2.6.0 — 2026-12-27
 
 The console from a real run said 24 rows per second: 41 milliseconds a row, with eight lanes already

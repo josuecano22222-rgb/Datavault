@@ -541,6 +541,7 @@ The form now points at {0}.,تشير الاستمارة الآن إلى {0}.
 "The health report could not be read. Run bench migrate, then refresh.",تعذّرت قراءة تقرير الحالة. شغّل bench migrate ثم حدّث الصفحة.
 The import did not finish,لم يكتمل الاستيراد
 The import did not report back; the artifact is ready again,لم يُبلغ الاستيراد عن نتيجته؛ الملف جاهز مرة أخرى
+The import stopped with {0} of {1} slices unfinished (rows {2}): {3}. Everything those slices imported is committed; resuming the job continues from there.,توقف الاستيراد مع عدم اكتمال {0} من {1} من الشرائح (الصفوف {2}): {3}. كل ما استوردته تلك الشرائح محفوظ؛ واستئناف المهمة يكمل من هناك.
 The number of days must be at least 1,يجب ألا يقل عدد الأيام عن 1
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل
 "The page is newer than the running server. Run bench update, then bench restart, and reload this page.",الصفحة أحدث من الخادم العامل. شغّل bench update ثم bench restart، وأعد تحميل هذه الصفحة.
@@ -587,7 +588,9 @@ This import reached its row limit,بلغ هذا الاستيراد حد الصف
 This import will measure the server again when it resumes.,سيعيد هذا الاستيراد قياس الخادم عند استئنافه.
 This import will run {0} lanes when it resumes.,سيشغّل هذا الاستيراد {0} مسارات عند استئنافه.
 This is not a SQLite database.,هذه ليست قاعدة بيانات SQLite.
+This job handed over to a fresh worker {0} time(s) so that a worker's own time limit never ends the import.,سلّمت هذه المهمة العمل إلى عامل جديد {0} مرة حتى لا ينهي حدّ زمن العامل نفسه الاستيراد.
 "This site is missing part of Datavault. Run bench migrate, then refresh.",هذا الموقع يفتقد جزءًا من Datavault. شغّل bench migrate ثم حدّث الصفحة.
+This worker may run for {0},يمكن لهذا العامل أن يعمل مدة {0}
 Time left,الوقت المتبقي
 Tools & specifications,الأدوات والمواصفات
 Type,النوع
@@ -689,6 +692,7 @@ datavault,datavault
 done,مكتمل
 email:example@domain.com  username:administrator,email:example@domain.com  username:administrator
 estimate,تقدير
+hands over at {0},يسلّم العمل في {0}
 insert,إدراج
 loaded,محمّلة
 more than this server suggests ({0}): the import will contend for the same values,أكثر مما يقترحه هذا الخادم ({0}): سيتنافس الاستيراد على القيم نفسها
@@ -733,4 +737,5 @@ upsert,إدراج أو تحديث
 {0} of {1} failed rows listed,{0} من {1} صفوف فاشلة مدرجة
 {0} preview warnings,{0} تحذيرات معاينة
 {0} row(s) exported with your current permissions.,تم تصدير {0} صفوف وفق أذوناتك الحالية.
+{0} rows were not reached by the slices this job did not finish. Resuming continues from them.,لم تصل الشرائح التي لم تكملها هذه المهمة إلى {0} صفًا. والاستئناف يكمل منها.
 {0} running,{0} قيد التشغيل

@@ -261,7 +261,11 @@ class _RunnerHarness(unittest.TestCase):
 		frappe.db = self.db
 		frappe.cache = lambda: self.cache
 		frappe.generate_hash = lambda length=10: f"{next(self.hashes):08d}"
-		frappe.logger = lambda name: types.SimpleNamespace(warning=lambda message: self.logs.append(message))
+		frappe.logger = lambda name: types.SimpleNamespace(
+			warning=lambda message: self.logs.append(message),
+			info=lambda message: self.logs.append(message),
+			error=lambda message: self.logs.append(message),
+		)
 		frappe.enqueue = lambda method, **kwargs: self.enqueued.append((method, kwargs))
 
 		def throw(message, exception=None):
@@ -573,7 +577,9 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		method, kwargs = self.enqueued[0]
 		self.assertEqual(method, "datavault.db_import.run_background")
 		self.assertEqual(kwargs["queue"], "long")
-		self.assertEqual(kwargs["timeout"], self.module.JOB_TIMEOUT_SECONDS)
+		# A job whose row count is not known yet gets the floor of the budget, not a fixed twelve
+		# hours that would have killed the real ten-hour import.
+		self.assertEqual(kwargs["timeout"], self.module.job_timeout_seconds())
 		self.assertNotIn("job_id", kwargs)
 		self.assertEqual(kwargs["import_job_id"], result["job_id"])
 		self.assertEqual(kwargs["user"], "tester@example.test")
@@ -1044,6 +1050,107 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		with self.assertRaises(self.frappe.ValidationError):
 			self.module.retry_failed_database_import(result["job_id"], background=False)
 
+	def test_the_worker_budget_follows_the_rows(self):
+		# A fixed twelve hours killed a real 1.2-million-row import at 74% after ten hours.
+		self.assertEqual(self.module.job_timeout_seconds(), self.module.MIN_JOB_TIMEOUT_SECONDS)
+		# Six times the time those rows take at the slowest rate a real server has shown.
+		self.assertEqual(self.module.job_timeout_seconds(200_000), int(200_000 / 24 * 6))
+		self.assertEqual(self.module.job_timeout_seconds(10**12), self.module.MAX_JOB_TIMEOUT_SECONDS)
+		# The real artifact that died at 74% had 1.2 million rows and ten hours of work.
+		self.assertEqual(self.module.job_timeout_seconds(1_203_022), 2 * 24 * 60 * 60)
+
+	def test_a_batch_takes_one_savepoint_name_and_never_releases_it(self):
+		_write_artifact(self.artifact, self._rows(3))
+		self.module.import_database(self.artifact, batch_size=3)
+		self.assertEqual(len(set(self.db.savepoints)), 1, "one savepoint, re-taken for each row")
+		self.assertEqual(self.db.released, [], "the commit at the end of the batch frees them all")
+
+	def test_a_slice_whose_connection_fails_is_retried_and_the_job_finishes(self):
+		self._thread_support()
+		_write_artifact(self.artifact, self._rows(80))
+		commit = self.db.commit
+		failures = {"left": 1}
+
+		def flaky_commit():
+			if failures["left"]:
+				failures["left"] -= 1
+				raise ConnectionError("the database connection went away")
+			commit()
+
+		self.db.commit = flaky_commit
+		result = self.module.import_database(self.artifact, batch_size=10, worker_lanes=2)
+		self.assertEqual(result["state"], "completed")
+		self.assertEqual((result["processed"], result["created"]), (80, 80))
+		self.assertTrue(
+			any("restarted from row" in line for line in self.logs),
+			"the restart is in the log rather than hidden",
+		)
+
+	def test_a_slice_that_keeps_failing_fails_the_job_and_names_its_rows(self):
+		self._thread_support()
+		_write_artifact(self.artifact, self._rows(40))
+
+		def dead_commit():
+			raise ConnectionError("the database connection went away")
+
+		self.db.commit = dead_commit
+		with self.assertRaises(self.frappe.ValidationError) as caught:
+			self.module.import_database(self.artifact, batch_size=10, worker_lanes=2)
+		message = str(caught.exception)
+		self.assertIn("slices unfinished", message)
+		self.assertIn("resuming the job continues", message)
+		job_id = list(self.cache.values)
+		statuses = [self.cache.values[key] for key in job_id if key.endswith(":status")]
+		self.assertEqual(statuses[-1]["state"], "failed")
+		self.assertEqual(
+			[shard["state"] for shard in statuses[-1]["shards"]],
+			["failed", "failed"],
+			"no slice is left looking busy forever",
+		)
+
+	def test_a_job_that_runs_out_of_time_hands_over_to_a_fresh_worker(self):
+		clock = _Clock()
+		self._use_clock(clock)
+		_write_artifact(self.artifact, self._rows(60))
+		self.module.job_timeout_seconds = lambda rows=0: 60
+		self.addCleanup(delattr, self.module, "job_timeout_seconds")
+		# The first batch takes longer than the whole budget: the job must hand over, not die.
+		self.provider.hook = lambda doc: setattr(clock, "now", clock.now + 600)
+		status = self.module.import_database(self.artifact, batch_size=10)
+		self.assertEqual(status["state"], "paused")
+		self.assertEqual(status["handovers"], 1)
+		method, kwargs = self.enqueued[-1]
+		self.assertEqual(method, "datavault.db_import.run_background")
+		self.assertEqual(kwargs["import_job_id"], status["job_id"])
+		self.assertEqual(kwargs["start_after"], status["last_row_id"])
+		# The continuation is queued with its own budget, which the test shrank to a minute.
+		self.assertEqual(kwargs["timeout"], 60)
+
+	def test_a_handed_over_job_finishes_on_the_next_worker(self):
+		clock = _Clock()
+		self._use_clock(clock)
+		_write_artifact(self.artifact, self._rows(40))
+		self.module.job_timeout_seconds = lambda rows=0: 60
+		self.addCleanup(delattr, self.module, "job_timeout_seconds")
+		advanced = {"done": False}
+
+		def hook(doc):
+			if not advanced["done"]:
+				advanced["done"] = True
+				clock.now += 600
+
+		self.provider.hook = hook
+		first = self.module.import_database(self.artifact, batch_size=10)
+		self.assertEqual(first["state"], "paused")
+		worker = {
+			key: value for key, value in self.enqueued[-1][1].items() if key not in ("queue", "timeout")
+		}
+		second = self.module.run_background(**worker)
+		self.assertEqual(second["state"], "completed")
+		self.assertEqual((second["processed"], second["created"]), (40, 40))
+		emails = [doc["email_address"] for _action, doc in self.provider.imported]
+		self.assertEqual(len(emails), len(set(emails)), "the hand-over repeated no row")
+
 	def test_a_running_job_without_a_heartbeat_is_stale(self):
 		path = _write_artifact(self.artifact, self._rows(1))
 		job_id, status = self.module._new_job(path, self.module.INSERT, False, 0, 100, 0)
@@ -1055,6 +1162,43 @@ class DatabaseImportRunnerTests(_RunnerHarness):
 		self.assertTrue(snapshot["is_stale"])
 		self.module._beat(job_id)
 		self.assertFalse(self.module.get_database_import_status(job_id)["is_stale"])
+
+	def _running_without_a_worker(self, rows=20):
+		"""A job whose worker was killed: it says running and nothing has beaten for ten minutes."""
+
+		job_id, kwargs = self._queued_job(self._rows(rows), batch_size=10, worker_lanes=2)
+		self.module.run_background(**kwargs)
+		status = self.cache.get_value(self.module._cache_key(job_id))
+		status["state"] = "running"
+		status["active_since"] = self.module.time.time() - 600
+		status["updated_at"] = int(self.module.time.time()) - 600
+		self.cache.values[self.module._cache_key(job_id)] = status
+		self.cache.values.pop(self.module._cache_key(job_id, "heartbeat"), None)
+		return job_id, status
+
+	def test_a_job_whose_worker_vanished_can_be_resumed(self):
+		job_id, _status = self._running_without_a_worker()
+		self.assertTrue(self.module.get_database_import_status(job_id)["is_stale"])
+		resumed = self.module.resume_database_import(job_id, background=True)
+		self.assertEqual(resumed["state"], "queued")
+		_method, kwargs = self.enqueued[-1]
+		self.assertEqual(kwargs["import_job_id"], job_id)
+		self.assertGreater(kwargs["start_after"], 0, "it continues from the last committed row")
+
+	def test_a_live_job_still_refuses_a_second_resume(self):
+		job_id, kwargs = self._queued_job(self._rows(4))
+		self.module.run_background(**kwargs)
+		status = self.cache.get_value(self.module._cache_key(job_id))
+		status["state"] = "running"
+		self.cache.values[self.module._cache_key(job_id)] = status
+		self.module._beat(job_id)
+		with self.assertRaises(self.frappe.ValidationError):
+			self.module.resume_database_import(job_id)
+
+	def test_a_job_whose_worker_vanished_is_cancelled_at_once(self):
+		job_id, _status = self._running_without_a_worker()
+		cancelled = self.module.cancel_database_import(job_id)
+		self.assertEqual(cancelled["state"], "cancelled")
 
 	def test_another_user_cannot_read_a_job(self):
 		_write_artifact(self.artifact, self._rows(2))

@@ -171,6 +171,63 @@ class ValueLookupCachingTests(unittest.TestCase):
 			self.values.lookup_import_link("password", "secret")
 		self.assertEqual(len(self.queries), 5, "the Desk keeps reading the truth")
 
+	def _prefetchable(self, stored: dict[str, str]):
+		"""A stub database that answers one ``IN (…)`` with the records it holds."""
+
+		def get_list(doctype, fields=None, filters=None, **kwargs):
+			self.queries.append((doctype, fields))
+			wanted = filters[0][2] if isinstance(filters, list) and filters else []
+			return [
+				{"name": f"PASS-{index}", "password": value}
+				for index, value in enumerate(wanted)
+				if value in stored
+			]
+
+		self.frappe.get_list = get_list
+
+	def test_a_batch_of_values_costs_one_query_instead_of_one_each(self):
+		values = [f"secret-{index}" for index in range(200)]
+		self._prefetchable({value: value for value in values})
+		with import_cache.activated() as cache:
+			asked = self.values.prefetch_import_links({"password": values})
+			self.assertEqual(asked, 1, "one IN (…) answers two hundred values")
+			self.assertEqual(len(self.queries), 1)
+			# Every later per-row lookup is answered from what the batch already learned.
+			for value in values:
+				self.assertIsNotNone(self.values.lookup_import_link("password", value))
+			self.assertEqual(len(self.queries), 1, "the per-row lookups never reached the database")
+			self.assertEqual(cache.stats()["hits"], 200)
+
+	def test_a_prefetch_is_skipped_without_an_import(self):
+		self._prefetchable({"secret": "secret"})
+		self.assertEqual(self.values.prefetch_import_links({"password": ["secret"]}), 0)
+		self.assertEqual(self.queries, [])
+
+	def test_a_prefetch_does_not_remember_an_ambiguous_value(self):
+		# A collation that matches one stored value twice must be left to the per-row lookup,
+		# which knows how to report it; the prefetch only warms what is unambiguous.
+		def get_list(doctype, fields=None, filters=None, **kwargs):
+			self.queries.append((doctype, fields))
+			return [
+				{"name": "PASS-0001", "password": "secret"},
+				{"name": "PASS-0002", "password": "secret"},
+			]
+
+		self.frappe.get_list = get_list
+		with import_cache.activated() as cache:
+			self.values.prefetch_import_links({"password": ["secret"]})
+			self.assertEqual(cache.stats()["links"], 0)
+			# The row's own lookup still asks, and still reports the ambiguity it finds.
+			with self.assertRaises(self.frappe.ValidationError):
+				self.values.lookup_import_link("password", "secret")
+		self.assertEqual(len(self.queries), 2, "the prefetch decided nothing on its own")
+
+	def test_a_prefetch_ignores_a_value_it_cannot_normalise(self):
+		self._prefetchable({"secret": "secret"})
+		with import_cache.activated():
+			self.values.prefetch_import_links({"password": ["", "secret"], "not_a_field": ["x"]})
+		self.assertEqual(len(self.queries), 1)
+
 	def test_a_value_that_does_not_exist_is_not_remembered(self):
 		self.frappe.get_list = lambda doctype, fields=None, **kwargs: []
 		with import_cache.activated():
