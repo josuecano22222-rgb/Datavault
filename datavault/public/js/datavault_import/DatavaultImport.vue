@@ -38,6 +38,7 @@ import {
 	importableRows,
 	importAllLabel,
 	isBusy,
+	outdatedServerHint,
 	missingNote,
 	sectionViews,
 	stateLabel,
@@ -234,7 +235,10 @@ async function refreshQueue(silent = false) {
 			refresh: silent ? 0 : 1,
 		});
 	} catch (error) {
-		state.queueError = messageFrom(error);
+		// A page that knows endpoints this server does not is a deployment problem, not a folder
+		// problem: say which command fixes it rather than printing the import error.
+		const message = messageFrom(error);
+		state.queueError = outdatedServerHint(message) || message;
 	} finally {
 		if (!silent && state.busy === "queue") state.busy = "";
 		state.loading = false;
@@ -452,11 +456,7 @@ async function refreshCapacity() {
 		// A page built from a newer app than the running worker answers 417 here — the worker
 		// still holds the module it imported before the update — so say what fixes it.
 		const message = messageFrom(error);
-		state.capacityError = /has no attribute|Failed to get method/.test(message)
-			? __(
-					"The page is newer than the running server: run bench restart, and bench update if it persists."
-			  )
-			: message;
+		state.capacityError = outdatedServerHint(message) || message;
 	} finally {
 		if (state.busy === "capacity") state.busy = "";
 	}

@@ -2258,9 +2258,9 @@ msgstr "يجب ألا يقل عدد الأيام عن 1"
 msgid "The operator is not valid for this field"
 msgstr "عامل التصفية غير صالح لهذا الحقل"
 
-#: datavault/public/js/datavault_import/DatavaultImport.vue
-msgid "The page is newer than the running server: run bench restart, and bench update if it persists."
-msgstr "الصفحة أحدث من الخادم العامل: شغّل bench restart، ثم bench update إذا استمر الأمر."
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The page is newer than the running server. Run bench update, then bench restart, and reload this page."
+msgstr "الصفحة أحدث من الخادم العامل. شغّل bench update ثم bench restart، وأعد تحميل هذه الصفحة."
 
 #: datavault/datavault/doctype/datavault_entry/datavault_entry.py
 msgid "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself."
@@ -2366,6 +2366,10 @@ msgstr "هذا الملف قيد الاستيراد"
 #: datavault/db_import.py
 msgid "This artifact is format {0}; this app reads {1}"
 msgstr "هذا الملف بصيغة {0}؛ ويقرأ هذا التطبيق {1}"
+
+#: datavault/api/import_queue.py
+msgid "This build is only partly updated: the import permission check is missing. Run bench update (or git pull in apps/datavault), then bench restart."
+msgstr "هذه النسخة محدَّثة جزئيًا: فحص إذن الاستيراد مفقود. شغّل bench update (أو git pull داخل apps/datavault) ثم bench restart."
 
 #: datavault/api/bulk.py
 msgid "This bulk job belongs to another user"

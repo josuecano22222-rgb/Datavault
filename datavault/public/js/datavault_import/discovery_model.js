@@ -38,6 +38,21 @@ const STATE_TONES = {
 	Unsupported: "muted",
 };
 
+// A page can be newer than the server it talks to: an app updated by copying files over an older
+// checkout, or a deploy that has not been restarted. The page then knows endpoints the server has
+// never heard of, and the server says so in a way nobody can act on.
+const OUTDATED_SERVER = /cannot import name|has no attribute|Failed to get method|No module named/;
+
+export function outdatedServerHint(message) {
+	const text = String(message || "");
+	if (!text) return "";
+	return OUTDATED_SERVER.test(text)
+		? __(
+				"The page is newer than the running server. Run bench update, then bench restart, and reload this page."
+		  )
+		: "";
+}
+
 export function stateOf(row) {
 	return (row && row.state) || "Discovered";
 }

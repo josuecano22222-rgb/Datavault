@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.5.1 — 2026-12-27
+
+A compatibility fix for the one deployment that broke the folder panel: an app whose
+`api/import_queue.py` is newer than its `db_import.py` — a checkout updated by copying files over an
+older one, or a pull that left a locally modified `db_import.py` behind. Every folder endpoint then
+failed at import time with *"cannot import name 'require_import_permission'"*, which says nothing
+about what to do, and the panel showed that traceback instead of its list.
+
+- **The permission check is resolved at call time.** `import_queue` asks the module for
+  `require_import_permission` and falls back to the private `_require_import_permission` that every
+  build since 2.1 has — the same function under an older name. A build with neither answers with
+  *"This build is only partly updated … Run bench update (or git pull in apps/datavault), then bench
+  restart."* instead of an ImportError.
+- **The panel names the deployment problem.** A page that knows endpoints its server has never
+  heard of (`cannot import name`, `No module named`, `has no attribute`, `Failed to get method`) now
+  says *"The page is newer than the running server. Run bench update, then bench restart, and
+  reload this page."*, both for the folder panel and for the capacity line that already had this
+  heuristic.
+- No behaviour change for a consistent install: same endpoints, same permission, same states. One
+  translated string removed, two added.
+
+
 ## 2.5.0 — 2026-12-27
 
 The import stops needing a filename. Point it at a folder and it finds every database in it,

@@ -15,11 +15,7 @@ from typing import Any
 
 import frappe
 
-from datavault.db_import import (
-	DEFAULT_BATCH_SIZE,
-	import_database,
-	require_import_permission,
-)
+from datavault.db_import import DEFAULT_BATCH_SIZE, import_database
 from datavault.import_ledger import (
 	claim,
 	claimed_row,
@@ -34,6 +30,37 @@ from datavault.import_ledger import (
 from datavault.translation import _
 
 QUEUE_JOB_TIMEOUT = 60 * 60 * 12
+
+
+def require_import_permission() -> None:
+	"""The manual import's own permission check, whichever name this build exports.
+
+	A folder import must ask exactly the question a typed path asks, so the check is not repeated
+	here. 2.5.0 exports it as `require_import_permission`; earlier builds only have the private
+	`_require_import_permission`, which is the same function — and an app updated by copying files
+	over an older checkout can end up with this module newer than `db_import`. Reading the name at
+	call time keeps that half-updated state working instead of failing every request with
+	"cannot import name", which says nothing about what to do.
+	"""
+
+	# Resolved through `sys.modules` on every call: `from datavault import db_import` would hand
+	# back whatever module object the package attributed first, even after `bench restart`-free
+	# reloads (and in tests, after a stub replaced it).
+	import importlib
+
+	module = importlib.import_module("datavault.db_import")
+	check = getattr(module, "require_import_permission", None) or getattr(
+		module, "_require_import_permission", None
+	)
+	if check is None:
+		frappe.throw(
+			_(
+				"This build is only partly updated: the import permission check is missing. "
+				"Run bench update (or git pull in apps/datavault), then bench restart."
+			),
+			frappe.ValidationError,
+		)
+	check()
 
 
 @frappe.whitelist()
