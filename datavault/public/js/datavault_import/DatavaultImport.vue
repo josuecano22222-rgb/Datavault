@@ -39,6 +39,9 @@ import {
 	importAllLabel,
 	isBusy,
 	outdatedServerHint,
+	queueRetryDelay,
+	scanNote,
+	timeoutHint,
 	missingNote,
 	sectionViews,
 	stateLabel,
@@ -90,6 +93,9 @@ const state = reactive({
 	queueError: "",
 	// The row whose "Forget" button is waiting for a second click.
 	forgetFor: "",
+	// How many folder requests failed in a row, and when the panel may ask again.
+	queueFailures: 0,
+	queueRetryAt: 0,
 	form: {
 		source_path: "",
 		import_type: "upsert",
@@ -223,6 +229,7 @@ const importAll = computed(() => importAllLabel(importable.value.length));
 const queueSummary = computed(() => summaryText(state.queue && state.queue.counts));
 const queueFolder = computed(() => folderLine(state.queue));
 const queueNotice = computed(() => folderNotice(state.queue));
+const queueScanNote = computed(() => scanNote(state.queue));
 const queueBusy = computed(() => hasBusyRows(state.queue));
 
 async function refreshQueue(silent = false) {
@@ -234,11 +241,12 @@ async function refreshQueue(silent = false) {
 		state.queue = await call("datavault.api.import_queue.artifact_queue", {
 			refresh: silent ? 0 : 1,
 		});
+		state.queueFailures = 0;
+		state.queueRetryAt = 0;
 	} catch (error) {
-		// A page that knows endpoints this server does not is a deployment problem, not a folder
-		// problem: say which command fixes it rather than printing the import error.
-		const message = messageFrom(error);
-		state.queueError = outdatedServerHint(message) || message;
+		state.queueFailures += 1;
+		state.queueRetryAt = Date.now() + queueRetryDelay(state.queueFailures);
+		state.queueError = failureHint(error);
 	} finally {
 		if (!silent && state.busy === "queue") state.busy = "";
 		state.loading = false;
@@ -297,6 +305,14 @@ async function forgetRow(row) {
 	} finally {
 		if (state.busy === `forget:${row.name}`) state.busy = "";
 	}
+}
+
+// The two failures worth naming: a server that does not have this page's endpoints, and a scan the
+// gateway gave up on. Anything else is shown as it came.
+function failureHint(error) {
+	const message = messageFrom(error);
+	const status = Number((error && (error.status || (error.xhr && error.xhr.status))) || 0);
+	return timeoutHint(message, status) || outdatedServerHint(message) || message;
 }
 
 // Fill the manual form from a detected file, for the cases the folder import does not cover
@@ -549,7 +565,7 @@ async function pollTick() {
 	}
 	// The folder changes by itself when a queued import finishes, so watch it closely while one
 	// is running: that is when the operator is waiting for the row to turn into "Imported".
-	if (queueBusy.value) {
+	if (queueBusy.value && Date.now() >= state.queueRetryAt) {
 		try {
 			await refreshQueue(true);
 		} catch (error) {
@@ -646,6 +662,8 @@ onBeforeUnmount(() => {
 					)
 				}}
 			</p>
+
+			<p v-if="queueScanNote" class="dvi-muted">{{ queueScanNote }}</p>
 
 			<div v-if="queueNotice" class="dvi-alert is-warning">
 				<span>{{ queueNotice }}</span>

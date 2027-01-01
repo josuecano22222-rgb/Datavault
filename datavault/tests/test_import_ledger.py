@@ -44,6 +44,7 @@ class Store:
 		self.rows: dict[str, dict] = {}
 		self.counter = 0
 		self.writes = 0
+		self.reads = 0
 
 	def insert(self, values):
 		self.counter += 1
@@ -66,6 +67,7 @@ class Store:
 		return True
 
 	def get_all(self, doctype, filters=None, fields=None, limit=None, order_by=None, pluck=None):
+		self.reads += 1
 		found = [row for row in self.rows.values() if self.matches(row, filters)]
 		found.sort(key=lambda row: str(row.get("modified")), reverse=True)
 		if limit:
@@ -196,6 +198,92 @@ class LedgerTests(unittest.TestCase):
 	def two_artifacts(self):
 		make_artifact(self.folder / "jan.sqlite", rows=3)
 		make_artifact(self.folder / "feb.sqlite", rows=5)
+
+	def test_a_poll_reads_the_ledger_without_rescanning_the_folder(self):
+		make_artifact(self.folder / "jan.sqlite")
+		self.ledger.queue()
+		calls = []
+		original = self.ledger.scan
+		self.ledger.scan = lambda *args, **kwargs: calls.append(args) or {
+			"root": str(self.folder),
+			"exists": True,
+			"candidates": [],
+			"counts": {"files": 0},
+		}
+		self.addCleanup(setattr, self.ledger, "scan", original)
+
+		report = self.ledger.queue(refresh=0)
+		self.assertEqual(calls, [], "a poll must not scan the disk")
+		self.assertEqual([row["file_name"] for row in report["sections"]["ready"]], ["jan.sqlite"])
+		self.assertEqual(report["counts"]["files_in_folder"], 1)
+
+	def test_a_scan_of_an_untouched_file_keeps_the_row_count_it_stored(self):
+		make_artifact(self.folder / "jan.sqlite", rows=3)
+		self.ledger.queue()
+		name = self.rows()["jan.sqlite"]["name"]
+		self.store.rows[name]["rows_total"] = 99
+		self.ledger.queue()
+		self.assertEqual(self.store.rows[name]["rows_total"], 99, "an unchanged file is not recounted")
+
+	def test_a_rewritten_file_is_recounted_and_offered_again(self):
+		make_artifact(self.folder / "jan.sqlite", rows=3)
+		self.ledger.queue()
+		self.ledger.claim(self.rows()["jan.sqlite"]["name"])
+		self.ledger.complete(
+			self.rows()["jan.sqlite"]["name"], {"state": "completed", "processed": 3, "failed": 0}
+		)
+		make_artifact(self.folder / "jan.sqlite", rows=25)
+		report = self.ledger.queue()
+		row = self.rows()["jan.sqlite"]
+		self.assertEqual(row["state"], "Changed")
+		self.assertEqual(row["rows_total"], 25)
+		self.assertEqual([item["state"] for item in report["sections"]["ready"]], ["Changed"])
+
+	def test_a_file_the_scan_did_not_reach_keeps_its_state(self):
+		name = self._ready(rows=3)
+		self.ledger.claim(name)
+		self.ledger.complete(name, {"state": "completed", "processed": 3, "failed": 0})
+		report = {
+			"root": str(self.folder),
+			"exists": True,
+			"candidates": [
+				{
+					"path": str(self.folder / "jan.sqlite"),
+					"name": "jan.sqlite",
+					"folder": "",
+					"size": 4096,
+					"modified": 0,
+					"fingerprint": "",
+					"kind": "other",
+					"reason": "deferred",
+					"rows": None,
+					"deferred": True,
+				},
+				{
+					"path": str(self.folder / "not-yet-read.sqlite"),
+					"name": "not-yet-read.sqlite",
+					"folder": "",
+					"size": 2048,
+					"modified": 0,
+					"fingerprint": "",
+					"kind": "other",
+					"reason": "deferred",
+					"rows": None,
+					"deferred": True,
+				},
+			],
+		}
+		self.ledger.sync(report)
+		self.assertEqual(self.rows()["jan.sqlite"]["state"], "Imported", "a deferred file is not a verdict")
+		self.assertNotIn("not-yet-read.sqlite", self.rows())
+
+	def test_a_folder_of_files_costs_a_fixed_number_of_queries(self):
+		for index in range(6):
+			make_artifact(self.folder / f"a{index}.sqlite", rows=index + 1)
+		self.ledger.queue()
+		self.store.reads = 0
+		self.ledger.queue()
+		self.assertLessEqual(self.store.reads, 6, "the ledger is read in batches, not per file")
 
 	def test_a_file_dropped_in_later_appears_on_the_next_refresh(self):
 		make_artifact(self.folder / "jan.sqlite")

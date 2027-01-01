@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import datavault.artifact_scan as artifact_scan
 from datavault.artifact_scan import (
 	DATAVAULT,
 	EMPTY,
@@ -71,6 +72,69 @@ def make_sqlite(path: Path, table: str = "something") -> Path:
 	return path
 
 
+class ScanBudgetTests(unittest.TestCase):
+	def setUp(self):
+		self.root = Path(tempfile.mkdtemp())
+		self.addCleanup(lambda: __import__("shutil").rmtree(self.root, ignore_errors=True))
+
+	def test_a_scan_can_skip_the_row_count(self):
+		path = make_artifact(self.root / "jan.sqlite", rows=4)
+		described = describe(path, count_rows=False)
+		self.assertEqual(described["kind"], DATAVAULT)
+		self.assertIsNone(described["rows"])
+		self.assertEqual(describe(path)["rows"], 4)
+
+	def test_a_scan_without_counts_still_tells_a_database_from_a_file(self):
+		make_artifact(self.root / "jan.sqlite", rows=4)
+		make_sqlite(self.root / "other.db")
+		(self.root / "notes.txt").write_text("not a database")
+		report = scan(self.root, count_rows=False)
+		kinds = {item["name"]: item["kind"] for item in report["candidates"]}
+		self.assertEqual(kinds, {"jan.sqlite": DATAVAULT, "other.db": SQLITE, "notes.txt": OTHER})
+
+	def test_a_scan_that_runs_out_of_time_lists_what_it_did_not_read(self):
+		for index in range(5):
+			make_artifact(self.root / f"a{index}.sqlite")
+		clock = iter(range(0, 200))
+		original = artifact_scan.time.monotonic
+		artifact_scan.time.monotonic = lambda: next(clock)
+		self.addCleanup(setattr, artifact_scan.time, "monotonic", original)
+		report = scan(self.root, time_budget=3)
+		self.assertTrue(report["truncated"])
+		self.assertEqual(report["truncated_reason"], "seconds")
+		deferred = [item for item in report["candidates"] if item["deferred"]]
+		self.assertTrue(deferred, "the files it did not open are listed as deferred")
+		self.assertEqual(report["counts"]["deferred"], len(deferred))
+		self.assertEqual(len(report["candidates"]), 5, "every file is still listed")
+		for item in deferred:
+			self.assertEqual(item["reason"], "deferred")
+			self.assertEqual(item["fingerprint"], "", "a deferred file is not read")
+
+	def test_a_scan_that_runs_out_of_time_still_reads_the_newest_file(self):
+		oldest = make_artifact(self.root / "old.sqlite", rows=2)
+		newest = make_artifact(self.root / "new.sqlite", rows=3)
+		stamp = oldest.stat().st_mtime
+		os.utime(oldest, (stamp - 60, stamp - 60))
+		os.utime(newest, (stamp + 60, stamp + 60))
+		clock = iter(range(0, 200))
+		original = artifact_scan.time.monotonic
+		artifact_scan.time.monotonic = lambda: next(clock)
+		self.addCleanup(setattr, artifact_scan.time, "monotonic", original)
+		report = scan(self.root, time_budget=2)
+		by_name = {item["name"]: item for item in report["candidates"]}
+		self.assertFalse(by_name["new.sqlite"]["deferred"], "the newest file is the one worth reading")
+		self.assertTrue(by_name["old.sqlite"]["deferred"])
+
+	def test_a_scan_inside_its_budget_reads_the_whole_folder(self):
+		for index in range(3):
+			make_artifact(self.root / f"a{index}.sqlite")
+		report = scan(self.root, time_budget=30)
+		self.assertFalse(report["truncated"])
+		self.assertEqual(report["truncated_reason"], "")
+		self.assertEqual(len(report["candidates"]), 3)
+		self.assertGreaterEqual(report["seconds"], 0.0)
+
+
 class ScanTests(unittest.TestCase):
 	def setUp(self):
 		self.root = Path(tempfile.mkdtemp())
@@ -86,7 +150,8 @@ class ScanTests(unittest.TestCase):
 		self.assertEqual(kinds["other.db"], SQLITE)
 		self.assertEqual(kinds["notes.txt"], OTHER)
 		self.assertEqual(
-			report["counts"], {"files": 3, "datavault": 1, "sqlite": 1, "other": 1, "skipped": 0}
+			report["counts"],
+			{"files": 3, "deferred": 0, "datavault": 1, "sqlite": 1, "other": 1, "skipped": 0},
 		)
 
 	def test_an_artifact_is_recognised_by_its_header_not_its_name(self):

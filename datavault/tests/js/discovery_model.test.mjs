@@ -21,6 +21,9 @@ import {
   isReady,
   missingNote,
   outdatedServerHint,
+  queueRetryDelay,
+  scanNote,
+  timeoutHint,
   sectionViews,
   stateLabel,
   stateTone,
@@ -108,6 +111,46 @@ test("a page newer than its server says what to run", () => {
   assert.equal(outdatedServerHint("The import folder is not there"), "");
   assert.equal(outdatedServerHint(""), "");
   assert.equal(outdatedServerHint(undefined), "");
+});
+
+test("a partial scan says what it did not read", () => {
+  assert.equal(
+    scanNote(
+      queue({}, { truncated: true, truncated_reason: "seconds", seconds: 20.4 })
+    ),
+    "The scan stopped after 20 s, so the folder is only partly listed. The rest appears on the next scan."
+  );
+  assert.match(
+    scanNote(
+      queue(
+        {},
+        {
+          truncated: true,
+          truncated_reason: "files",
+          counts: { files_in_folder: 2000 },
+        }
+      )
+    ),
+    /first 2,000 files/
+  );
+  assert.equal(scanNote(queue()), "");
+  assert.equal(scanNote(null), "");
+});
+
+test("a gateway timeout points at the scan, not at the folder", () => {
+  assert.match(timeoutHint("", 504), /gave up waiting for the folder scan/);
+  assert.match(timeoutHint("Request Timed Out"), /gave up waiting/);
+  assert.match(timeoutHint("", 408), /gave up waiting/);
+  assert.equal(timeoutHint("The import folder /x is not there", 500), "");
+  assert.equal(timeoutHint("", 0), "");
+});
+
+test("failed scans back off instead of hammering the server", () => {
+  assert.equal(queueRetryDelay(0), 0);
+  assert.equal(queueRetryDelay(1), 5000);
+  assert.equal(queueRetryDelay(2), 10000);
+  assert.equal(queueRetryDelay(3), 20000);
+  assert.equal(queueRetryDelay(9), 60000);
 });
 
 test("a changed file is re-offered under its own label", () => {

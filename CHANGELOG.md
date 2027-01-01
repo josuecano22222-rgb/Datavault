@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.5.2 — 2026-12-27
+
+A folder big enough to make the request time out turned the panel into a 504 loop: every page load
+scanned the whole folder, the page polled it again every few seconds while it watched an import, and
+a scan asked the database once per file. On a mounted or enormous folder those three together are
+enough to exhaust the workers, and the browser shows a gateway timeout instead of a list.
+
+- **A poll no longer scans.** `artifact_queue(refresh=0)` is answered from the ledger alone; only a
+  page load, **Scan now**, and the hourly sweep read the disk. Measured: 60 ms → **1.3 ms** per poll
+  on 300 files, and the panel stops hammering a slow folder.
+- **The ledger is read in one query, not one per file.** The rows a scan is about to reconcile
+  arrive in a single `get_all`, and duplicates are matched from one map of imported fingerprints.
+  Measured: **302 queries → 4** for a 300-file folder.
+- **The scan has a time budget** (`datavault_import_scan_seconds`, default 20, `0` to disable), and
+  it opens files **newest first**. A scan that runs out of time lists what it did not reach instead
+  of failing: those files are marked deferred, keep whatever state the ledger already has, and a
+  never-seen file waits for the next scan rather than being called unsupported. The page says the
+  list is partial.
+- **`COUNT(*)` is read only for a file that is new or has changed**, so a scan on its own no longer
+  walks every artifact's table.
+- **The panel backs off**: after a failed scan it retries in 5 s, then 10, 20, 40, and at most a
+  minute. A 504 is named for what it is — *"The server gave up waiting for the folder scan"* — with
+  the two settings that fix it, instead of being printed as an import error.
+
+
 ## 2.5.1 — 2026-12-27
 
 A compatibility fix for the one deployment that broke the folder panel: an app whose
