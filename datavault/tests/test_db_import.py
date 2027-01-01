@@ -1365,6 +1365,7 @@ class ArtifactProviderShapeTests(unittest.TestCase):
 		frappe.core.doctype = modules["frappe.core.doctype"]
 		frappe.core.doctype.data_import = modules["frappe.core.doctype.data_import"]
 
+		self.frappe = frappe
 		entries = types.ModuleType("datavault.api.entries")
 		entries.find_import_entry = self._find_import_entry
 		entries.create_import_entry = self._create_import_entry
@@ -1386,12 +1387,12 @@ class ArtifactProviderShapeTests(unittest.TestCase):
 		self.calls.append(("find", entry_name, dict(values), same_fields_only))
 		return self.target
 
-	def _create_import_entry(self, data=None, values=None, links=None):
-		self.calls.append(("create", dict(data or {}), dict(values or {})))
+	def _create_import_entry(self, data=None, values=None, links=None, full=True):
+		self.calls.append(("create", dict(data or {}), dict(values or {}), full))
 		return {"name": "DER-0001"}
 
-	def _update_import_entry(self, name, data=None, values=None, links=None):
-		self.calls.append(("update", name, dict(data or {}), dict(values or {})))
+	def _update_import_entry(self, name, data=None, values=None, links=None, full=True):
+		self.calls.append(("update", name, dict(data or {}), dict(values or {}), full))
 		return {"name": name}
 
 	def _rows(self):
@@ -1429,9 +1430,28 @@ class ArtifactProviderShapeTests(unittest.TestCase):
 					"create",
 					{"type": "EMAIL_PASSWORD", "naming_series": "DER-.####"},
 					{"email_address": "user@example.test", "password": "  secret  "},
+					# The import asks for the name, not the document read back: see _save_entry.
+					False,
 				)
 			],
 		)
+
+	def test_a_rewritten_entry_is_not_read_back(self):
+		"""The import wants the name; reading the whole entry back is a query per row for nothing."""
+
+		reads = []
+		original = self.frappe.get_doc
+		self.frappe.get_doc = lambda doctype, name=None: reads.append(name) or original(doctype, name)
+		self.addCleanup(setattr, self.frappe, "get_doc", original)
+		row = self._rows()[0]
+		document, _action = self.provider.import_row(
+			_Dict(import_type=self.db_import.INSERT), self.db_import.row_to_import(row)
+		)
+		self.assertEqual(document.name, "DER-0001")
+		self.assertEqual(reads, [], "the name is enough: no document was loaded")
+		# A caller that really wants the document still gets it, once.
+		self.assertEqual(document.get("type"), None)
+		self.assertEqual(len(reads), 1)
 
 	def test_provider_update_lookup_is_read_only(self):
 		self.target = {

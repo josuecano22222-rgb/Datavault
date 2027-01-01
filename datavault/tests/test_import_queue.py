@@ -50,6 +50,7 @@ class ImportQueueTests(unittest.TestCase):
 		self.counter = 0
 		self.enqueued = []
 		self.imports = []
+		self.during_import = []
 		self.denied = False
 		self.methods = {}
 		self.logs = []
@@ -135,6 +136,8 @@ class ImportQueueTests(unittest.TestCase):
 
 		def import_database(**kwargs):
 			self.imports.append(kwargs)
+			# What the ledger says while this file is being imported.
+			self.during_import.append(self.states())
 			return {
 				"job_id": f"job-{len(self.imports)}",
 				"state": "completed",
@@ -287,7 +290,7 @@ class ImportQueueTests(unittest.TestCase):
 
 	# Queued import
 
-	def test_queuing_claims_the_rows_and_enqueues_one_job(self):
+	def test_queuing_reserves_the_rows_and_enqueues_one_job(self):
 		self.two_artifacts()
 		self.queue.artifact_queue()
 		result = self.queue.import_artifacts(background=1)
@@ -298,17 +301,52 @@ class ImportQueueTests(unittest.TestCase):
 		self.assertEqual(job["queue"], "long")
 		self.assertEqual(job["user"], "operator@example.com")
 		self.assertEqual(len(job["artifacts"]), 2)
-		self.assertEqual(set(self.states().values()), {"Importing"}, "a queued file cannot be queued again")
+		self.assertEqual(job["job_key"], result["job_key"])
+		self.assertEqual(
+			set(self.states().values()),
+			{"Queued"},
+			"a file waiting its turn in the job is queued, not importing",
+		)
 		with self.assertRaises(self.frappe.ValidationError):
 			self.queue.import_artifacts(background=1)
 
-	def test_the_worker_finishes_what_the_queue_claimed(self):
+	def test_the_worker_claims_each_file_only_when_it_starts_it(self):
 		self.two_artifacts()
 		self.queue.artifact_queue()
 		job = self.queue.import_artifacts(background=1)
-		self.queue.run_claimed_imports(job["queued"], user="operator@example.com")
+		self.queue.run_claimed_imports(job["queued"], user="operator@example.com", job_key=job["job_key"])
 		self.assertEqual(set(self.states().values()), {"Imported"})
 		self.assertEqual(len(self.imports), 2)
+		first, second = self.during_import
+		self.assertEqual(sorted(first.values()), ["Importing", "Queued"], "one file imports, the other waits")
+		self.assertEqual(sorted(second.values()), ["Imported", "Importing"])
+
+	def test_a_queued_file_belongs_to_its_own_job(self):
+		self.two_artifacts()
+		self.queue.artifact_queue()
+		job = self.queue.import_artifacts(background=1)
+		result = self.queue.run_claimed_imports(
+			job["queued"], user="operator@example.com", job_key="another-job"
+		)
+		self.assertEqual({item["state"] for item in result["results"]}, {"refused"})
+		self.assertEqual(set(self.states().values()), {"Queued"}, "the reservation survives")
+
+	def test_a_job_that_fails_every_file_records_them_one_by_one(self):
+		self.two_artifacts()
+		self.queue.artifact_queue()
+
+		def die(**kwargs):
+			raise RuntimeError("the artifact is busy")
+
+		self.queue.import_database = die
+		job = self.queue.import_artifacts(background=1)
+		result = self.queue.run_claimed_imports(
+			job["queued"], user="operator@example.com", job_key=job["job_key"]
+		)
+		self.assertEqual([item["state"] for item in result["results"]], ["failed", "failed"])
+		self.assertEqual(
+			set(self.states().values()), {"Failed"}, "nothing is left looking queued or importing"
+		)
 
 	def test_the_worker_refuses_another_users_job(self):
 		with self.assertRaises(self.frappe.PermissionError):

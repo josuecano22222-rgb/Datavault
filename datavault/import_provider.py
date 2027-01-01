@@ -120,6 +120,44 @@ def _entry_values(analysis: ImportRowAnalysis) -> dict[str, str]:
 	return {fieldname: value for fieldname, value in analysis.values.items() if value}
 
 
+class _LazyDocument:
+	"""The document a row produced, read only if something actually looks at it.
+
+	Frappe's own importer loop ignores the document for a plain DocType, and `datavault.db_import`
+	ignores it on purpose: the row has already been written, and re-reading it with every link
+	resolved cost a query per row and answered nobody. Attribute access still works, so a caller that
+	does want the document gets the real one — once.
+	"""
+
+	__slots__ = ("_document", "_name")
+
+	def __init__(self, name: str):
+		self._name = name
+		self._document = None
+
+	def _load(self):
+		if self._document is None:
+			self._document = _document(self._name)
+		return self._document
+
+	@property
+	def name(self) -> str:
+		return self._name
+
+	def get(self, key, default=None):
+		if key == "name":
+			return self._name
+		document = self._load()
+		reader = getattr(document, "get", None)
+		return reader(key, default) if callable(reader) else getattr(document, key, default)
+
+	def __getattr__(self, attribute):
+		return getattr(self._load(), attribute)
+
+	def __repr__(self) -> str:
+		return f"<datavault entry {self._name}>"
+
+
 def _document(name: str):
 	return frappe.get_doc(PRIMARY_DOCTYPE, name)
 
@@ -236,7 +274,7 @@ class DatavaultEntryImportProvider(ImportProvider):
 			complete_import_row(analysis, target["type"], target["stored_fields"])
 			_invalid_row(analysis)
 			result = update_import_entry(
-				target["name"], data=_entry_data(analysis), values=_entry_values(analysis)
+				target["name"], data=_entry_data(analysis), values=_entry_values(analysis), full=False
 			)
 		else:
 			analysis = analyze_import_row(row)
@@ -252,8 +290,10 @@ class DatavaultEntryImportProvider(ImportProvider):
 					),
 					frappe.ValidationError,
 				)
-			result = create_import_entry(data=_entry_data(analysis), values=_entry_values(analysis))
-		return _document(result["name"]), _import_action(bool(target))
+			result = create_import_entry(
+				data=_entry_data(analysis), values=_entry_values(analysis), full=False
+			)
+		return _LazyDocument(result["name"]), _import_action(bool(target))
 
 
 def import_datavault_file(file_path: str, import_type: str = "insert"):

@@ -17,7 +17,9 @@ import {
   importAllLabel,
   importableRows,
   isBusy,
+  isInFlight,
   isMissing,
+  isQueued,
   isReady,
   missingNote,
   outdatedServerHint,
@@ -278,4 +280,50 @@ test("a deleted import says when it was imported", () => {
     "The file has been deleted."
   );
   assert.equal(missingNote(row()), "");
+});
+
+test("a queued file says it is queued, not importing", () => {
+  const queued = row({ state: "Queued" });
+  assert.equal(stateLabel(queued), "Queued for import");
+  assert.equal(stateTone(queued), "muted");
+  assert.ok(isQueued(queued));
+  assert.ok(!isBusy(queued), "nothing is running for this file yet");
+  assert.ok(
+    isInFlight(queued),
+    "but it belongs to a job, so the page keeps polling"
+  );
+  assert.ok(!canImport(queued), "a queued file cannot be queued twice");
+  assert.equal(
+    artifactReason(queued),
+    "Waiting for its turn in the running import."
+  );
+});
+
+test("the queued section lists what a job has taken", () => {
+  const views = sectionViews(
+    queue({ queued: [row({ state: "Queued" })], ready: [row()] })
+  );
+  const titles = views.map((section) => section.key);
+  assert.deepEqual(titles, ["ready", "queued"]);
+  assert.equal(views[1].title, "Queued for import");
+  assert.equal(views[1].rows.length, 1);
+});
+
+test("the summary counts queued files apart from waiting ones", () => {
+  assert.equal(
+    summaryText({ discovered: 3, queued: 2, imported: 10 }),
+    "3 waiting · 2 queued · 10 imported"
+  );
+  assert.equal(
+    summaryText({ discovered: 0, queued: 0, imported: 4 }),
+    "nothing waiting · 4 imported"
+  );
+});
+
+test("a queued row keeps the fast poll alive", () => {
+  assert.ok(hasBusyRows(queue({ queued: [row({ state: "Queued" })] })));
+  assert.equal(
+    busyRows(queue({ queued: [row({ state: "Queued" })] })).length,
+    1
+  );
 });

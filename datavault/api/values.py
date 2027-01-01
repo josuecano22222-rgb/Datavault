@@ -6,6 +6,7 @@ from typing import Any
 
 import frappe
 
+from datavault import import_cache
 from datavault.api.security import has_permission, require_authentication, require_permission
 from datavault.api.transactions import (
 	discard_messages,
@@ -46,6 +47,12 @@ def _normalize(fieldname: str, value: Any) -> str:
 		frappe.throw(str(exc), frappe.ValidationError)
 
 
+def _cache_key(fieldname: str, value: str, reject_variant: bool) -> tuple:
+	# The flags decide the answer, so they are part of the question: a lookup that accepts a variant
+	# and one that refuses it must not share an entry.
+	return (fieldname, value, bool(reject_variant))
+
+
 def _find_by_value(
 	fieldname: str,
 	value: str,
@@ -65,6 +72,15 @@ def _find_by_value(
 	value = _normalize(fieldname, value)
 	if not value:
 		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
+	# An import asks this question once per value of every row; the answer cannot change while the
+	# same lane imports, because a value record's name never changes. Only the name is cached, so
+	# nothing a caller without value permission may not see is ever held in memory.
+	cache = import_cache.current() if not include_value else None
+	key = _cache_key(fieldname, value, reject_variant)
+	if cache is not None:
+		remembered = cache.link(key)
+		if remembered:
+			return {"name": remembered}
 	if fieldname in CASE_INSENSITIVE_VALUES:
 		filters = [equal_ignoring_case(doctype, value_field, value)]
 	else:
@@ -76,6 +92,10 @@ def _find_by_value(
 		order_by="name asc",
 		limit_page_length=20,
 	)
+	if cache is not None and len(rows) == 1:
+		# Held back until the exact-match check below has agreed: a collation hit that is only a
+		# case variant is not the record the row means.
+		candidate = rows[0].get("name")
 	if len(rows) > 1:
 		# Older versions, and direct writes on PostgreSQL, could store one address in
 		# several cases. The one written exactly like the request is then meant.
@@ -102,6 +122,8 @@ def _find_by_value(
 	if stored is None:
 		stored = frappe.db.get_value(doctype, rows[0].get("name"), value_field)
 	if lookup_value_key(fieldname, stored) == lookup_value_key(fieldname, value):
+		if cache is not None:
+			cache.remember_link(key, candidate)
 		return rows[0]
 	if reject_variant:
 		frappe.throw(
@@ -258,12 +280,17 @@ def _find_or_create_value(
 			return _serialize(fieldname, row, return_value=return_value)
 	if not allow_create:
 		frappe.throw(_("No matching specialized record exists"), frappe.ValidationError)
-	return _create_value(
+	created = _create_value(
 		fieldname,
 		value,
 		return_value=return_value,
 		include_value=include_value,
 	)
+	cache = import_cache.current()
+	if cache is not None and not include_value and not return_value:
+		cache.remember_link(_cache_key(fieldname, value, True), created.get("name"))
+		cache.remember_link(_cache_key(fieldname, value, False), created.get("name"))
+	return created
 
 
 @frappe.whitelist(methods=["POST"])

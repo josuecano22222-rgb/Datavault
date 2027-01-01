@@ -265,6 +265,35 @@ class LedgerTests(unittest.TestCase):
 		self.assertEqual(row["rows_total"], 25)
 		self.assertEqual([item["state"] for item in report["sections"]["ready"]], ["Changed"])
 
+	def test_a_reservation_whose_job_died_is_released(self):
+		import datetime
+
+		name = self._ready(rows=3)
+		self.ledger.reserve([name], "job-that-never-ran")
+		self.assertEqual(self.rows()["jan.sqlite"]["state"], "Queued")
+		self.assertEqual(self.ledger.queue(refresh=0)["sections"]["queued"][0]["state"], "Queued")
+		self.assertEqual(self.ledger.queue(refresh=0)["sections"]["ready"], [])
+		self.store.rows[name]["modified"] = datetime.datetime(2026, 12, 26, 12, 0, 0)
+		self.ledger.sweep()
+		row = self.rows()["jan.sqlite"]
+		self.assertEqual(row["state"], "Discovered", "the file is offered again")
+		self.assertIn("queued import never started", row["last_error"])
+		self.assertEqual(row["import_job"], "")
+
+	def test_a_queued_row_cannot_be_claimed_by_another_job(self):
+		name = self._ready(rows=2)
+		self.ledger.reserve([name], "job-one")
+		with self.assertRaises(Exception):
+			self.ledger.claim(name, "upsert", job_key="job-two")
+		claimed = self.ledger.claim(name, "upsert", job_key="job-one")
+		self.assertEqual(claimed["state"], "Importing")
+
+	def test_reserving_leaves_an_imported_file_alone(self):
+		name = self._ready(rows=2)
+		self.ledger.claim(name)
+		self.ledger.complete(name, {"state": "completed", "processed": 2, "failed": 0})
+		self.assertEqual(self.ledger.reserve([name], "job-three"), [])
+
 	def test_a_file_the_scan_did_not_reach_keeps_its_state(self):
 		name = self._ready(rows=3)
 		self.ledger.claim(name)

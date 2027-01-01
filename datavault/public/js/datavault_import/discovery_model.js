@@ -16,12 +16,16 @@ const t = (text, args = []) =>
 export const READY_STATES = ["Discovered", "Changed", "Failed"];
 export const IMPORTED_STATES = ["Imported"];
 export const MISSING_STATES = ["Missing"];
+// A file a queued job has taken but has not started yet. It is neither waiting nor importing, and
+// saying so is the point: a folder import used to mark every file "Importing" at the click.
+export const QUEUED_STATES = ["Queued"];
 export const BUSY_STATES = ["Importing"];
 
 const STATE_LABELS = {
 	Discovered: "Ready",
 	Changed: "Changed since the import",
 	Failed: "Last import failed",
+	Queued: "Queued for import",
 	Importing: "Importing",
 	Imported: "Imported",
 	Missing: "Deleted from the folder",
@@ -32,6 +36,7 @@ const STATE_TONES = {
 	Discovered: "accent",
 	Changed: "warning",
 	Failed: "danger",
+	Queued: "muted",
 	Importing: "accent",
 	Imported: "success",
 	Missing: "muted",
@@ -82,6 +87,15 @@ export function isBusy(row) {
 	return BUSY_STATES.includes(stateOf(row));
 }
 
+export function isQueued(row) {
+	return QUEUED_STATES.includes(stateOf(row));
+}
+
+// A queued row is part of a running job, so the page keeps its quick poll while one exists.
+export function isInFlight(row) {
+	return isBusy(row) || isQueued(row);
+}
+
 export function canImport(row) {
 	return isReady(row);
 }
@@ -89,7 +103,11 @@ export function canImport(row) {
 // Any row the worker is holding right now: what the panel polls quickly for.
 export function busyRows(queue) {
 	const sections = (queue && queue.sections) || {};
-	return [...(sections.ready || []), ...(sections.imported || [])].filter(isBusy);
+	return [
+		...(sections.ready || []),
+		...(sections.queued || []),
+		...(sections.imported || []),
+	].filter(isInFlight);
 }
 
 export function hasBusyRows(queue) {
@@ -145,6 +163,7 @@ export function artifactCaption(row) {
 // Why a row is not offered, in the operator's words rather than the scanner's.
 export function artifactReason(row) {
 	if (row.last_error) return row.last_error;
+	if (isQueued(row)) return __("Waiting for its turn in the running import.");
 	const reasons = {
 		not_sqlite: __("This is not a SQLite database."),
 		not_datavault: __("This database was not written by the real-estate organizer."),
@@ -180,6 +199,12 @@ export function sectionViews(queue) {
 			rows: rows("ready"),
 		},
 		{
+			key: "queued",
+			title: __("Queued for import"),
+			empty: __("No file is waiting for a queued import."),
+			rows: rows("queued"),
+		},
+		{
 			key: "imported",
 			title: __("Already imported"),
 			empty: __("Nothing has been imported from this folder yet."),
@@ -203,9 +228,11 @@ export function sectionViews(queue) {
 export function summaryText(counts) {
 	if (!counts) return "";
 	const ready = Number(counts.discovered || 0);
+	const queued = Number(counts.queued || 0);
 	const imported = Number(counts.imported || 0);
 	const missing = Number(counts.missing || 0);
 	const parts = [ready ? t("{0} waiting", [ready]) : __("nothing waiting")];
+	if (queued) parts.push(t("{0} queued", [queued]));
 	if (imported) parts.push(t("{0} imported", [imported]));
 	if (missing) parts.push(t("{0} deleted", [missing]));
 	return parts.join(" · ");

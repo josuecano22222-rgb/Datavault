@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.6.0 — 2026-12-27
+
+The console from a real run said 24 rows per second: 41 milliseconds a row, with eight lanes already
+busy. The row itself was the problem — thirty-odd queries for a few hundred bytes of data, most of
+them asking the same questions the previous row had asked — and a folder import that marked five
+hundred files "Importing" at one click, so a worker that died stranded all five hundred.
+
+**Speed**
+
+- **A lane remembers what it found.** Each lane opens a lookup cache: a value it has already resolved
+  to a specialised record is answered from memory. Measured with the value lookup stubbed, 20,000 rows
+  over 500 distinct values — the shape of a real artifact — **20,000 lookups → 500 queries**, 109 ms →
+  43 ms, 19,500 lookups answered from memory. In production each of those was a round-trip.
+- **A failed match is remembered until the next write.** A row with identifying values that match
+  several Entries fails, and the next row with the same values now fails without the two joined
+  queries. The answer is retracted the moment the import writes anything.
+- **The import asks for the name, not the document.** `_save_entry(full=False)` skips reading the
+  Entry back with every link resolved and every value permission checked, and the provider returns a
+  handle that loads the document only if someone looks at it — two full document reads per row gone.
+- Nothing is cached across requests: a cache exists only for the length of an import (per lane, or
+  for an inline run), a miss is never remembered, and a Desk page keeps reading the database. The
+  job's closing log line reports what the cache saved.
+
+**Scale**
+
+- **`Queued` is a state of its own.** Clicking **Import all waiting** reserves the rows; the worker
+  claims each file as it starts it. One file says `Importing` at a time, the rest say `Queued`, a
+  second click finds nothing left to reserve, and a dead worker strands one file instead of five
+  hundred. The sweep releases a reservation whose job never ran, with its own message.
+- **New Select option on Datavault Import Artifact** — run `bench migrate` after updating.
+
+Docs: §2.12 (where a row's time goes) and §3.5 (queued, importing, imported). Arabic complete (736
+rows). Tests: 440 passed / 102 skipped / 1,128 subtests, plus 63 JavaScript tests.
+
 ## 2.5.3 — 2026-12-27
 
 A real import folder — two hundred artifacts, the largest half a billion rows — found the two costs

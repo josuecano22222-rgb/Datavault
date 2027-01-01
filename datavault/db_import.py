@@ -34,7 +34,7 @@ from typing import Any
 
 import frappe
 
-from datavault import import_capacity
+from datavault import import_cache, import_capacity
 from datavault.api.security import has_permission, is_true, require_authentication, require_permission
 from datavault.api.transactions import (
 	MAX_ATTEMPTS,
@@ -1478,18 +1478,40 @@ def _lane_body(
 	provider = _provider()
 	importer = frappe._dict(import_type=import_type)
 	with contextlib.closing(_connect(source_path)) as connection:
-		while True:
-			if board.self_polling:
-				board.refresh(_control(job_id))
-			shard = board.next_shard()
-			if shard is None:
-				return
-			board.start_shard(shard)
-			if _run_shard(board, connection, shard, provider, importer, batch_size, dry_run, job_id):
-				board.park_shard(shard)
-				return
-			board.finish_shard(shard)
-			board.publish(job_id, force=True)
+		# One cache for this lane: the artifact repeats the same few thousand values across
+		# millions of rows, and every repeat would otherwise be two more queries.
+		with import_cache.activated() as cache:
+			try:
+				while True:
+					if board.self_polling:
+						board.refresh(_control(job_id))
+					shard = board.next_shard()
+					if shard is None:
+						return
+					board.start_shard(shard)
+					if _run_shard(board, connection, shard, provider, importer, batch_size, dry_run, job_id):
+						board.park_shard(shard)
+						return
+					board.finish_shard(shard)
+					board.publish(job_id, force=True)
+			finally:
+				_report_lookups(job_id, cache)
+
+
+def _report_lookups(job_id: str | None, cache) -> None:
+	"""Say what the lane's cache saved, in the log rather than in the page.
+
+	The page shows rows and time; the measure of the cache is a different thing — how many of the
+	per-row lookups never reached the database — and it belongs where an operator debugging a slow
+	import will look for it.
+	"""
+
+	stats = cache.stats()
+	if stats["hits"] or stats["misses"]:
+		frappe.logger("datavault.db_import").info(
+			f"Datavault import job {job_id or 'inline'}: lookups answered from memory "
+			f"{stats['hits']}, asked of the database {stats['misses']}"
+		)
 
 
 def _lane_entry(board: _Board, options: Mapping[str, Any]) -> Callable[[], None]:
