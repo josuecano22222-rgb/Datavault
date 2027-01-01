@@ -72,6 +72,13 @@ SETTLED_STATES = (IMPORTED,)
 SCAN_SECONDS_CONFIG_KEY = "datavault_import_scan_seconds"
 DEFAULT_SCAN_SECONDS = 20.0
 
+#: `COUNT(*)` is answered by walking the artifact's b-tree, so it costs what the file's pages cost:
+#: a couple of hundred milliseconds on a 4-million-row artifact, minutes on a twenty-gigabyte one.
+#: A file above this size is not counted — its row count stays unknown until the import reports the
+#: rows it actually processed — because the number is informational and the page load is not.
+ROW_COUNT_MB_CONFIG_KEY = "datavault_import_count_rows_max_mb"
+DEFAULT_ROW_COUNT_MAX_MB = 128.0
+
 #: How many ledger rows are read in one query. A scan of a full folder used to ask the database once
 #: per file; the same rows now arrive in one statement, with a per-key lookup only past this cap.
 LEDGER_BATCH_LIMIT = 10000
@@ -127,6 +134,19 @@ def scan_budget() -> float:
 	except (TypeError, ValueError):
 		return DEFAULT_SCAN_SECONDS
 	return max(0.0, seconds)
+
+
+def scan_row_count_bytes() -> int:
+	"""How large an artifact may be before the scan stops counting its rows (`0` = no limit)."""
+
+	value = getattr(frappe.conf, ROW_COUNT_MB_CONFIG_KEY, DEFAULT_ROW_COUNT_MAX_MB)
+	try:
+		megabytes = float(value)
+	except (TypeError, ValueError):
+		megabytes = DEFAULT_ROW_COUNT_MAX_MB
+	if megabytes <= 0:
+		return 0
+	return int(megabytes * 1024 * 1024)
 
 
 def path_key(path: Any) -> str:
@@ -196,13 +216,15 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 	found are touched, so a scan of a smaller folder cannot mark the rest of the ledger missing — a
 	separate sweep does that, for the folder the site is configured with.
 
-	Two things keep a page load cheap on a big folder: the rows arrive in one query instead of one
-	per file, and the artifact's row count is read only for a file that is new or whose fingerprint
-	moved. A file nobody touched costs a stat, a 128 KB read, and no database write at all.
+	Three things keep a page load cheap on a big folder: the rows arrive in one query instead of one
+	per file, a file whose fingerprint and size still match its stored row is not opened at all, and
+	the artifact's row count is read only for a file that is new or has moved — and only while the
+	file is small enough for `COUNT(*)` to be cheaper than the wait. A file nobody touched costs a
+	stat, a 128 KB read, and no database write at all.
 	"""
 
 	root = scan_root(report, folder)
-	scan_report = report if report is not None else scan(root, count_rows=False, time_budget=scan_budget())
+	scan_report = report if report is not None else scan_folder(root)
 	now = now_datetime()
 	by_key, partial = _rows_by_key()
 	imported = _imported_by_fingerprint()
@@ -224,9 +246,6 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 		fingerprint_changed = bool(fingerprint) and (
 			existing is None or fingerprint != existing.get("fingerprint")
 		)
-		if fingerprint_changed and candidate.get("rows") is None and is_importable(candidate):
-			counted = describe(Path(candidate["path"]))
-			candidate = {**candidate, "rows": counted.get("rows")}
 		values = _candidate_values(candidate, now)
 		if existing is None:
 			duplicate = _twin_from(imported, fingerprint, key)
@@ -284,6 +303,31 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 		"truncated_reason": scan_report.get("truncated_reason") or "",
 		"seconds": scan_report.get("seconds") or 0.0,
 	}
+
+
+def scan_folder(folder: Any = None) -> dict[str, Any]:
+	"""Scan the folder the way a page load should: bounded, and told what the ledger already knows.
+
+	The ledger's rows go into the scan, so a file whose fingerprint and size still match is not
+	opened at all — a folder of two hundred multi-gigabyte artifacts then costs a stat and two short
+	reads each instead of two hundred `sqlite3` connections — and the row count is read only where
+	`COUNT(*)` is cheaper than the wait.
+	"""
+
+	root = resolve_root(folder if folder is not None else configured_folder())
+	by_key, _partial = _rows_by_key()
+	known = {
+		row["artifact_path"]: row
+		for row in by_key.values()
+		if row.get("fingerprint") and row.get("kind") and row.get("artifact_path")
+	}
+	return scan(
+		root,
+		count_rows=True,
+		count_rows_max_bytes=scan_row_count_bytes(),
+		time_budget=scan_budget(),
+		reuse=known,
+	)
 
 
 def scan_root(report: dict[str, Any] | None, folder: Any = None) -> Path:
@@ -426,7 +470,7 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 		"counts": {"files": 0},
 	}
 	if refresh:
-		report = scan(root, count_rows=False, time_budget=scan_budget())
+		report = scan_folder(root)
 		sync(report, folder=root)
 		sweep(root)
 	rows = [
@@ -456,7 +500,11 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 			sections["missing"].append(item)
 		else:
 			sections["unsupported"].append(item)
-	sections["ready"].sort(key=lambda item: (-item["rows_total"], item["file_name"].casefold()))
+	# Biggest first — but a row count is only known for a file that was cheap to count, so the newest
+	# artifact breaks the ties: what just arrived is what an operator is looking for.
+	sections["ready"].sort(key=lambda item: item["file_name"].casefold())
+	sections["ready"].sort(key=lambda item: item.get("modified_on") or "", reverse=True)
+	sections["ready"].sort(key=lambda item: -cint(item.get("rows_total")))
 	sections["missing"].sort(key=lambda item: item["file_name"].casefold())
 	return {
 		"folder": str(root),

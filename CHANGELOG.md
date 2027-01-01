@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.5.3 — 2026-12-27
+
+A real import folder — two hundred artifacts, the largest half a billion rows — found the two costs
+2.5.2 left in place. Both were still on the page-load path.
+
+- **A file nobody touched is no longer opened.** The ledger's rows go into the scan, and a file whose
+  fingerprint and size still match is answered from them: two hundred 20 MB artifacts reconcile in
+  **66 ms warm** (361 ms cold) with **no `sqlite3` connection at all**, however large the folder is.
+- **Row counts are read only while they are cheap.** `COUNT(*)` counts b-tree entries, so it costs
+  what the file's pages cost and cannot be interrupted halfway: 36 ms on a 176 MB / four-million-row
+  artifact, minutes on a twenty-gigabyte one. A file above `datavault_import_count_rows_max_mb`
+  (default **128 MB**, `0` disables the bound) is not counted; its row count stays unknown until the
+  import reports the rows it processed. The file is still read, identified, and offered.
+- **One scan serves the page load.** The panel used to scan once for its own counts and once more
+  inside the sync; both now go through `scan_folder()`, so the folder is walked once per refresh.
+- The ready list breaks ties on the newest artifact, because a row count is only known for the files
+  that were cheap to count.
+
 ## 2.5.2 — 2026-12-27
 
 A folder big enough to make the request time out turned the panel into a 504 loop: every page load
