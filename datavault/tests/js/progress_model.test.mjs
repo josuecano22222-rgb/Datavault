@@ -31,6 +31,7 @@ import {
   shortenReason,
   shouldPoll,
   skippedReasons,
+  budgetLine,
   staleNotice,
   stateLabel,
   stateTone,
@@ -249,6 +250,30 @@ test("polling continues while the job is watched", () => {
 test("a silent worker is called out", () => {
   assert.equal(staleNotice(job()), "");
   assert.match(staleNotice(job({ is_stale: true })), /last known progress/);
+});
+
+test("a job that stopped early says how many rows it left", () => {
+  const notice = staleNotice(
+    job({ state: "failed", unfinished_rows: 1200000, unfinished_slices: 2 })
+  );
+  assert.match(notice, /1,200,000 rows were not reached/);
+  assert.match(notice, /Resuming continues from them/);
+});
+
+test("a job that handed over says so, and how often", () => {
+  assert.equal(staleNotice(job({ handovers: 0 })), "");
+  const notice = staleNotice(job({ handovers: 2 }));
+  assert.match(notice, /handed over to a fresh worker 2 time/);
+});
+
+test("the budget is shown with the time the job will hand over", () => {
+  assert.equal(budgetLine(job()), "");
+  const text = budgetLine(
+    job({ budget_seconds: 14 * 3600, deadline_at: 1767225000 })
+  );
+  assert.match(text, /This worker may run for/);
+  assert.match(text, /14h 00m/);
+  assert.match(text, /hands over at \d\d:\d\d/);
 });
 
 test("failed rows are shown with the reference a person can act on", () => {

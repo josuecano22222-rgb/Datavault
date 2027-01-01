@@ -24,6 +24,7 @@ call, and ``bench --site <site> execute`` all steer one running import.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import os
 import sqlite3
 import threading
@@ -97,9 +98,23 @@ LANE_PUBLISH_SECONDS: float = 1.0
 
 STATUS_TTL_SECONDS: int = 24 * 60 * 60
 
-#: Long enough for a multi-million-row artifact; the CLI is the usual way in, and
-#: ``start_after`` resumes a job that hit this limit.
-JOB_TIMEOUT_SECONDS: int = 2 * 60 * 60
+#: The floor and ceiling of a worker's time budget. A fixed twelve hours killed a real
+#: 1.2-million-row import at 74%, so the budget follows the work instead.
+MIN_JOB_TIMEOUT_SECONDS: int = 2 * 60 * 60
+MAX_JOB_TIMEOUT_SECONDS: int = 48 * 60 * 60
+
+#: The slowest honest rate for planning a budget: a real server measured 24 rows/s with eight
+#: lanes. Six times the time those rows would take is a limit nothing healthy can reach, which
+#: is the point — the job hands over before it, and the limit is only a backstop.
+PLANNING_ROWS_PER_SECOND: float = 24.0
+
+#: How long before the worker's own limit the job stops at a clean boundary and queues a fresh
+#: worker to carry on with the same job id.
+HANDOVER_SECONDS: int = 300
+
+#: How often one slice may be restarted before the job is called failed. A slice resumes from
+#: its own cursor, so an attempt costs the rows it had not committed yet.
+LANE_ATTEMPTS: int = 3
 
 #: A running job that has not reported for this long is treated as dead.
 STALE_AFTER_SECONDS: int = 180
@@ -154,6 +169,25 @@ class ArtifactError(frappe.ValidationError):
 
 	Its message names a path or a column only, so it is safe to show and log.
 	"""
+
+
+def job_timeout_seconds(rows: int = 0) -> int:
+	"""Return how long a worker may run for a job of ``rows`` rows.
+
+	Frappe kills a worker that reaches its ``timeout``; a fixed twelve hours killed a real import
+	at 74% after ten hours of work. The budget therefore follows the work — six times what the
+	rows would take at the slowest rate a real server has shown — between two hours and two days.
+	The job itself hands over to a fresh worker ``HANDOVER_SECONDS`` before that, so the limit is
+	a backstop rather than the thing that decides.
+	"""
+
+	rows = max(0, int(rows or 0))
+	estimate = (rows / PLANNING_ROWS_PER_SECOND) * 6 if rows else 0.0
+	return int(min(MAX_JOB_TIMEOUT_SECONDS, max(MIN_JOB_TIMEOUT_SECONDS, estimate)))
+
+
+class ImportIncomplete(frappe.ValidationError):
+	"""A job that stopped with slices unfinished, and says which rows those are."""
 
 
 def _provider():
@@ -537,6 +571,46 @@ def _is_job_timeout(exc: BaseException) -> bool:
 	return isinstance(exc, JobTimeoutException)
 
 
+def _fatal_shard_error(exc: BaseException) -> bool:
+	"""Whether retrying a slice cannot help: the artifact, or the right to read it, is gone."""
+
+	if isinstance(exc, (ArtifactError, sqlite3.DatabaseError, frappe.PermissionError)):
+		return True
+	# PostgreSQL's "insufficient privilege", raised as a plain database error.
+	return getattr(exc, "pgcode", None) == "42501"
+
+
+def _deadline_passed(status: Mapping[str, Any]) -> bool:
+	"""Whether this worker has reached the moment it must hand the job over."""
+
+	deadline = float(status.get("deadline_at") or 0)
+	return bool(deadline) and time.time() >= deadline
+
+
+def _set_deadline(status: dict[str, Any], total: int = 0) -> int:
+	"""Mark when this worker must hand the job over, keeping time to hand it over."""
+
+	rows = int(total or status.get("total") or 0)
+	budget = job_timeout_seconds(rows)
+	status["budget_seconds"] = budget
+	status["deadline_at"] = int(time.time()) + max(60, budget - HANDOVER_SECONDS)
+	return int(status["deadline_at"])
+
+
+def _incomplete_message(unfinished: Sequence[Mapping[str, Any]], shards: int) -> str:
+	"""Name the rows a job did not reach, so a resume is an informed decision."""
+
+	ranges = ", ".join(
+		f"{int(shard.get('first_row_id') or 0) + 1}-{shard.get('end_row_id') or 'the end'}"
+		for shard in unfinished
+	)
+	reason = str(unfinished[0].get("error") or "").strip() or "no reason was recorded"
+	return _(
+		"The import stopped with {0} of {1} slices unfinished (rows {2}): {3}. "
+		"Everything those slices imported is committed; resuming the job continues from there."
+	).format(len(unfinished), shards or len(unfinished), ranges, reason)
+
+
 def _cache_key(job_id: str, suffix: str = "status") -> str:
 	return f"datavault:db-import:{frappe.session.user}:{job_id}:{suffix}"
 
@@ -576,6 +650,21 @@ def _heartbeat(job_id: str) -> float:
 		return float(value or 0)
 	except (TypeError, ValueError):
 		return 0.0
+
+
+def _abandoned(job_id: str, status: Mapping[str, Any]) -> bool:
+	"""Whether the worker that owned this job has stopped reporting.
+
+	A worker that is killed outright — by its own timeout, by a restart, by the OOM killer — leaves
+	a job that says ``running`` forever, and every button refuses to touch it. The heartbeat is what
+	separates "still working" from "gone": a real import sat at 74% with two frozen lanes and no way
+	to take it over.
+	"""
+
+	if status.get("state") not in ACTIVE_STATES:
+		return False
+	last = max(_heartbeat(job_id), float(status.get("updated_at") or 0))
+	return time.time() - last > STALE_AFTER_SECONDS
 
 
 def _remember_job(job_id: str | None) -> None:
@@ -690,6 +779,11 @@ def _new_status(
 		"started_at": None,
 		"updated_at": int(time.time()),
 		"paused_at": None,
+		# When this worker hands over, and how often that has happened.
+		"deadline_at": None,
+		"budget_seconds": 0,
+		"handovers": 0,
+		"handover_at": None,
 		"cancelled_at": None,
 		"finished_at": None,
 		"error": None,
@@ -775,6 +869,18 @@ def _status_snapshot(job_id: str | None, status: Mapping[str, Any]) -> dict[str,
 		)
 	]
 	snapshot["worker_lanes"] = int(status.get("worker_lanes") or 1)
+	# How long this worker may run, when it must hand over, and how often it already has.
+	snapshot["budget_seconds"] = int(status.get("budget_seconds") or 0)
+	snapshot["deadline_at"] = int(status.get("deadline_at") or 0)
+	snapshot["handovers"] = int(status.get("handovers") or 0)
+	snapshot["handover_at"] = status.get("handover_at")
+	# The rows a job that stopped early has left, so the page can name them.
+	snapshot["unfinished_slices"] = sum(1 for shard in status.get("shards") or [] if not _shard_done(shard))
+	snapshot["unfinished_rows"] = sum(
+		max(0, int(shard.get("rows") or 0) - int(shard.get("processed") or 0))
+		for shard in status.get("shards") or []
+		if not _shard_done(shard)
+	)
 	snapshot["auto_lanes"] = bool(status.get("auto_lanes", True))
 	snapshot["capacity"] = dict(status.get("capacity") or {})
 	# One entry per lane, for the page's lane strip: how far each slice has come.
@@ -875,8 +981,31 @@ def _retry_shared_value(provider, importer, row: Mapping[str, Any], exc: BaseExc
 	return action
 
 
+def _prefetch(provider, payloads: Sequence[Mapping[str, Any]]) -> None:
+	"""Warm the lane's lookup cache for a whole batch, and never fail the batch doing it."""
+
+	prefetch = getattr(provider, "prefetch_rows", None)
+	if prefetch is None:
+		return
+	try:
+		prefetch(payloads)
+	except Exception as exc:
+		# A prefetch is an optimisation; if it cannot run, every row still gets its own
+		# lookup and the import is exactly as correct as it was before.
+		frappe.logger("datavault.db_import").warning(
+			f"Datavault database import prefetch skipped: {type(exc).__name__}"
+		)
+
+
 def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-	"""Import one batch, isolating a failing row behind its own savepoint."""
+	"""Import one batch, isolating a failing row behind its own savepoint.
+
+	Three things keep a batch cheap. Its values are resolved with one query per field before the
+	first row is written. The savepoint is one name, re-taken per row rather than a fresh name per
+	row (a savepoint of the same name replaces the previous one on both MariaDB and PostgreSQL),
+	so a row that fails costs a ``ROLLBACK TO`` and nothing else — and no ``RELEASE`` round trip is
+	paid for the rows that succeeded, because the commit at the end of the batch frees them all.
+	"""
 
 	from frappe.core.doctype.data_import.importer import ACTION_UPDATE
 
@@ -887,13 +1016,14 @@ def _import_batch(provider, importer, rows: Sequence[Mapping[str, Any]]) -> dict
 		"failures": [],
 		"reasons": {},
 	}
-	for row in rows:
+	payloads = [row_to_import(row) for row in rows]
+	_prefetch(provider, payloads)
+	savepoint = f"datavault_db_import_{frappe.generate_hash(length=8)}"
+	for row, payload in zip(rows, payloads, strict=True):
 		reference = row_reference(row)
-		savepoint = f"datavault_db_import_{frappe.generate_hash(length=8)}"
 		frappe.db.savepoint(savepoint)
 		try:
-			_document, action = provider.import_row(importer, row_to_import(row))
-			frappe.db.release_savepoint(savepoint)
+			_document, action = provider.import_row(importer, payload)
 		except Exception as exc:
 			# A failed statement aborts a PostgreSQL transaction. Undo this row only,
 			# the way _save_entry does, so the rest of the batch is still committed.
@@ -1163,6 +1293,9 @@ def _shard(index: int, first_row_id: int, end_row_id: int | None, row_ids: Seque
 		"updated": 0,
 		"failed": 0,
 		"state": "pending",
+		# How many times a lane has been restarted on this slice, and why it last gave up.
+		"attempts": 0,
+		"error": None,
 	}
 
 
@@ -1261,9 +1394,17 @@ class _Board:
 	connection and no Redis traffic.
 	"""
 
-	def __init__(self, status: dict[str, Any], *, self_polling: bool = False):
+	def __init__(
+		self,
+		status: dict[str, Any],
+		*,
+		self_polling: bool = False,
+		deadline: float = 0.0,
+	):
 		self._lock = threading.Lock()
 		self._status = status
+		# When this worker must hand the job over, so that Frappe's own limit never decides.
+		self._deadline = float(deadline or 0)
 		# True when the shards run one after another in this very thread, so nobody
 		# else is going to read the controls for them.
 		self.self_polling = self_polling
@@ -1335,12 +1476,64 @@ class _Board:
 			return list(self._errors)
 
 	def refresh(self, control: Mapping[str, Any]) -> str:
-		"""Take the operator's latest wish, and hand it to the lanes."""
+		"""Take the operator's latest wish — and this worker's own deadline — to the lanes."""
 
 		with self._lock:
-			self._decision = _decision(control)
+			decision = _decision(control)
+			if decision == "run" and self.expired():
+				# Not a pause and not a failure: the worker is out of time and a fresh one will
+				# carry on from these very cursors. The lanes stop at the next batch boundary.
+				decision = "handover"
+			self._decision = decision
 			self._rate = _rate(control)
 			return self._decision
+
+	def expired(self) -> bool:
+		"""Whether this worker has reached the moment it must hand the job over."""
+
+		return bool(self._deadline) and time.time() >= self._deadline
+
+	def stop(self, decision: str) -> None:
+		"""Stop the lanes for a reason of the supervisor's own (budget, repeated failure)."""
+
+		with self._lock:
+			self._decision = decision
+
+	def retry_shard(self, shard: dict, exc: BaseException) -> int:
+		"""Put a slice that failed back at the front, to resume from its own cursor."""
+
+		with self._lock:
+			attempts = int(shard.get("attempts") or 0) + 1
+			shard["attempts"] = attempts
+			shard["state"] = "pending"
+			shard["error"] = _safe_error(exc)
+			self._pending.insert(0, shard)
+			self._active = max(0, self._active - 1)
+			return attempts
+
+	def fail_shard(self, shard: dict, exc: BaseException) -> None:
+		"""Record a slice that will not be finished, and keep its error for the job's ending."""
+
+		with self._lock:
+			shard["state"] = "failed"
+			shard["error"] = _safe_error(exc)
+			self._active = max(0, self._active - 1)
+			self._errors.append(exc)
+
+	def fatal(self) -> bool:
+		"""Whether an error has arrived that no retry can fix (a broken artifact, a refusal)."""
+
+		with self._lock:
+			return any(_fatal_shard_error(exc) for exc in self._errors)
+
+	def unfinished(self) -> list[dict[str, Any]]:
+		"""The slices this job did not finish, in row order."""
+
+		with self._lock:
+			return sorted(
+				(shard for shard in self._status.get("shards") or [] if not _shard_done(shard)),
+				key=lambda shard: int(shard.get("first_row_id") or 0),
+			)
 
 	def decision(self) -> str:
 		with self._lock:
@@ -1454,6 +1647,10 @@ def _run_shard(
 		if board.self_polling:
 			board.refresh(_control(job_id))
 		board.publish(job_id)
+		if board.expired():
+			# Out of time, but not out of work: park the slice at this committed row and let a
+			# fresh worker carry on from it.
+			return True
 		if _lane_hold(board, rows_done, started) != "run":
 			return True
 	if pending:
@@ -1477,25 +1674,54 @@ def _lane_body(
 
 	provider = _provider()
 	importer = frappe._dict(import_type=import_type)
-	with contextlib.closing(_connect(source_path)) as connection:
-		# One cache for this lane: the artifact repeats the same few thousand values across
-		# millions of rows, and every repeat would otherwise be two more queries.
-		with import_cache.activated() as cache:
-			try:
-				while True:
-					if board.self_polling:
-						board.refresh(_control(job_id))
-					shard = board.next_shard()
-					if shard is None:
+	connection = None
+	# One cache for this lane: the artifact repeats the same few thousand values across
+	# millions of rows, and every repeat would otherwise be two more queries.
+	with import_cache.activated() as cache:
+		try:
+			while True:
+				if board.self_polling:
+					board.refresh(_control(job_id))
+				shard = board.next_shard()
+				if shard is None:
+					return
+				if connection is None:
+					connection = _connect(source_path)
+				board.start_shard(shard)
+				try:
+					interrupted = _run_shard(
+						board, connection, shard, provider, importer, batch_size, dry_run, job_id
+					)
+				except Exception as exc:
+					if _fatal_shard_error(exc) or int(shard.get("attempts") or 0) + 1 >= LANE_ATTEMPTS:
+						# Nothing a retry can fix, or this is the last attempt: the slice is
+						# recorded as unfinished rather than left looking busy forever — the
+						# defect behind a real job that showed "3 running" for hours.
+						board.fail_shard(shard, exc)
 						return
-					board.start_shard(shard)
-					if _run_shard(board, connection, shard, provider, importer, batch_size, dry_run, job_id):
-						board.park_shard(shard)
-						return
-					board.finish_shard(shard)
+					attempts = board.retry_shard(shard, exc)
 					board.publish(job_id, force=True)
-			finally:
-				_report_lookups(job_id, cache)
+					frappe.logger("datavault.db_import").warning(
+						f"Datavault import job {job_id or 'inline'}: slice "
+						f"{int(shard.get('index') or 0) + 1} restarted from row "
+						f"{int(shard.get('last_row_id') or 0)} (attempt {attempts} of "
+						f"{LANE_ATTEMPTS}) after {type(exc).__name__}"
+					)
+					# A lane that just lost its connection cannot trust the one it has.
+					with contextlib.suppress(Exception):
+						connection.close()
+					connection = None
+					continue
+				if interrupted:
+					board.park_shard(shard)
+					return
+				board.finish_shard(shard)
+				board.publish(job_id, force=True)
+		finally:
+			if connection is not None:
+				with contextlib.suppress(Exception):
+					connection.close()
+			_report_lookups(job_id, cache)
 
 
 def _report_lookups(job_id: str | None, cache) -> None:
@@ -1570,7 +1796,11 @@ def _run_lanes(
 		"dry_run": dry_run,
 		"job_id": job_id,
 	}
-	board = _Board(status, self_polling=not threaded)
+	board = _Board(
+		status,
+		self_polling=not threaded,
+		deadline=float(status.get("deadline_at") or 0),
+	)
 	if not board.remaining():
 		return _finish_job(job_id, status)
 	if not threaded:
@@ -1579,35 +1809,113 @@ def _run_lanes(
 			_lane_body(board, **options)
 		except Exception as exc:
 			board.record_error(exc)
-		board.publish(job_id, force=True)
-		if board.errors():
-			raise board.errors()[0]
-		if any(not _shard_done(shard) for shard in status["shards"]):
-			return _stop_job(job_id, status, board.decision())
-		return _finish_job(job_id, status)
+		return _after_lanes(board, job_id, status)
 
 	lanes = max(1, min(int(status.get("worker_lanes") or 1), board.remaining()))
-	threads = [
-		threading.Thread(target=_lane_entry(board, options), name=f"datavault-import-{index}", daemon=True)
-		for index in range(lanes)
-	]
-	for thread in threads:
+	counter = itertools.count(1)
+	target = _lane_entry(board, options)
+
+	def start_lane() -> threading.Thread:
+		thread = threading.Thread(target=target, name=f"datavault-import-{next(counter)}", daemon=True)
 		thread.start()
+		return thread
+
+	threads = [start_lane() for _ in range(lanes)]
+	# Every slice gives up after LANE_ATTEMPTS, so this many replacements is already generous;
+	# it exists so a lane that dies at once cannot spawn forever.
+	replacements = max(1, len(status.get("shards") or [])) * LANE_ATTEMPTS
 	try:
-		while any(thread.is_alive() for thread in threads):
+		while True:
 			board.refresh(_control(job_id))
 			board.publish(job_id)
-			time.sleep(LANE_TICK_SECONDS)
+			if board.decision() != "run":
+				# A pause, a cancel, a hand-over, or a failure the supervisor itself decided.
+				break
+			if any(thread.is_alive() for thread in threads):
+				time.sleep(LANE_TICK_SECONDS)
+				continue
+			# Every lane has stopped. Work left means a lane died — or lost its connection — and
+			# a fresh one, with its own site and connection, takes the slice over from its cursor.
+			if not board.remaining():
+				break
+			if board.fatal():
+				board.stop("fail")
+				break
+			if replacements <= 0:
+				board.stop("fail")
+				break
+			replacements -= 1
+			frappe.logger("datavault.db_import").warning(
+				f"Datavault import job {job_id or 'inline'}: {board.remaining()} slice(s) left with "
+				f"no live lane; starting replacements"
+			)
+			threads = [start_lane() for _ in range(min(lanes, board.remaining()))]
 	finally:
 		for thread in threads:
 			thread.join()
+	return _after_lanes(board, job_id, status)
+
+
+def _after_lanes(board: _Board, job_id: str | None, status: dict[str, Any]) -> dict[str, Any]:
+	"""Say how a run ended: finished, handed over, stopped, or failed with its rows named.
+
+	The rule this replaces recorded lane errors and then let the job look like it was still
+	running, which is how a real import sat at 74% with two lanes frozen and no way to tell.
+	"""
+
 	board.publish(job_id, force=True)
-	if board.errors():
-		raise board.errors()[0]
 	decision = board.decision()
-	if decision != "run" and not all(_shard_done(shard) for shard in status["shards"] or []):
+	if decision == "handover":
+		return _hand_over(job_id, status)
+	if decision in ("pause", "cancel"):
+		# An operator's wish is not a failure: the slices keep their cursors for the resume.
 		return _stop_job(job_id, status, decision)
+	unfinished = board.unfinished()
+	if unfinished:
+		raise ImportIncomplete(_incomplete_message(unfinished, len(status.get("shards") or [])))
+	if board.errors():
+		# Slices that failed and were completed by a replacement lane cost time, not rows.
+		frappe.logger("datavault.db_import").info(
+			f"Datavault import job {job_id or 'inline'}: {len(board.errors())} lane failure(s) "
+			"recovered by a replacement lane"
+		)
 	return _finish_job(job_id, status)
+
+
+def _hand_over(job_id: str | None, status: dict[str, Any]) -> dict[str, Any]:
+	"""Stop at a committed row and queue a fresh worker to carry on with the same job id.
+
+	Frappe kills a worker that reaches its enqueue timeout, and a real 1.2-million-row import
+	died that way at 74% after ten hours. A job therefore stops five minutes before its budget,
+	keeps every lane's cursor in the status, and enqueues itself again: the limit costs the
+	seconds it takes to start the next worker, not the work.
+	"""
+
+	_stop_clock(status)
+	now = int(time.time())
+	status["state"] = "paused"
+	status["paused_at"] = now
+	status["handover_at"] = now
+	status["handovers"] = int(status.get("handovers") or 0) + 1
+	_set_control(job_id, pause=False)
+	_set_status(job_id, status)
+	if job_id:
+		_enqueue(
+			job_id,
+			_source_path(status.get("source_path")),
+			_provider_import_type(status.get("import_type")),
+			_batch_size(status.get("batch_size")),
+			int(status.get("last_row_id") or 0),
+			_remaining_limit(status),
+			is_true(status.get("dry_run")),
+			0 if status.get("auto_lanes", True) else int(status.get("worker_lanes") or 0),
+			rows=int(status.get("total") or 0),
+		)
+	frappe.logger("datavault.db_import").info(
+		f"Datavault import job {job_id or 'inline'} handed over to a fresh worker at row "
+		f"{int(status.get('last_row_id') or 0)} after {status['handovers']} hand-over(s)"
+	)
+	return _status_snapshot(job_id, status)
 
 
 def _resolve_lanes(status: dict[str, Any], requested: int = 0) -> int:
@@ -1779,6 +2087,9 @@ def _import_artifact(
 			_require_format(connection)
 			if not status.get("total"):
 				status["total"] = _count_rows(connection, status["start_row_id"], limit, row_ids)
+			# This worker's own limit, five minutes short of the one Frappe enforces: reaching
+			# it hands the job over instead of losing it.
+			_set_deadline(status)
 			decision = _control_decision(job_id)
 			if decision != "run":
 				return _stop_job(job_id, status, decision)
@@ -1811,6 +2122,8 @@ def _import_artifact(
 					continue
 				if decision != "run":
 					return _stop_job(job_id, status, decision)
+				if _deadline_passed(status):
+					return _hand_over(job_id, status)
 			if pending:
 				_run_batch(provider, importer, pending, status, dry_run, job_id)
 			# A paced run keeps its promise after the last rows too, and a pause or
@@ -1850,6 +2163,7 @@ def _enqueue(
 	limit: int,
 	dry_run: bool,
 	worker_lanes: int = 0,
+	rows: int = 0,
 ) -> None:
 	frappe.enqueue(
 		"datavault.db_import.run_background",
@@ -1864,7 +2178,9 @@ def _enqueue(
 		import_job_id=job_id,
 		user=frappe.session.user,
 		queue="long",
-		timeout=JOB_TIMEOUT_SECONDS,
+		# The worker's own limit must outlast the work: a folder of 500 artifacts held a job for
+		# ten hours, and a fixed twelve would have killed the next one.
+		timeout=job_timeout_seconds(rows),
 	)
 
 
@@ -2031,8 +2347,15 @@ def resume_database_import(job_id: str, background: bool = True) -> dict[str, An
 	job_id = _job_name(job_id)
 	status = _require_status(job_id)
 	state = status.get("state")
-	if state in ACTIVE_STATES:
+	adopted = state in ACTIVE_STATES and _abandoned(job_id, status)
+	if state in ACTIVE_STATES and not adopted:
 		frappe.throw(_("This import is still running"), frappe.ValidationError)
+	if adopted:
+		# The worker is gone; the slices kept their cursors, so this resume takes them over.
+		frappe.logger("datavault.db_import").info(
+			f"Datavault import job {job_id}: the worker stopped reporting; resuming from row "
+			f"{int(status.get('last_row_id') or 0)}"
+		)
 	if state == "cancelled":
 		frappe.throw(_("A cancelled import cannot be resumed"), frappe.ValidationError)
 	if state in ("completed", "completed_with_errors"):
@@ -2069,10 +2392,11 @@ def cancel_database_import(job_id: str) -> dict[str, Any]:
 	state = status.get("state")
 	if state in FINISHED_STATES:
 		return _status_snapshot(job_id, status)
-	if state == "running":
+	if state == "running" and not _abandoned(job_id, status):
 		# The worker commits the rows in flight, then reports cancelled.
 		_set_control(job_id, cancel=True, pause=False)
 		return _status_snapshot(job_id, status)
+	# A job whose worker is gone cannot report back, so it is cancelled here and now.
 	_stop_clock(status)
 	status["state"] = "cancelled"
 	status["cancelled_at"] = int(time.time())

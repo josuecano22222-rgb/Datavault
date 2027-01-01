@@ -129,6 +129,11 @@ class ImportQueueTests(unittest.TestCase):
 
 		importer = types.ModuleType("datavault.db_import")
 		importer.DEFAULT_BATCH_SIZE = 500
+		# The real budget rule: this module reads it from the build at call time, and a build
+		# without it must fall back to the floor rather than fail the click.
+		importer.job_timeout_seconds = lambda rows=0: min(
+			48 * 60 * 60, max(2 * 60 * 60, int(max(0, rows) / 24 * 6))
+		)
 
 		def require_import_permission():
 			if self.denied:
@@ -211,6 +216,13 @@ class ImportQueueTests(unittest.TestCase):
 				call()
 
 	# The list
+
+	def test_the_worker_limit_follows_the_rows_the_files_hold(self):
+		# Half a billion rows cannot be imported inside a fixed twelve hours; the limit follows
+		# the work so that the worker's own clock is never what ends a folder import.
+		self.assertEqual(self.queue._queue_timeout([{"rows": 502_000_000}]), 48 * 60 * 60)
+		self.assertEqual(self.queue._queue_timeout([{"rows": 10}]), self.queue.QUEUE_JOB_TIMEOUT)
+		self.assertEqual(self.queue._queue_timeout([]), self.queue.QUEUE_JOB_TIMEOUT)
 
 	def test_the_queue_separates_ready_from_unsupported(self):
 		self.two_artifacts()

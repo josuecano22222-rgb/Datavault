@@ -364,6 +364,68 @@ def lookup_import_link(doctype: str, value: str) -> str | None:
 	return row.get("name") if row else None
 
 
+def prefetch_import_links(pairs: dict[str, list[str]]) -> int:
+	"""Resolve a whole batch's values with one query per field, before its rows are written.
+
+	A batch of five hundred rows repeats a few hundred distinct values, and each one used to be
+	its own lookup: five hundred queries to answer what one ``IN (…)`` answers. This warms the
+	lane's cache with the same evidence the single-row lookup would have gathered — the record's
+	name and its stored value — and applies the same rules: only an exact match is remembered, a
+	value with several collation variants is left to the single-row path (which knows how to
+	call it a conflict), and nothing here decides a row's fate.
+
+	Returns the number of queries it cost, for the job's closing log line.
+	"""
+
+	cache = import_cache.current()
+	if cache is None or not pairs:
+		return 0
+	asked = 0
+	for fieldname, values in pairs.items():
+		if fieldname not in VALUE_FIELDS or fieldname in CASE_INSENSITIVE_VALUES:
+			# A case-insensitive field needs the per-value exact-match check, and a bulk
+			# ``IN`` would also match its variants; those values stay uncached.
+			continue
+		doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
+		require_permission(doctype, "read")
+		wanted: list[str] = []
+		for value in values:
+			if not isinstance(value, str) or not value:
+				continue
+			try:
+				normalized = normalize_value(fieldname, value)
+			except DatavaultValidationError:
+				# The row will report this itself; a prefetch never fails an import.
+				continue
+			if not normalized or cache.link(_cache_key(fieldname, normalized, False)):
+				continue
+			if normalized not in wanted:
+				wanted.append(normalized)
+		if not wanted:
+			continue
+		rows = frappe.get_list(
+			doctype,
+			fields=["name", value_field],
+			filters=[[value_field, "in", wanted]],
+			order_by="name asc",
+			limit_page_length=len(wanted) + 20,
+		)
+		asked += 1
+		found: dict[str, str] = {}
+		ambiguous: set[str] = set()
+		for row in rows:
+			key = lookup_value_key(fieldname, row.get(value_field))
+			if key in found:
+				ambiguous.add(key)
+			found[key] = row.get("name")
+		for normalized in wanted:
+			key = lookup_value_key(fieldname, normalized)
+			name = found.get(key)
+			if name and key not in ambiguous:
+				cache.remember_link(_cache_key(fieldname, normalized, False), name)
+	return asked
+
+
 @frappe.whitelist()
 def get_value_metadata(doctype: str | None = None):
 	"""Return non-sensitive metadata for the value services and form controls."""

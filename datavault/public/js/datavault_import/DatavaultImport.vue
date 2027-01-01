@@ -999,6 +999,9 @@ onBeforeUnmount(() => {
 
 					<p v-if="pendingRequest" class="dvi-pending">{{ pendingRequest }}</p>
 					<p v-if="warning" class="dvi-alert is-warning">{{ warning }}</p>
+					<p v-if="view.budgetText" class="dvi-muted dvi-budget">
+						{{ view.budgetText }}
+					</p>
 					<p v-if="view.error" class="dvi-alert is-error">{{ view.error }}</p>
 					<p class="dvi-muted dvi-source" :title="state.status.source_path">
 						{{ __("Source: {0}", [source]) }}

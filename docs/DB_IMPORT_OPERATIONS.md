@@ -469,18 +469,39 @@ ends. The job's closing log line says what it saved:
 Datavault import job 5464cb6b: lookups answered from memory 19500, asked of the database 500
 ```
 
-What is **not** in 2.6 yet, and is the next step for a hundred-million-row import: writing Entries in
-batches with one multi-row `INSERT` instead of one document per row, and a per-lane resume that
-restarts a dead worker from its last committed row. Lanes, the cache, and the queue below are what
-make those safe to add.
+**2.6.1 adds two more**, both invisible to the rows:
+
+- **One query per field per batch.** Before a batch's first row is written, its values are resolved
+  with a single `IN (…)` per field — a batch of five hundred rows repeats a few hundred values — and
+  the per-row lookup then finds the answer in the cache. The prefetch decides nothing: it applies the
+  same exact-match rule as the single lookup, leaves an ambiguous value to the per-row path (which
+  knows how to report it), and if it cannot run at all the import is exactly as correct as before.
+- **One savepoint per batch, not per row.** The batch re-takes a savepoint of the same name before
+  each row, so a failing row still costs only a `ROLLBACK TO`, and no `RELEASE` round trip is paid for
+  the rows that succeeded — the commit at the end of the batch frees them all.
+
+To see what a real run actually saves, the lane's closing log line is the measure:
+
+```
+Datavault import job 5464cb6b: lookups answered from memory 19500, asked of the database 500
+```
+
+**Why not one multi-row `INSERT` per batch?** Because an Entry is a document, and the write is what
+enforces the vault's own promises: naming series, the type/value links, value permissions, the
+uniqueness rules, `on_update` side effects. Writing the table rows directly would be faster and would
+silently skip all of it, including the permission check on a password. What can be removed is the
+*repeated* work around the document write — and that is what the cache, the prefetch, the light save,
+and the batched savepoint do. Beyond that, more rows per second means more lanes (below), or a
+different ingestion shape (a staging table imported by a job that owns the schema), not a faster
+document.
 
 ### 2.13 Tuning the import: lanes, pacing, and batch size
 
 The import is one row at a time through the provider — a lookup, the entry, its value
 links, a savepoint — so a single lane is bounded by what one CPU and one connection can
-push through Python in a second. On a real run that was **25 rows/s**, which is
-12 hours for 1.1 million rows. The fix is not a faster row; it is **more lanes doing
-rows at the same time**.
+push through Python in a second. On a real run that was **24 rows/s** — 10h 15m for a little over a
+million rows ($2.12 explains where the milliseconds went, and what 2.6.1 took back). Lanes are the
+multiplier after that: more of the same work, at the same time.
 
 A **lane** is one thread with its own database connection, importing its own contiguous
 slice of the artifact. Four lanes on a four-core box with four spare connections is
@@ -577,7 +598,55 @@ job was given (`6 lanes, measured` or `6 lanes, chosen`). If one lane lags, the 
 uneven (a gappy `row_id` space); if all of them are slow, the bottleneck is the database,
 not the lane count.
 
-### 2.14 Troubleshooting
+### 2.14 When a worker stops: restarts, hand-over, and taking a job over
+
+A ten-hour import that dies at hour ten has cost ten hours and produced nothing to keep, and that is
+what happened to a real 1.2-million-row job: the worker reached its timeout, the status stayed
+`running`, two lanes were frozen mid-slice, and every button refused to touch it. Four mechanisms now
+stand between a job and that ending.
+
+**A slice that fails is retried from its own cursor.** Each lane imports one slice and records every
+committed batch in it. If a batch raises something a row cannot be blamed for — a lost connection, a
+deadlock that outlasted the retry, a database error — the lane closes its connection, the slice goes
+back with its cursor where it stopped, and the lane (or a replacement) resumes there. A session that
+dies outright is replaced the same way, because the supervisor keeps starting lanes while work is
+left. Three attempts per slice, and the log says each one:
+
+```
+Datavault import job 5464cb6b: slice 6 restarted from row 450378 (attempt 2 of 3) after OperationalError
+```
+
+**A slice that cannot be finished fails the job, and names its rows.** After the last attempt the
+slice is recorded as unfinished rather than left looking busy, and the job ends `failed` with the
+message every operator needs:
+
+```
+The import stopped with 2 of 8 slices unfinished (rows 450379-600756, 600757-751134): … .
+Everything those slices imported is committed; resuming the job continues from there.
+```
+
+Nothing that was committed is lost, and nothing looks like it is still running.
+
+**The worker's own time limit is a backstop, not a decision.** The budget follows the work: six times
+what the rows would take at the slowest rate a real server has shown (24 rows/s), never below two
+hours, never above two days. A 1.2-million-row artifact gets 48 hours; a small one gets two. Five
+minutes before that, the job stops at a committed batch boundary, keeps every lane's cursor, records a
+hand-over and queues a fresh worker with **the same job id** — so the page keeps following it and the
+limit costs the seconds it takes to start the next worker. The panel shows the budget and when it
+hands over, and `handovers` in the status counts how often it has happened:
+
+```json
+{"budget_seconds": 172800, "deadline_at": 1767311200, "handovers": 1, "handover_at": 1767308500}
+```
+
+**A job whose worker vanished can be taken over.** A worker killed outright — by a restart, by the OOM
+killer, by an operator — leaves a job that says `running` and never reports again. After three minutes
+without a heartbeat the status says so (`is_stale`), and `resume_database_import` stops refusing:
+it takes the slices over from their cursors. `cancel_database_import` finishes the job at once in the
+same situation, because there is nobody left to report back. A job that is genuinely running still
+refuses both, exactly as before.
+
+### 2.15 Troubleshooting
 
 | Message | Cause | Action |
 | --- | --- | --- |
@@ -598,7 +667,7 @@ not the lane count.
 | `A <field> that differs only in letter case, accents, or trailing spaces already exists` | the vault keeps one spelling per value on MariaDB; the export has a variant | expected — see §2.11; the row is a duplicate, not data loss |
 | `No listed row matches this reason.` | the chosen chip's rows fell outside the 200 kept | read the chip count, or the CSV, not the table |
 
-### 2.15 Roll back
+### 2.16 Roll back
 
 ```bash
 # Stop the import first, if one is running.

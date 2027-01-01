@@ -259,6 +259,30 @@ class DatavaultEntryImportProvider(ImportProvider):
 			frappe.ValidationError,
 		)
 
+	def prefetch_rows(self, rows) -> int:
+		"""Resolve a whole batch's values with one query per field, before it is written.
+
+		The import asks the database the same question once per value of every row: does a record
+		for this value exist? A batch of five hundred rows repeats a few hundred values, so one
+		``IN (…)`` per field answers all of them. The rows and their outcomes are untouched — the
+		per-row lookup still runs and still decides — this only means it usually finds the answer
+		already in the lane's cache.
+		"""
+
+		# Imported here rather than at module level: the value services pull in the DocType
+		# machinery, and a provider that cannot be imported without a database cannot be
+		# checked by the contract tests.
+		from datavault.api.values import prefetch_import_links
+
+		pairs: dict[str, list[str]] = {}
+		for row in rows or ():
+			mapping = row if isinstance(row, Mapping) else {}
+			for fieldname in VALUE_FIELDS:
+				value = mapping.get(fieldname)
+				if isinstance(value, str) and value:
+					pairs.setdefault(fieldname, []).append(value)
+		return prefetch_import_links(pairs)
+
 	def import_row(self, importer, doc):
 		# The standard parser has already mapped the provider's raw Data fields
 		# into this dictionary. Unlike Link fields, they have not been converted

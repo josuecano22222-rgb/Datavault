@@ -167,6 +167,10 @@ export function progressView(status, options = {}) {
 		targetRate: Math.max(0, Number(status && status.target_rows_per_second) || 0),
 		workerLanes: Math.max(1, Number(status && status.worker_lanes) || 1),
 		autoLanes: !status || status.auto_lanes !== false,
+		unfinishedRows: Math.max(0, Number(status && status.unfinished_rows) || 0),
+		unfinishedSlices: Math.max(0, Number(status && status.unfinished_slices) || 0),
+		handovers: Math.max(0, Number(status && status.handovers) || 0),
+		budgetText: budgetLine(status),
 		error: (status && status.error) || "",
 	};
 }
@@ -196,10 +200,47 @@ export function shouldPoll(status) {
 
 /** A running job that stopped reporting is worth flagging, not hiding. */
 export function staleNotice(status) {
-	if (!status || !status.is_stale) return "";
-	return __(
-		"The worker has not reported for a while. Its last known progress is shown; pause or resume if it does not continue."
-	);
+	if (!status) return "";
+	const lines = [];
+	if (status.is_stale) {
+		lines.push(
+			__(
+				"The worker has not reported for a while. Its last known progress is shown; pause or resume if it does not continue."
+			)
+		);
+	}
+	const unfinished = Math.max(0, Number(status.unfinished_rows) || 0);
+	if (unfinished && !isActive(status)) {
+		// A job that stopped early says what it left behind, which is the number that decides
+		// whether resuming it is worth it.
+		lines.push(
+			__(
+				"{0} rows were not reached by the slices this job did not finish. Resuming continues from them."
+			).replace("{0}", formatCount(unfinished))
+		);
+	}
+	const handovers = Math.max(0, Number(status.handovers) || 0);
+	if (handovers) {
+		lines.push(
+			__(
+				"This job handed over to a fresh worker {0} time(s) so that a worker's own time limit never ends the import."
+			).replace("{0}", String(handovers))
+		);
+	}
+	return lines.join(" ");
+}
+
+/** "a 14 h budget · hands over at 13:55", or nothing when the server did not say. */
+export function budgetLine(status) {
+	const budget = Math.max(0, Number(status && status.budget_seconds) || 0);
+	if (!budget) return "";
+	const text = __("This worker may run for {0}").replace("{0}", formatDuration(budget));
+	const deadline = Number(status && status.deadline_at) || 0;
+	if (!deadline) return text;
+	const handover = new Date(deadline * 1000);
+	const hours = String(handover.getHours()).padStart(2, "0");
+	const minutes = String(handover.getMinutes()).padStart(2, "0");
+	return `${text} · ${__("hands over at {0}").replace("{0}", `${hours}:${minutes}`)}`;
 }
 
 export function failureRows(status, limit = 200, reason = "") {
