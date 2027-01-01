@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Final
 
@@ -61,6 +62,8 @@ LOCKED: Final = "locked"
 UNREADABLE: Final = "unreadable"
 TOO_LARGE_DEPTH: Final = "too_deep"
 OUTSIDE_ROOT: Final = "outside_root"
+#: A file this scan did not open because its time budget ran out. Not a verdict on the file.
+DEFERRED: Final = "deferred"
 EMPTY: Final = "empty"
 
 #: `kind` values a candidate can have.
@@ -161,12 +164,17 @@ def _row_count(connection: sqlite3.Connection) -> int | None:
 		return None
 
 
-def describe(path: Path) -> dict[str, Any]:
+def describe(path: Path, *, count_rows: bool = True) -> dict[str, Any]:
 	"""Say what a file is: a Datavault artifact, another SQLite database, or something else.
 
 	Never raises and never writes. A database that is being copied is reported as `locked` rather
 	than as unreadable, because the operator's next action is different: one is "wait", the other is
 	"this is not a database".
+
+	`count_rows=False` skips `COUNT(*)`, which walks the table: on a multi-gigabyte artifact on a
+	slow disk that single query is the difference between a page that paints and a request that
+	times out. The header and the schema — what decides whether the file is readable at all — are
+	still read; the ledger counts rows for the files that are new or have changed.
 	"""
 
 	kind, reason, rows, marker, columns = OTHER, None, None, None, 0
@@ -191,7 +199,7 @@ def describe(path: Path) -> dict[str, Any]:
 				present = _columns(connection, ARTIFACT_TABLE)
 				if set(REQUIRED_COLUMNS).issubset(present):
 					kind = DATAVAULT
-					rows = _row_count(connection)
+					rows = _row_count(connection) if count_rows else None
 					marker = _format_marker(connection)
 				else:
 					reason = NOT_DATAVAULT
@@ -214,27 +222,42 @@ def scan(
 	max_files: int = DEFAULT_MAX_FILES,
 	extensions: tuple[str, ...] = DEFAULT_EXTENSIONS,
 	describe_files: bool = True,
+	count_rows: bool = True,
+	time_budget: float = 0,
 ) -> dict[str, Any]:
 	"""Walk `folder` and return every file worth showing, newest first.
 
 	`describe_files` skips the header read and the SQLite open, which is what a first paint wants:
-	names, sizes, and fingerprints without opening a hundred databases.
+	names, sizes, and fingerprints without opening a hundred databases. `count_rows` and
+	`time_budget` bound the work further: the first skips `COUNT(*)`, the second stops opening files
+	once the budget is spent, so a scan started by a web request returns inside the request's own
+	timeout.
+
+	Files are opened *newest first*, and a file the budget did not reach comes back marked
+	`deferred` — name, size, and mtime, without a fingerprint and without being described. That
+	ordering is what makes a partial scan useful rather than merely shorter: the database that was
+	just dropped in is the one it reads, and the rest keep the state the ledger already has until a
+	later scan reaches them. A stopped scan says so (`truncated`, `truncated_reason`) instead of
+	quietly reporting a folder it did not finish reading.
 	"""
 
 	root = resolve_root(folder)
+	started = time.monotonic()
 	report: dict[str, Any] = {
 		"root": str(root),
 		"exists": root.is_dir(),
 		"candidates": [],
 		"skipped": [],
 		"truncated": False,
+		"truncated_reason": "",
+		"seconds": 0.0,
 	}
 	if not report["exists"]:
 		_report_counts(report)
 		return report
 
 	lowered = tuple(extension.casefold() for extension in extensions)
-	seen = 0
+	listed: list[tuple[Path, str, str, os.stat_result]] = []
 	for directory, subdirectories, filenames in os.walk(root, followlinks=False):
 		depth = len(Path(directory).relative_to(root).parts)
 		if depth >= max_depth:
@@ -254,36 +277,50 @@ def scan(
 				continue
 			if not path.is_file():
 				continue
-			if seen >= max_files:
+			if len(listed) >= max_files:
 				report["truncated"] = True
+				report["truncated_reason"] = "files"
 				break
-			seen += 1
 			try:
 				stat = path.stat()
 			except OSError:
 				report["skipped"].append({"path": str(path), "reason": UNREADABLE})
 				continue
-			candidate = {
-				"path": str(path),
-				"name": name,
-				"folder": str(Path(directory).relative_to(root)) if depth else "",
-				"suffix": path.suffix.casefold(),
-				"size": stat.st_size,
-				"modified": stat.st_mtime,
-				"fingerprint": quick_fingerprint(path),
-				"kind": OTHER,
-				"reason": None,
-				"rows": None,
-				"format": None,
-				"columns": 0,
-			}
-			if describe_files:
-				candidate.update(describe(path))
-			elif candidate["suffix"] not in lowered:
-				candidate["reason"] = NOT_SQLITE
-			report["candidates"].append(candidate)
+			listed.append((path, name, str(Path(directory).relative_to(root)) if depth else "", stat))
 
-	report["candidates"].sort(key=lambda item: (-item["modified"], item["path"]))
+	# Newest first: a scan that runs out of time still covers what just arrived.
+	listed.sort(key=lambda item: (-item[3].st_mtime, str(item[0])))
+	for path, name, relative, stat in listed:
+		candidate = {
+			"path": str(path),
+			"name": name,
+			"folder": relative,
+			"suffix": path.suffix.casefold(),
+			"size": stat.st_size,
+			"modified": stat.st_mtime,
+			"fingerprint": "",
+			"kind": OTHER,
+			"reason": None,
+			"rows": None,
+			"format": None,
+			"columns": 0,
+			"deferred": False,
+		}
+		if describe_files and time_budget and time.monotonic() - started >= time_budget:
+			candidate["deferred"] = True
+			candidate["reason"] = DEFERRED
+			report["truncated"] = True
+			report["truncated_reason"] = "seconds"
+			report["candidates"].append(candidate)
+			continue
+		candidate["fingerprint"] = quick_fingerprint(path)
+		if describe_files:
+			candidate.update(describe(path, count_rows=count_rows))
+		elif candidate["suffix"] not in lowered:
+			candidate["reason"] = NOT_SQLITE
+		report["candidates"].append(candidate)
+
+	report["seconds"] = round(time.monotonic() - started, 3)
 	_report_counts(report)
 	return report
 
@@ -291,6 +328,7 @@ def scan(
 def _report_counts(report: dict[str, Any]) -> None:
 	report["counts"] = {
 		"files": len(report["candidates"]),
+		"deferred": sum(1 for item in report["candidates"] if item.get("deferred")),
 		"datavault": sum(1 for item in report["candidates"] if item["kind"] == DATAVAULT),
 		"sqlite": sum(1 for item in report["candidates"] if item["kind"] == SQLITE),
 		"other": sum(1 for item in report["candidates"] if item["kind"] == OTHER),

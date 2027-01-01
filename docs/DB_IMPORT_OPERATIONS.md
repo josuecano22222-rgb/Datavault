@@ -703,7 +703,46 @@ The ledger row keeps the job that did the work (`import_job`), the counts it rep
 it was refused (`not_sqlite`, `not_datavault`, `locked`, `unreadable`, `empty`, `outside_root`),
 and the last error, so a failure can be read without opening the log.
 
-### 3.6 What this does not do
+### 3.6 Big folders, slow disks, and the request timeout
+
+A page load reconciles the folder with the ledger, and a web request cannot sit there forever: nginx
+answers 504 long before a scan of a mounted share finishes. Three rules keep that from happening.
+
+**The scan has a time budget.** `datavault_import_scan_seconds` (default 20, `0` for no limit):
+
+```bash
+bench --site <site> set-config datavault_import_scan_seconds 10
+bench --site <site> clear-cache
+```
+
+When the budget runs out, the files it did not reach are still listed — name, size, and date, marked
+as not read — and the page says so. Files are opened **newest first**, so the database that was just
+dropped in is always read, and a deferred file keeps the state the ledger already has for it: a
+deferred file is never called *unsupported*, and a file nothing has seen before simply waits for the
+next scan. Press **Scan now** to continue where the budget stopped.
+
+**Counting rows is opt-in per file.** The ledger reads `COUNT(*)` only for a file that is new or
+whose fingerprint moved; a scan on its own skips it, because that query walks the table and on a
+multi-gigabyte artifact it is the difference between a page that paints and a request that times out.
+
+**A poll does not scan.** While an import runs, the page asks for the list with `refresh: 0`, which
+is answered from the ledger alone. Only the page load, **Scan now**, and the hourly sweep read the
+disk.
+
+Measured on this checkout (300 real artifacts of 20 rows each, local disk, ledger stubbed in memory
+so the numbers are about the scan and the queries rather than the database round-trip):
+
+| | 2.5.1 | 2.5.2 |
+| --- | --- | --- |
+| scan with row counts | 112 ms | — (`COUNT(*)` only for changed files) |
+| scan without row counts | — | 87 ms |
+| second scan of the same folder | 90 ms, **302 queries** | 103 ms, **4 queries** |
+| poll while an import runs | 60 ms (it scanned) | **1.3 ms** (no scan) |
+
+The query count is the number that matters in production: each of those was a round-trip to the
+site's database, once per file in the folder.
+
+### 3.7 What this does not do
 
 - It does not import from a network share that the `frappe` user cannot read; the scan reports the
   folder as missing rather than hanging.

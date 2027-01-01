@@ -221,6 +221,42 @@ export function importableRows(queue) {
 	return ((queue && queue.sections && queue.sections.ready) || []).filter(isReady);
 }
 
+// A scan that ran out of time or of files says so, because the list it produced is partial.
+export function scanNote(queue) {
+	if (!queue || !queue.truncated) return "";
+	if (queue.truncated_reason === "seconds") {
+		return __(
+			"The scan stopped after {0} s, so the folder is only partly listed. The rest appears on the next scan."
+		).replace("{0}", String(Math.round(Number(queue.seconds) || 0)));
+	}
+	const read = Math.max(0, Number(queue.counts && queue.counts.files_in_folder) || 0);
+	return __("Only the first {0} files in the folder were read.").replace(
+		"{0}",
+		read.toLocaleString("en-US")
+	);
+}
+
+// A gateway timeout is not a folder problem the page can fix by retrying: the scan itself is too
+// big for one request.
+export function timeoutHint(message, status = 0) {
+	const code = Number(status || 0);
+	const text = String(message || "");
+	if (code === 504 || code === 502 || code === 408 || /timed out|Gateway|504/i.test(text)) {
+		return __(
+			"The server gave up waiting for the folder scan. Import what is listed, then point datavault_import_artifacts_path at a smaller folder, or lower datavault_import_scan_seconds and let the remaining files arrive on later scans."
+		);
+	}
+	return "";
+}
+
+// How long the panel waits after a failed scan before asking again: 5 s, then 10, 20, 40, at most a
+// minute. A page that keeps retrying a slow scan is what turns one slow request into an outage.
+export function queueRetryDelay(failures) {
+	const count = Math.max(0, Number(failures) || 0);
+	if (!count) return 0;
+	return Math.min(60, 5 * 2 ** (count - 1)) * 1000;
+}
+
 export function folderLine(queue) {
 	if (!queue) return "";
 	const scanned = Number(queue.scanned || 0);

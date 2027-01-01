@@ -345,6 +345,7 @@ On or before,في هذا التاريخ أو قبله
 "One database artifact found in the import folder, and what happened to it",ملف قاعدة بيانات واحد في مجلد الاستيراد، وما جرى عليه
 One lane is one thread with its own database connection and its own slice of the artifact. Leave it empty to let the server say how many it can carry.,المسار الواحد خيط تنفيذ له اتصاله الخاص بقاعدة البيانات وله شريحته من ملف المصدر. اتركه فارغًا ليحدد الخادم عدد ما يستطيع تحمّله.
 One value per line,قيمة واحدة في كل سطر
+Only the first {0} files in the folder were read.,قُرئت أول {0} ملفات في المجلد فقط.
 Only {0} selected rows,{0} صفوف محددة فقط
 Open,فتح
 Open all entries →,فتح كل السجلات ←
@@ -543,6 +544,7 @@ The operator is not valid for this field,عامل التصفية غير صالح
 "The password is the ID of an existing password record. To copy an Entry in code, use datavault.api.entries.create_entry with links; otherwise enter the password itself.",كلمة المرور هي معرّف سجل كلمة مرور موجود. لنسخ إدخال برمجيًا، استخدم datavault.api.entries.create_entry مع links؛ وإلا فأدخل كلمة المرور نفسها.
 The request failed,فشل الطلب
 "The row needs an ID or a value that identifies the entry, such as an email address",يحتاج الصف إلى معرّف أو قيمة تحدد السجل، مثل عنوان البريد الإلكتروني
+"The scan stopped after {0} s, so the folder is only partly listed. The rest appears on the next scan.",توقّف الفحص بعد {0} ثانية، لذا تظهر المجلدات جزئيًا فقط. يُستكمل الباقي في الفحص التالي.
 The search expression contains an incomplete escape,يحتوي تعبير البحث على تسلسل هروب غير مكتمل
 The search expression contains an unclosed quote,يحتوي تعبير البحث على علامة اقتباس غير مغلقة
 The search expression contains an unknown field operator,يحتوي تعبير البحث على عامل حقل غير معروف
@@ -555,6 +557,7 @@ The search expression is too long,تعبير البحث طويل جدًا
 The search text contains a character that cannot be stored,يحتوي نص البحث على حرف لا يمكن تخزينه
 The selected scope does not include this field,لا يتضمن النطاق المحدد هذا الحقل
 The selected specialized record does not exist,السجل المتخصص المحدد غير موجود
+"The server gave up waiting for the folder scan. Import what is listed, then point datavault_import_artifacts_path at a smaller folder, or lower datavault_import_scan_seconds and let the remaining files arrive on later scans.",توقّف الخادم عن انتظار فحص المجلد. استورد ما هو مدرج، ثم وجّه datavault_import_artifacts_path إلى مجلد أصغر، أو خفّض datavault_import_scan_seconds ليظهر باقي الملفات في الفحوص التالية.
 The structured filter is too large,حجم عامل التصفية المنظم يتجاوز الحد المسموح
 The value could not be resolved. Check your permissions and try again.,تعذر حل القيمة. تحقق من أذوناتك ثم حاول مرة أخرى.
 The value resolution grant does not match this Entry,لا تتطابق منحة حل القيمة مع هذا السجل

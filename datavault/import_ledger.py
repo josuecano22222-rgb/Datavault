@@ -65,6 +65,17 @@ READY_STATES = (DISCOVERED, CHANGED, FAILED)
 #: States that mean "this file is done" — the answer to "do not show it again".
 SETTLED_STATES = (IMPORTED,)
 
+#: One page load reconciles the folder with the ledger. The scan is given this long, so a request
+#: cannot sit on a mounted or enormous folder until the proxy gives up with a 504; whatever was not
+#: reached is left for the next scan and reported as truncated. Override with
+#: `datavault_import_scan_seconds` (0 disables the limit and scans everything).
+SCAN_SECONDS_CONFIG_KEY = "datavault_import_scan_seconds"
+DEFAULT_SCAN_SECONDS = 20.0
+
+#: How many ledger rows are read in one query. A scan of a full folder used to ask the database once
+#: per file; the same rows now arrive in one statement, with a per-key lookup only past this cap.
+LEDGER_BATCH_LIMIT = 10000
+
 #: How stale `last_seen` may get before a scan refreshes it. Every page load scans the folder; writing
 #: every row on every scan would be 2,000 updates for a glance at the page, and would move `modified`
 #: on rows nobody changed — which is also what the stale-claim check reads.
@@ -107,6 +118,17 @@ def configured_folder() -> Path:
 	return resolve_root(value)
 
 
+def scan_budget() -> float:
+	"""How long one scan may take, in seconds: the site's setting, or the default."""
+
+	value = getattr(frappe.conf, SCAN_SECONDS_CONFIG_KEY, DEFAULT_SCAN_SECONDS)
+	try:
+		seconds = float(value)
+	except (TypeError, ValueError):
+		return DEFAULT_SCAN_SECONDS
+	return max(0.0, seconds)
+
+
 def path_key(path: Any) -> str:
 	"""A fixed-length key for a path, so a long path still has one unique column."""
 
@@ -125,23 +147,6 @@ def _by_name(name: str) -> dict[str, Any] | None:
 	if not name or not frappe.db.exists(DOCTYPE, name):
 		return None
 	return frappe.db.get_value(DOCTYPE, name, list(FIELDS), as_dict=True)
-
-
-def _imported_twin(fingerprint: str, key: str) -> str | None:
-	"""A row already imported whose file has this fingerprint and lives elsewhere."""
-
-	if not fingerprint:
-		return None
-	rows = frappe.get_all(
-		DOCTYPE,
-		filters={"fingerprint": fingerprint, "state": ("in", [IMPORTED, IMPORTING])},
-		fields=["name", "path_key"],
-		limit=5,
-	)
-	for row in rows:
-		if row["path_key"] != key:
-			return row["name"]
-	return None
 
 
 def _create(values: dict[str, Any]) -> str:
@@ -190,21 +195,41 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 	The scan is passed in when one was already made; otherwise it is taken here. Only files the scan
 	found are touched, so a scan of a smaller folder cannot mark the rest of the ledger missing — a
 	separate sweep does that, for the folder the site is configured with.
+
+	Two things keep a page load cheap on a big folder: the rows arrive in one query instead of one
+	per file, and the artifact's row count is read only for a file that is new or whose fingerprint
+	moved. A file nobody touched costs a stat, a 128 KB read, and no database write at all.
 	"""
 
-	scan_report = (
-		report if report is not None else scan(folder if folder is not None else configured_folder())
-	)
+	root = scan_root(report, folder)
+	scan_report = report if report is not None else scan(root, count_rows=False, time_budget=scan_budget())
 	now = now_datetime()
+	by_key, partial = _rows_by_key()
+	imported = _imported_by_fingerprint()
 	seen_keys = set()
 	created = updated = 0
 	for candidate in scan_report.get("candidates", []):
 		key = path_key(candidate["path"])
 		seen_keys.add(key)
+		if candidate.get("deferred"):
+			# The scan ran out of time before opening this file, so it has nothing to say about it:
+			# the row keeps the state it had, and a file never seen before waits for the next scan.
+			continue
+		existing = by_key.get(key)
+		if existing is None and partial:
+			# More rows than one query should carry: ask for this one directly rather than call a
+			# file new because the batch did not reach it.
+			existing = _get(key)
+		fingerprint = candidate.get("fingerprint") or ""
+		fingerprint_changed = bool(fingerprint) and (
+			existing is None or fingerprint != existing.get("fingerprint")
+		)
+		if fingerprint_changed and candidate.get("rows") is None and is_importable(candidate):
+			counted = describe(Path(candidate["path"]))
+			candidate = {**candidate, "rows": counted.get("rows")}
 		values = _candidate_values(candidate, now)
-		existing = _get(key)
 		if existing is None:
-			duplicate = _imported_twin(candidate.get("fingerprint") or "", key)
+			duplicate = _twin_from(imported, fingerprint, key)
 			values["state"] = UNSUPPORTED if not is_importable(candidate) else DISCOVERED
 			if duplicate:
 				values["state"] = IMPORTED
@@ -215,19 +240,17 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 			continue
 		changes = {
 			"size": values["size"],
-			"rows_total": values["rows_total"],
 			"reason": values["reason"],
 			"kind": values["kind"],
 			"folder": values["folder"],
 			"last_seen": now,
 			"modified_on": values["modified_on"],
 		}
+		if candidate.get("rows") is not None:
+			changes["rows_total"] = values["rows_total"]
 		state = existing["state"]
-		fingerprint_changed = (
-			candidate.get("fingerprint") and candidate["fingerprint"] != existing["fingerprint"]
-		)
 		if fingerprint_changed:
-			changes["fingerprint"] = candidate["fingerprint"]
+			changes["fingerprint"] = fingerprint
 		if not is_importable(candidate):
 			# A file that stops being a readable database is not offered, whatever it was before.
 			if state not in (IMPORTED, IMPORTING):
@@ -236,7 +259,7 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 			# A newer copy of a file already imported: offer it again, deliberately.
 			changes["state"] = CHANGED
 			changes["content_hash"] = None
-		elif candidate["fingerprint"] and state == MISSING:
+		elif fingerprint and state == MISSING:
 			changes["state"] = IMPORTED if existing.get("imported_on") else DISCOVERED
 
 		changed = {
@@ -252,7 +275,55 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 		if "state" in changed:
 			updated += 1
 		_update(existing["name"], changed)
-	return {"root": scan_report.get("root"), "created": created, "updated": updated, "seen": len(seen_keys)}
+	return {
+		"root": scan_report.get("root") or str(root),
+		"created": created,
+		"updated": updated,
+		"seen": len(seen_keys),
+		"truncated": bool(scan_report.get("truncated")),
+		"truncated_reason": scan_report.get("truncated_reason") or "",
+		"seconds": scan_report.get("seconds") or 0.0,
+	}
+
+
+def scan_root(report: dict[str, Any] | None, folder: Any = None) -> Path:
+	"""The folder this scan covers: the one in the report, the one asked for, or the configured one."""
+
+	if report and report.get("root"):
+		return resolve_root(report["root"])
+	return resolve_root(folder if folder is not None else configured_folder())
+
+
+def _rows_by_key() -> tuple[dict[str, dict[str, Any]], bool]:
+	"""Every ledger row in one query, keyed by path, and whether the batch may be incomplete."""
+
+	rows = frappe.get_all(DOCTYPE, fields=list(FIELDS), limit=LEDGER_BATCH_LIMIT)
+	return {row["path_key"]: row for row in rows if row.get("path_key")}, len(rows) >= LEDGER_BATCH_LIMIT
+
+
+def _imported_by_fingerprint() -> dict[str, tuple[str, str]]:
+	"""Fingerprint to (row name, path key) for everything already imported, in one query."""
+
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"state": ("in", [IMPORTED, IMPORTING])},
+		fields=["name", "path_key", "fingerprint"],
+		limit=LEDGER_BATCH_LIMIT,
+	)
+	return {
+		row["fingerprint"]: (row["name"], row.get("path_key") or "") for row in rows if row.get("fingerprint")
+	}
+
+
+def _twin_from(imported: dict[str, tuple[str, str]], fingerprint: str, key: str) -> str | None:
+	"""The already-imported row that holds this content somewhere else, if any."""
+
+	if not fingerprint:
+		return None
+	twin = imported.get(fingerprint)
+	if not twin or twin[1] == key:
+		return None
+	return twin[0]
 
 
 def sweep(folder: Any = None) -> dict[str, Any]:
@@ -338,11 +409,24 @@ def _stale(modified: Any) -> bool:
 
 
 def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
-	"""What the Desk shows: the folder, its artifacts grouped by state, and the counts."""
+	"""What the Desk shows: the folder, its artifacts grouped by state, and the counts.
+
+	`refresh` re-reads the disk. Without it the answer comes from the ledger alone — which is what
+	the page asks for while it watches an import, so watching a folder cannot turn into a scan every
+	few seconds on a mounted share.
+	"""
 
 	root = resolve_root(folder if folder is not None else configured_folder())
-	report = scan(root)
+	report: dict[str, Any] = {
+		"root": str(root),
+		"exists": root.is_dir(),
+		"truncated": False,
+		"truncated_reason": "",
+		"seconds": 0.0,
+		"counts": {"files": 0},
+	}
 	if refresh:
+		report = scan(root, count_rows=False, time_budget=scan_budget())
 		sync(report, folder=root)
 		sweep(root)
 	rows = [
@@ -379,13 +463,15 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 		"configured": str(configured_folder()),
 		"exists": bool(report.get("exists")),
 		"truncated": bool(report.get("truncated")),
+		"truncated_reason": report.get("truncated_reason") or "",
+		"seconds": report.get("seconds") or 0.0,
 		"sections": sections,
 		"counts": {
 			"discovered": len(sections["ready"]),
 			"imported": len(sections["imported"]),
 			"missing": len(sections["missing"]),
 			"unsupported": len(sections["unsupported"]),
-			"files_in_folder": report.get("counts", {}).get("files", 0),
+			"files_in_folder": report.get("counts", {}).get("files", 0) if refresh else len(rows),
 		},
 	}
 
