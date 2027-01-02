@@ -21,6 +21,7 @@ from datavault.tests.test_artifact_scan import make_artifact, make_sqlite
 _APP_MODULES = (
 	"datavault.api.import_queue",
 	"datavault.import_ledger",
+	"datavault.database",
 	"datavault.artifact_scan",
 	"datavault.db_import",
 	"datavault.db_import_contract",

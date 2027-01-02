@@ -276,6 +276,18 @@ export function timeoutHint(message, status = 0) {
 	return "";
 }
 
+// A lock wait timeout or deadlock on the ledger means a running import holds the row, not that
+// the folder is broken. State the remedy instead of printing the database's traceback.
+export function lockConflictHint(message) {
+	const text = String(message || "");
+	if (/lock wait timeout|deadlock found|try restarting transaction|\b1213\b/i.test(text)) {
+		return __(
+			"The import ledger is busy with a running import. Wait a moment, then refresh the list; the folder itself is unchanged."
+		);
+	}
+	return "";
+}
+
 // How long the panel waits after a failed scan before asking again: 5 s, then 10, 20, 40, at most a
 // minute. A page that keeps retrying a slow scan is what turns one slow request into an outage.
 export function queueRetryDelay(failures) {

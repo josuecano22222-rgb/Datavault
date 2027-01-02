@@ -174,6 +174,35 @@ def search_statement(select: str) -> str:
 
 
 @contextmanager
+def short_lock_wait(seconds: int) -> Iterator[None]:
+	"""Limit how long this session waits for a row held by a concurrent writer.
+
+	MariaDB's default InnoDB lock wait of 50 s can outlast a Desk request, turning an optional
+	refresh of the import ledger into a 500. A short wait lets that write fail fast and leave the
+	row for the next scan. The previous value is restored on exit so pooled connections keep the
+	site's setting; PostgreSQL and restricted database users are left alone.
+	"""
+
+	previous = None
+	try:
+		if not is_postgres():
+			rows = frappe.db.sql("SELECT @@session.innodb_lock_wait_timeout")  # nosemgrep
+			previous = rows[0][0]
+			# A hardcoded integer, never user input.
+			frappe.db.sql(f"SET SESSION innodb_lock_wait_timeout = {int(seconds)}")  # nosemgrep
+	except Exception:
+		previous = None
+	try:
+		yield
+	finally:
+		if previous is not None:
+			try:
+				frappe.db.sql(f"SET SESSION innodb_lock_wait_timeout = {int(previous)}")  # nosemgrep
+			except Exception:
+				pass
+
+
+@contextmanager
 def memory_for_counting() -> Iterator[None]:
 	"""Give PostgreSQL enough memory to hash the values while counting.
 

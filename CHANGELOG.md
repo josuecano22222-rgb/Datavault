@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+**The import folder page survives a busy ledger**
+
+A page load reconciles the folder with the ledger (`datavault.api.import_queue.artifact_queue`).
+Under MariaDB lock contention with a running import, its ledger writes used to hold row locks for
+the whole request and fail with MySQL 1205 (*Lock wait timeout exceeded*) — a 500 on the import
+page and, after the panel retried, server timeouts.
+
+- **Short transactions on the discovery path**: each ledger insert and update commits as it is
+  written, releasing its row lock before the rest of the scan and before the worker needs it.
+- **Fail fast, degrade gracefully**: MariaDB's session lock wait is shortened to 5 s for the
+  reconciliation and restored afterwards. A contended informational refresh (`last_seen`) is
+  skipped; a contended state change retries once in a fresh transaction, and if still blocked the
+  page renders with a notice instead of a 500.
+- **No hourly write storm**: `last_seen` refreshes are capped at 200 rows per page load, oldest
+  first, so an idle folder no longer rewrites every row on the first visit after an hour.
+- A raw lock wait or deadlock response now shows an actionable hint in the import panel.
+
+Tests: `datavault/tests/test_import_ledger.py`, `datavault/tests/js/discovery_model.test.mjs`.
+
 ## 2.6.1 — 2026-12-27
 
 The real run that prompted 2.6.0 also showed the other half of the problem: ten hours in, the worker
