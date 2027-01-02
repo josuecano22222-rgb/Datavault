@@ -240,9 +240,7 @@ def _owns_transaction() -> bool:
 	)
 
 
-def _update(
-	name: str, values: dict[str, Any], *, commit: bool = False, critical: bool = True
-) -> bool:
+def _update(name: str, values: dict[str, Any], *, commit: bool = False, critical: bool = True) -> bool:
 	"""Write one row, returning whether the database took it.
 
 	`commit` is set on the discovery path, which owns its transaction: each row is committed as
@@ -308,9 +306,7 @@ def _as_datetime(epoch: Any) -> str | None:
 		return None
 
 
-def sync(
-	report: dict[str, Any] | None = None, folder: Any = None, *, commit: bool = False
-) -> dict[str, Any]:
+def sync(report: dict[str, Any] | None = None, folder: Any = None, *, commit: bool = False) -> dict[str, Any]:
 	"""Reconcile the ledger with a scan of the folder, and report what changed.
 
 	The scan is passed in when one was already made; otherwise it is taken here. Only files the scan

@@ -536,9 +536,7 @@ class LedgerTests(unittest.TestCase):
 	def test_discovery_commits_each_row_as_it_is_written(self):
 		self.two_artifacts()
 		self.ledger.queue()
-		self.assertEqual(
-			self.commits, self.store.writes, "every ledger write releases its row lock at once"
-		)
+		self.assertEqual(self.commits, self.store.writes, "every ledger write releases its row lock at once")
 		self.assertGreaterEqual(self.commits, 2)
 		before = self.commits
 		self.ledger.claim(self.rows()["jan.sqlite"]["name"])
