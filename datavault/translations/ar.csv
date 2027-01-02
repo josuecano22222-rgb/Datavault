@@ -541,6 +541,8 @@ The form now points at {0}.,تشير الاستمارة الآن إلى {0}.
 "The health report could not be read. Run bench migrate, then refresh.",تعذّرت قراءة تقرير الحالة. شغّل bench migrate ثم حدّث الصفحة.
 The import did not finish,لم يكتمل الاستيراد
 The import did not report back; the artifact is ready again,لم يُبلغ الاستيراد عن نتيجته؛ الملف جاهز مرة أخرى
+"The import ledger is busy with a running import. Wait a moment, then refresh the list; the folder itself is unchanged.",سجل الاستيراد مشغول باستيراد جارٍ. انتظر لحظة ثم حدّث القائمة؛ المجلد نفسه لم يتغير.
+The import ledger is busy with a running import; some file details will refresh on the next scan.,سجل الاستيراد مشغول باستيراد جارٍ؛ ستُحدَّث بعض تفاصيل الملفات في الفحص التالي.
 The import stopped with {0} of {1} slices unfinished (rows {2}): {3}. Everything those slices imported is committed; resuming the job continues from there.,توقف الاستيراد مع عدم اكتمال {0} من {1} من الشرائح (الصفوف {2}): {3}. كل ما استوردته تلك الشرائح محفوظ؛ واستئناف المهمة يكمل من هناك.
 The number of days must be at least 1,يجب ألا يقل عدد الأيام عن 1
 The operator is not valid for this field,عامل التصفية غير صالح لهذا الحقل

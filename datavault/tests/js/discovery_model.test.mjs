@@ -21,6 +21,7 @@ import {
   isMissing,
   isQueued,
   isReady,
+  lockConflictHint,
   missingNote,
   outdatedServerHint,
   queueRetryDelay,
@@ -145,6 +146,20 @@ test("a gateway timeout points at the scan, not at the folder", () => {
   assert.match(timeoutHint("", 408), /gave up waiting/);
   assert.equal(timeoutHint("The import folder /x is not there", 500), "");
   assert.equal(timeoutHint("", 0), "");
+});
+
+test("a ledger lock conflict points at the running import", () => {
+  assert.match(
+    lockConflictHint(
+      "(1205, 'Lock wait timeout exceeded; try restarting transaction')"
+    ),
+    /busy with a running import/
+  );
+  assert.match(
+    lockConflictHint("Deadlock found when trying to get lock"),
+    /busy with a running import/
+  );
+  assert.equal(lockConflictHint("The import folder /x is not there"), "");
 });
 
 test("failed scans back off instead of hammering the server", () => {

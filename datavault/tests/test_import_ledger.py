@@ -19,6 +19,7 @@ from datavault.tests.test_artifact_scan import make_artifact, make_sqlite
 
 _APP_MODULES = (
 	"datavault.import_ledger",
+	"datavault.database",
 	"datavault.artifact_scan",
 	"datavault.db_import_contract",
 	"datavault.translation",
@@ -37,6 +38,15 @@ def now():
 	return datetime.datetime(2026, 12, 27, 12, 0, 0)
 
 
+class LockWaitTimeout(Exception):
+	"""The error MySQLdb raises when another transaction holds a ledger row too long."""
+
+	def __init__(self):
+		super().__init__("(1205, 'Lock wait timeout exceeded; try restarting transaction')")
+		self.args = (1205, "Lock wait timeout exceeded; try restarting transaction")
+		self.errno = 1205
+
+
 class Store:
 	"""One table of documents: the DocType the ledger writes, in memory."""
 
@@ -48,6 +58,7 @@ class Store:
 
 	def insert(self, values):
 		self.counter += 1
+		self.writes += 1
 		name = f"ARTIFACT-{self.counter:06d}"
 		self.rows[name] = {
 			"name": name,
@@ -97,6 +108,7 @@ class LedgerTests(unittest.TestCase):
 		frappe.ValidationError = type("ValidationError", (Exception,), {})
 		frappe.PermissionError = type("PermissionError", (Exception,), {})
 		frappe.DoesNotExistError = type("DoesNotExistError", (Exception,), {})
+		frappe.QueryTimeoutError = type("QueryTimeoutError", (Exception,), {})
 		frappe.conf = types.SimpleNamespace()
 
 		def get_all(doctype, **kwargs):
@@ -112,12 +124,22 @@ class LedgerTests(unittest.TestCase):
 			return {field: row.get(field) for field in fields}
 
 		def set_value(doctype, name, values, **kwargs):
+			self.store.writes += 1
 			self.store.rows[name].update(values)
+
+		def run_sql(query, *args, **kwargs):
+			self.sql_statements.append(str(query))
+			if str(query).startswith("SELECT") and "innodb_lock_wait_timeout" in str(query):
+				return ((50,),)
+			return ()
 
 		def throw(message, exception=None, *args, **kwargs):
 			raise (exception or Exception)(message)
 
 		store = self.store
+		self.commits = 0
+		self.rollbacks = 0
+		self.sql_statements = []
 
 		class Document:
 			def __init__(self, values):
@@ -135,6 +157,10 @@ class LedgerTests(unittest.TestCase):
 			get_value=get_value,
 			set_value=set_value,
 			exists=lambda doctype, name: name in self.store.rows,
+			commit=lambda: setattr(self, "commits", self.commits + 1),
+			rollback=lambda: setattr(self, "rollbacks", self.rollbacks + 1),
+			sql=run_sql,
+			db_type="mariadb",
 		)
 		utils = types.ModuleType("frappe.utils")
 		utils.cint = lambda value=0: int(value or 0)
@@ -488,6 +514,105 @@ class LedgerTests(unittest.TestCase):
 			[row["file_name"] for row in self.ledger.queue(folder=other)["sections"]["ready"]],
 			["elsewhere.sqlite"],
 		)
+
+	# Lock contention on the page-load path
+
+	def _contend(self, predicate, times=1):
+		"""Make `set_value` fail like InnoDB's lock wait timeout on matching writes."""
+
+		original = self.frappe.db.set_value
+		seen = []
+
+		def wrapped(doctype, name, values, **kwargs):
+			if predicate(name, values) and len(seen) < times:
+				seen.append((name, values))
+				error = LockWaitTimeout()
+				raise self.frappe.QueryTimeoutError(error) from error
+			return original(doctype, name, values, **kwargs)
+
+		self.frappe.db.set_value = wrapped
+		return seen
+
+	def test_discovery_commits_each_row_as_it_is_written(self):
+		self.two_artifacts()
+		self.ledger.queue()
+		self.assertEqual(self.commits, self.store.writes, "every ledger write releases its row lock at once")
+		self.assertGreaterEqual(self.commits, 2)
+		before = self.commits
+		self.ledger.claim(self.rows()["jan.sqlite"]["name"])
+		self.assertEqual(self.commits, before, "a claim keeps its caller's transaction")
+
+	def test_a_short_session_lock_wait_is_set_and_restored(self):
+		make_artifact(self.folder / "jan.sqlite")
+		self.ledger.queue()
+		self.assertIn("SET SESSION innodb_lock_wait_timeout = 5", self.sql_statements)
+		self.assertIn("SET SESSION innodb_lock_wait_timeout = 50", self.sql_statements)
+		self.assertLess(
+			self.sql_statements.index("SET SESSION innodb_lock_wait_timeout = 5"),
+			self.sql_statements.index("SET SESSION innodb_lock_wait_timeout = 50"),
+		)
+
+	def test_postgres_discovery_leaves_the_session_alone(self):
+		self.frappe.db.db_type = "postgres"
+		make_artifact(self.folder / "jan.sqlite")
+		self.ledger.queue()
+		self.assertEqual(self.sql_statements, [])
+
+	def test_a_contended_state_change_retries_then_reports_a_notice(self):
+		name = self._ready(rows=3)
+		self.ledger.claim(name)
+		self.ledger.complete(name, {"state": "completed", "processed": 3, "failed": 0})
+		(self.folder / "jan.sqlite").unlink()
+		self._contend(lambda row_name, values: "state" in values, times=2)
+		report = self.ledger.queue()
+		self.assertEqual(report["deferred"], 1)
+		self.assertEqual(self.rollbacks, 1, "the retry starts from a fresh transaction")
+		self.assertIn("busy", report["error"])
+		self.assertEqual(report["sections"]["missing"], [], "the row is left for the next scan")
+
+	def test_a_contended_write_that_succeeds_on_retry_leaves_no_notice(self):
+		name = self._ready(rows=3)
+		self.ledger.claim(name)
+		self.ledger.complete(name, {"state": "completed", "processed": 3, "failed": 0})
+		(self.folder / "jan.sqlite").unlink()
+		self._contend(lambda row_name, values: "state" in values, times=1)
+		report = self.ledger.queue()
+		self.assertEqual(report["deferred"], 0)
+		self.assertEqual(report["error"], "")
+		self.assertEqual([row["state"] for row in report["sections"]["missing"]], ["Missing"])
+
+	def test_a_contended_last_seen_refresh_is_skipped_without_an_error(self):
+		import datetime
+
+		make_artifact(self.folder / "jan.sqlite")
+		self.ledger.queue()
+		row = self.store.rows[next(iter(self.store.rows))]
+		row["last_seen"] = datetime.datetime(2026, 12, 26, 12, 0, 0)
+		attempts = self._contend(lambda row_name, values: set(values) == {"last_seen"})
+		report = self.ledger.queue()
+		self.assertEqual(len(attempts), 1, "an informational refresh is not retried")
+		self.assertEqual(report["error"], "")
+		self.assertEqual(report["deferred"], 0)
+
+	def test_last_seen_refreshes_are_capped_and_rotate_from_the_oldest(self):
+		import datetime
+
+		for name in ("a.sqlite", "b.sqlite", "c.sqlite"):
+			make_artifact(self.folder / name)
+		self.ledger.queue()
+		old = self.ledger.LAST_SEEN_REFRESH_LIMIT
+		self.ledger.LAST_SEEN_REFRESH_LIMIT = 2
+		self.addCleanup(setattr, self.ledger, "LAST_SEEN_REFRESH_LIMIT", old)
+		for name, days in (("a.sqlite", 3), ("b.sqlite", 2), ("c.sqlite", 1)):
+			self.rows()[name]["last_seen"] = now() - datetime.timedelta(days=days)
+		self.store.writes = 0
+		self.ledger.queue()
+		self.assertEqual(self.store.writes, 2, "one page load refreshes at most a bounded slice")
+		self.assertEqual(self.rows()["c.sqlite"]["last_seen"], now() - datetime.timedelta(days=1))
+		self.store.writes = 0
+		self.ledger.queue()
+		self.assertEqual(self.store.writes, 1, "the next page load reaches the remaining row")
+		self.assertEqual(self.rows()["c.sqlite"]["last_seen"], now())
 
 
 if __name__ == "__main__":

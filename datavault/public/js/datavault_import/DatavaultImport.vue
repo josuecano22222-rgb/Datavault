@@ -38,6 +38,7 @@ import {
 	importableRows,
 	importAllLabel,
 	isBusy,
+	lockConflictHint,
 	outdatedServerHint,
 	queueRetryDelay,
 	scanNote,
@@ -312,7 +313,12 @@ async function forgetRow(row) {
 function failureHint(error) {
 	const message = messageFrom(error);
 	const status = Number((error && (error.status || (error.xhr && error.xhr.status))) || 0);
-	return timeoutHint(message, status) || outdatedServerHint(message) || message;
+	return (
+		timeoutHint(message, status) ||
+		lockConflictHint(message) ||
+		outdatedServerHint(message) ||
+		message
+	);
 }
 
 // Fill the manual form from a detected file, for the cases the folder import does not cover

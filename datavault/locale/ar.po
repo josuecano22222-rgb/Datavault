@@ -3083,3 +3083,11 @@ msgstr "يسلّم العمل في {0}"
 #: datavault/public/js/datavault_import/progress_model.js
 msgid "{0} rows were not reached by the slices this job did not finish. Resuming continues from them."
 msgstr "لم تصل الشرائح التي لم تكملها هذه المهمة إلى {0} صفًا. والاستئناف يكمل منها."
+
+#: datavault/import_ledger.py
+msgid "The import ledger is busy with a running import; some file details will refresh on the next scan."
+msgstr "سجل الاستيراد مشغول باستيراد جارٍ؛ ستُحدَّث بعض تفاصيل الملفات في الفحص التالي."
+
+#: datavault/public/js/datavault_import/discovery_model.js
+msgid "The import ledger is busy with a running import. Wait a moment, then refresh the list; the folder itself is unchanged."
+msgstr "سجل الاستيراد مشغول باستيراد جارٍ. انتظر لحظة ثم حدّث القائمة؛ المجلد نفسه لم يتغير."

@@ -42,6 +42,7 @@ from datavault.artifact_scan import (
 	resolve_root,
 	scan,
 )
+from datavault.database import short_lock_wait
 from datavault.translation import _
 
 DOCTYPE = "Datavault Import Artifact"
@@ -95,6 +96,17 @@ LEDGER_BATCH_LIMIT = 10000
 #: every row on every scan would be 2,000 updates for a glance at the page, and would move `modified`
 #: on rows nobody changed — which is also what the stale-claim check reads.
 LAST_SEEN_REFRESH_HOURS = 1
+
+#: How many rows one page load may refresh for `last_seen` alone. Without a cap, the first page
+#: load after an hour of quiet wrote every row in the folder: a full-table write storm that held
+#: row locks across the whole request and collided with the import worker. The oldest rows are
+#: refreshed first, so subsequent page loads rotate through the rest instead of starving them.
+LAST_SEEN_REFRESH_LIMIT = 200
+
+#: How long a discovery write waits for a row locked by a concurrent import. InnoDB's default
+#: lock wait (50 s) is long enough for a Desk request to hit the web server's timeout; a ledger
+#: refresh can wait for the next scan instead of blocking the page that long.
+LEDGER_LOCK_WAIT_SECONDS = 5
 
 #: An artifact claimed for import but never reported back — a worker that died, a queue that was
 #: flushed — returns to the queue after this long. Without it a crash would hide a file forever.
@@ -177,16 +189,93 @@ def _by_name(name: str) -> dict[str, Any] | None:
 	return frappe.db.get_value(DOCTYPE, name, list(FIELDS), as_dict=True)
 
 
-def _create(values: dict[str, Any]) -> str:
+def _create(values: dict[str, Any], *, commit: bool = False) -> str:
 	document = frappe.get_doc({"doctype": DOCTYPE, **values})
 	document.insert(ignore_permissions=True)
+	if commit:
+		_commit()
 	return document.name
 
 
-def _update(name: str, values: dict[str, Any]) -> None:
+def _is_lock_conflict(exc: BaseException | None) -> bool:
+	"""True when a failed statement can succeed once the concurrent writer lets go.
+
+	MariaDB reports 1205 (lock wait timeout) and 1213 (deadlock) as OperationalError, which
+	Frappe wraps in QueryTimeoutError / QueryDeadlockError. Both are lost statements, not bad
+	data: walking the exception chain catches either shape without importing MySQLdb.
+	"""
+
+	seen: set[int] = set()
+	while exc is not None and id(exc) not in seen:
+		seen.add(id(exc))
+		code = getattr(exc, "errno", None)
+		if code is None and exc.args:
+			code = exc.args[0]
+		if code in (1205, 1213):
+			return True
+		name = type(exc).__name__
+		text = str(exc).lower()
+		if ("Error" in name or "Timeout" in name or "Deadlock" in name) and (
+			"lock wait timeout" in text or "deadlock found" in text
+		):
+			return True
+		exc = exc.__cause__
+	return False
+
+
+def _commit() -> None:
+	commit = getattr(frappe.db, "commit", None)
+	if callable(commit):
+		commit()
+
+
+def _owns_transaction() -> bool:
+	"""True when a rollback here would discard nothing but this call's own writes."""
+
+	db = frappe.db
+	return not (
+		getattr(db, "transaction_writes", 0)
+		or getattr(db, "before_commit", None)
+		or getattr(db, "after_commit", None)
+	)
+
+
+def _update(name: str, values: dict[str, Any], *, commit: bool = False, critical: bool = True) -> bool:
+	"""Write one row, returning whether the database took it.
+
+	`commit` is set on the discovery path, which owns its transaction: each row is committed as
+	it is written, so its row lock is released before the next row rather than held until the end
+	of the page load. A lock-wait timeout or deadlock on one row then costs only that row — a
+	refresh of `last_seen` is simply left for the next scan — instead of turning the whole page
+	load into a 500.
+	"""
+
 	if not values:
-		return
-	frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
+		return True
+	try:
+		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
+	except Exception as exc:
+		if not _is_lock_conflict(exc):
+			raise
+		if commit and critical:
+			rollback = getattr(frappe.db, "rollback", None)
+			if callable(rollback):
+				try:
+					rollback()
+				except Exception:
+					pass
+			try:
+				frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
+			except Exception as retry:
+				if not _is_lock_conflict(retry):
+					raise
+				return False
+			_commit()
+			return True
+		return False
+	if commit:
+		_commit()
+	return True
 
 
 def _candidate_values(candidate: dict[str, Any], now: str) -> dict[str, Any]:
@@ -217,7 +306,7 @@ def _as_datetime(epoch: Any) -> str | None:
 		return None
 
 
-def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, Any]:
+def sync(report: dict[str, Any] | None = None, folder: Any = None, *, commit: bool = False) -> dict[str, Any]:
 	"""Reconcile the ledger with a scan of the folder, and report what changed.
 
 	The scan is passed in when one was already made; otherwise it is taken here. Only files the scan
@@ -228,7 +317,8 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 	per file, a file whose fingerprint and size still match its stored row is not opened at all, and
 	the artifact's row count is read only for a file that is new or has moved — and only while the
 	file is small enough for `COUNT(*)` to be cheaper than the wait. A file nobody touched costs a
-	stat, a 128 KB read, and no database write at all.
+	stat, a 128 KB read, and no database write at all. `commit` releases each row's lock as soon as
+	it is written, for callers that own the transaction (the page load).
 	"""
 
 	root = scan_root(report, folder)
@@ -236,8 +326,21 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 	now = now_datetime()
 	by_key, partial = _rows_by_key()
 	imported = _imported_by_fingerprint()
+	# Rotate `last_seen` refreshes from the oldest rows first, and no more than a bounded slice
+	# per page load: an idle folder must not become a full-table write storm.
+	refresh_keys = {
+		row["path_key"]
+		for row in sorted(
+			(
+				row
+				for row in by_key.values()
+				if row.get("path_key") and _older_than(row.get("last_seen"), now, LAST_SEEN_REFRESH_HOURS)
+			),
+			key=lambda row: str(row.get("last_seen") or ""),
+		)[:LAST_SEEN_REFRESH_LIMIT]
+	}
 	seen_keys = set()
-	created = updated = 0
+	created = updated = deferred = 0
 	for candidate in scan_report.get("candidates", []):
 		key = path_key(candidate["path"])
 		seen_keys.add(key)
@@ -262,7 +365,7 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 				values["state"] = IMPORTED
 				values["duplicate_of"] = duplicate
 				values["imported_on"] = now
-			_create(values)
+			_create(values, commit=commit)
 			created += 1
 			continue
 		changes = {
@@ -294,17 +397,24 @@ def sync(report: dict[str, Any] | None = None, folder: Any = None) -> dict[str, 
 			for field, value in changes.items()
 			if field != "last_seen" and str(existing.get(field) or "") != str(value or "")
 		}
-		if not changed and not _older_than(existing.get("last_seen"), now, LAST_SEEN_REFRESH_HOURS):
-			# Nothing about the file moved, so the row is left alone: `modified` stays at the moment
-			# it really changed, which is what the stale-claim check and the list view both read.
+		if not changed:
+			if key not in refresh_keys:
+				# Nothing about the file moved, so the row is left alone: `modified` stays at the
+				# moment it really changed, which is what the stale-claim check and the list view
+				# both read.
+				continue
+			# Informational only: a busy ledger simply refreshes this marker next time.
+			_update(existing["name"], {"last_seen": now}, commit=commit, critical=False)
 			continue
 		changed["last_seen"] = now
 		if "state" in changed:
 			updated += 1
-		_update(existing["name"], changed)
+		if not _update(existing["name"], changed, commit=commit):
+			deferred += 1
 	return {
 		"root": scan_report.get("root") or str(root),
 		"created": created,
+		"deferred": deferred,
 		"updated": updated,
 		"seen": len(seen_keys),
 		"truncated": bool(scan_report.get("truncated")),
@@ -378,18 +488,18 @@ def _twin_from(imported: dict[str, tuple[str, str]], fingerprint: str, key: str)
 	return twin[0]
 
 
-def sweep(folder: Any = None) -> dict[str, Any]:
+def sweep(folder: Any = None, *, commit: bool = False) -> dict[str, Any]:
 	"""Mark the rows whose file is gone, and restore the ones that came back.
 
 	The scan only sees what is there, so absence is decided here: every row under this folder that the
 	scan did not find is looked at on disk. That is also what makes a deleted artifact visible on the
-	Desk instead of silently staying "Imported".
+	Desk instead of silently staying "Imported". `commit` releases each row's lock as it is written.
 	"""
 
 	root = resolve_root(folder if folder is not None else configured_folder())
 	report = scan(root, describe_files=False)
 	seen = {path_key(candidate["path"]) for candidate in report["candidates"]}
-	missing = restored = stalled = 0
+	missing = restored = stalled = deferred = 0
 	rows = frappe.get_all(
 		DOCTYPE,
 		filters={"state": ("in", [*READY_STATES, QUEUED, IMPORTED, IMPORTING])},
@@ -399,7 +509,7 @@ def sweep(folder: Any = None) -> dict[str, Any]:
 	for row in rows:
 		if row["state"] in RESERVED_STATES:
 			if _stale(row.get("modified")):
-				_update(
+				if _update(
 					row["name"],
 					{
 						"state": IMPORTED if row.get("imported_on") else DISCOVERED,
@@ -408,15 +518,20 @@ def sweep(folder: Any = None) -> dict[str, Any]:
 						if row["state"] == IMPORTING
 						else _("The queued import never started; the artifact is ready again"),
 					},
-				)
-				stalled += 1
+					commit=commit,
+				):
+					stalled += 1
+				else:
+					deferred += 1
 			continue
 		path = Path(row["artifact_path"])
 		inside = os.path.abspath(str(path)).startswith(str(root))
 		if inside and not path.is_file():
 			if row["state"] != MISSING:
-				_update(row["name"], {"state": MISSING})
-				missing += 1
+				if _update(row["name"], {"state": MISSING}, commit=commit):
+					missing += 1
+				else:
+					deferred += 1
 			continue
 		if row["state"] == MISSING and path.is_file():
 			here = quick_fingerprint(path)
@@ -425,13 +540,16 @@ def sweep(folder: Any = None) -> dict[str, Any]:
 			if here and here != row.get("fingerprint"):
 				changes["fingerprint"] = here
 				changes["state"] = CHANGED
-			_update(row["name"], changes)
-			restored += 1
+			if _update(row["name"], changes, commit=commit):
+				restored += 1
+			else:
+				deferred += 1
 	return {
 		"root": str(root),
 		"missing": missing,
 		"restored": restored,
 		"stalled": stalled,
+		"deferred": deferred,
 		"present": len(seen),
 	}
 
@@ -480,10 +598,21 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 		"seconds": 0.0,
 		"counts": {"files": 0},
 	}
+	deferred = 0
 	if refresh:
 		report = scan_folder(root)
-		sync(report, folder=root)
-		sweep(root)
+		# The page load only reconciles the ledger, so it owns its transaction. Committing each
+		# row as it is written releases its lock before the rest of the scan and before the import
+		# worker needs it, and a short session lock wait keeps one busy row from hanging the page.
+		commit_writes = _owns_transaction()
+		try:
+			with short_lock_wait(LEDGER_LOCK_WAIT_SECONDS):
+				deferred += sync(report, folder=root, commit=commit_writes)["deferred"]
+				deferred += sweep(root, commit=commit_writes)["deferred"]
+		except Exception as exc:
+			if not _is_lock_conflict(exc):
+				raise
+			deferred += 1
 	rows = [
 		row
 		for row in frappe.get_all(
@@ -527,6 +656,14 @@ def queue(folder: Any = None, refresh: bool = True) -> dict[str, Any]:
 		"truncated": bool(report.get("truncated")),
 		"truncated_reason": report.get("truncated_reason") or "",
 		"seconds": report.get("seconds") or 0.0,
+		"deferred": deferred,
+		# Shown by the import panel as a notice: the ledger caught up with the folder as far as
+		# the database allowed, and the rest is left for the next scan rather than a 500.
+		"error": _(
+			"The import ledger is busy with a running import; some file details will refresh on the next scan."
+		)
+		if deferred
+		else "",
 		"sections": sections,
 		"counts": {
 			"discovered": len(sections["ready"]),
