@@ -120,6 +120,44 @@ def _entry_values(analysis: ImportRowAnalysis) -> dict[str, str]:
 	return {fieldname: value for fieldname, value in analysis.values.items() if value}
 
 
+class _LazyDocument:
+	"""The document a row produced, read only if something actually looks at it.
+
+	Frappe's own importer loop ignores the document for a plain DocType, and `datavault.db_import`
+	ignores it on purpose: the row has already been written, and re-reading it with every link
+	resolved cost a query per row and answered nobody. Attribute access still works, so a caller that
+	does want the document gets the real one — once.
+	"""
+
+	__slots__ = ("_document", "_name")
+
+	def __init__(self, name: str):
+		self._name = name
+		self._document = None
+
+	def _load(self):
+		if self._document is None:
+			self._document = _document(self._name)
+		return self._document
+
+	@property
+	def name(self) -> str:
+		return self._name
+
+	def get(self, key, default=None):
+		if key == "name":
+			return self._name
+		document = self._load()
+		reader = getattr(document, "get", None)
+		return reader(key, default) if callable(reader) else getattr(document, key, default)
+
+	def __getattr__(self, attribute):
+		return getattr(self._load(), attribute)
+
+	def __repr__(self) -> str:
+		return f"<datavault entry {self._name}>"
+
+
 def _document(name: str):
 	return frappe.get_doc(PRIMARY_DOCTYPE, name)
 
@@ -221,6 +259,30 @@ class DatavaultEntryImportProvider(ImportProvider):
 			frappe.ValidationError,
 		)
 
+	def prefetch_rows(self, rows) -> int:
+		"""Resolve a whole batch's values with one query per field, before it is written.
+
+		The import asks the database the same question once per value of every row: does a record
+		for this value exist? A batch of five hundred rows repeats a few hundred values, so one
+		``IN (…)`` per field answers all of them. The rows and their outcomes are untouched — the
+		per-row lookup still runs and still decides — this only means it usually finds the answer
+		already in the lane's cache.
+		"""
+
+		# Imported here rather than at module level: the value services pull in the DocType
+		# machinery, and a provider that cannot be imported without a database cannot be
+		# checked by the contract tests.
+		from datavault.api.values import prefetch_import_links
+
+		pairs: dict[str, list[str]] = {}
+		for row in rows or ():
+			mapping = row if isinstance(row, Mapping) else {}
+			for fieldname in VALUE_FIELDS:
+				value = mapping.get(fieldname)
+				if isinstance(value, str) and value:
+					pairs.setdefault(fieldname, []).append(value)
+		return prefetch_import_links(pairs)
+
 	def import_row(self, importer, doc):
 		# The standard parser has already mapped the provider's raw Data fields
 		# into this dictionary. Unlike Link fields, they have not been converted
@@ -236,7 +298,7 @@ class DatavaultEntryImportProvider(ImportProvider):
 			complete_import_row(analysis, target["type"], target["stored_fields"])
 			_invalid_row(analysis)
 			result = update_import_entry(
-				target["name"], data=_entry_data(analysis), values=_entry_values(analysis)
+				target["name"], data=_entry_data(analysis), values=_entry_values(analysis), full=False
 			)
 		else:
 			analysis = analyze_import_row(row)
@@ -252,8 +314,10 @@ class DatavaultEntryImportProvider(ImportProvider):
 					),
 					frappe.ValidationError,
 				)
-			result = create_import_entry(data=_entry_data(analysis), values=_entry_values(analysis))
-		return _document(result["name"]), _import_action(bool(target))
+			result = create_import_entry(
+				data=_entry_data(analysis), values=_entry_values(analysis), full=False
+			)
+		return _LazyDocument(result["name"]), _import_action(bool(target))
 
 
 def import_datavault_file(file_path: str, import_type: str = "insert"):

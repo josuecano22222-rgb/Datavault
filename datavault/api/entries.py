@@ -7,6 +7,7 @@ from typing import Any
 
 import frappe
 
+from datavault import import_cache
 from datavault.api.security import (
 	has_permission,
 	is_true,
@@ -149,11 +150,23 @@ def _resolve_payload(payload: dict, doc: Any = None, *, import_names: bool = Fal
 	return result
 
 
-def _save_entry(payload: dict, name: str | None = None, *, import_names: bool = False) -> dict:
-	return run_with_retry(lambda: _save_entry_once(payload, name, import_names=import_names))
+def _save_entry(
+	payload: dict, name: str | None = None, *, import_names: bool = False, full: bool = True
+) -> dict:
+	return run_with_retry(lambda: _save_entry_once(payload, name, import_names=import_names, full=full))
 
 
-def _save_entry_once(payload: dict, name: str | None = None, *, import_names: bool = False) -> dict:
+def _save_entry_once(
+	payload: dict, name: str | None = None, *, import_names: bool = False, full: bool = True
+) -> dict:
+	"""Save one Entry.
+
+	``full=False`` is what the import asks for: the new name and the type, not the whole document
+	read back with every link resolved and every value permission checked. That read is one of the
+	most expensive things in the row path, and the bulk importer only wants the name — it then used
+	to read the document a second time for nothing.
+	"""
+
 	require_authentication()
 	if name:
 		doc = frappe.get_doc(PRIMARY_DOCTYPE, name)
@@ -183,6 +196,13 @@ def _save_entry_once(payload: dict, name: str | None = None, *, import_names: bo
 	except Exception as exc:
 		rollback_to_savepoint(savepoint, exc)
 		raise
+	# The Entries table moved, so a row that could not be matched a moment ago may match now: an
+	# import's remembered failures are retracted here, once per write, rather than guessed at.
+	cache = import_cache.current()
+	if cache is not None:
+		cache.forget_failures()
+	if not full:
+		return {"name": doc.name, "type": doc.get("type")}
 	return get_entry(doc.name)
 
 
@@ -305,6 +325,19 @@ def find_import_entry(
 			_("The row needs an ID or a value that identifies the entry, such as an email address"),
 			frappe.ValidationError,
 		)
+	cache = import_cache.current()
+	key = (
+		"target",
+		tuple(identifying),
+		tuple(values[field] for field in identifying),
+		bool(same_fields_only),
+	)
+	if cache is not None:
+		remembered = cache.failure(key)
+		if remembered:
+			# The same identifying values failed here a moment ago, and nothing has been written
+			# since: the answer cannot have changed, and asking again costs two joined queries.
+			frappe.throw(remembered, frappe.ValidationError)
 	filters = []
 	for fieldname in identifying:
 		link = lookup_import_link(get_doctype_for_field(fieldname), values[fieldname])
@@ -328,22 +361,23 @@ def find_import_entry(
 		matches = (link and matching([["password", "=", link]])) or matches
 	if len(matches) > 1:
 		names = ", ".join(str(row["name"]) for row in matches)
-		frappe.throw(
-			_("Several entries match this row; add the ID of the right one: {0}").format(names),
-			frappe.ValidationError,
-		)
+		message = _("Several entries match this row; add the ID of the right one: {0}").format(names)
+		if cache is not None:
+			cache.remember_failure(key, message)
+		frappe.throw(message, frappe.ValidationError)
 	return _describe_target(matches[0]) if matches else None
 
 
-def create_import_entry(data: Any = None, values: Any = None, links: Any = None):
+def create_import_entry(data: Any = None, values: Any = None, links: Any = None, full: bool = True):
 	"""Create from spreadsheet cells, allowing only non-password name fallback.
 
 	This is an internal provider entry point, not a whitelisted raw-value API.
 	Permission checks and all other resolution rules are identical to create_entry.
+	``full=False`` returns the name and type without reading the document back.
 	"""
 
 	payload = _payload(data, values, links)
-	return _save_entry(payload, import_names=True)
+	return _save_entry(payload, import_names=True, full=full)
 
 
 def update_import_entry(
@@ -351,11 +385,12 @@ def update_import_entry(
 	data: Any = None,
 	values: Any = None,
 	links: Any = None,
+	full: bool = True,
 ):
 	"""Update from spreadsheet cells without weakening public raw APIs."""
 
 	payload = _payload(data, values, links)
-	return _save_entry(payload, name=name, import_names=True)
+	return _save_entry(payload, name=name, import_names=True, full=full)
 
 
 @frappe.whitelist()

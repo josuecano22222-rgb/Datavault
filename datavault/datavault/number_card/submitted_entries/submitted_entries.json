@@ -1,0 +1,15 @@
+{
+ "doctype": "Number Card",
+ "document_type": "Datavault Entry",
+ "filters_json": "[[\"Datavault Entry\",\"docstatus\",\"=\",1]]",
+ "function": "Count",
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Submitted Entries",
+ "module": "Datavault",
+ "name": "Submitted Entries",
+ "show_full_number": 1,
+ "show_percentage_stats": 0,
+ "stats_time_interval": "Monthly",
+ "type": "Document Type"
+}

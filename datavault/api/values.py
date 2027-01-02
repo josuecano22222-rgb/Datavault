@@ -6,6 +6,7 @@ from typing import Any
 
 import frappe
 
+from datavault import import_cache
 from datavault.api.security import has_permission, require_authentication, require_permission
 from datavault.api.transactions import (
 	discard_messages,
@@ -46,6 +47,12 @@ def _normalize(fieldname: str, value: Any) -> str:
 		frappe.throw(str(exc), frappe.ValidationError)
 
 
+def _cache_key(fieldname: str, value: str, reject_variant: bool) -> tuple:
+	# The flags decide the answer, so they are part of the question: a lookup that accepts a variant
+	# and one that refuses it must not share an entry.
+	return (fieldname, value, bool(reject_variant))
+
+
 def _find_by_value(
 	fieldname: str,
 	value: str,
@@ -65,6 +72,15 @@ def _find_by_value(
 	value = _normalize(fieldname, value)
 	if not value:
 		frappe.throw(_("{0} is required").format(get_field_label(fieldname)), frappe.ValidationError)
+	# An import asks this question once per value of every row; the answer cannot change while the
+	# same lane imports, because a value record's name never changes. Only the name is cached, so
+	# nothing a caller without value permission may not see is ever held in memory.
+	cache = import_cache.current() if not include_value else None
+	key = _cache_key(fieldname, value, reject_variant)
+	if cache is not None:
+		remembered = cache.link(key)
+		if remembered:
+			return {"name": remembered}
 	if fieldname in CASE_INSENSITIVE_VALUES:
 		filters = [equal_ignoring_case(doctype, value_field, value)]
 	else:
@@ -76,6 +92,10 @@ def _find_by_value(
 		order_by="name asc",
 		limit_page_length=20,
 	)
+	if cache is not None and len(rows) == 1:
+		# Held back until the exact-match check below has agreed: a collation hit that is only a
+		# case variant is not the record the row means.
+		candidate = rows[0].get("name")
 	if len(rows) > 1:
 		# Older versions, and direct writes on PostgreSQL, could store one address in
 		# several cases. The one written exactly like the request is then meant.
@@ -102,6 +122,8 @@ def _find_by_value(
 	if stored is None:
 		stored = frappe.db.get_value(doctype, rows[0].get("name"), value_field)
 	if lookup_value_key(fieldname, stored) == lookup_value_key(fieldname, value):
+		if cache is not None:
+			cache.remember_link(key, candidate)
 		return rows[0]
 	if reject_variant:
 		frappe.throw(
@@ -258,12 +280,17 @@ def _find_or_create_value(
 			return _serialize(fieldname, row, return_value=return_value)
 	if not allow_create:
 		frappe.throw(_("No matching specialized record exists"), frappe.ValidationError)
-	return _create_value(
+	created = _create_value(
 		fieldname,
 		value,
 		return_value=return_value,
 		include_value=include_value,
 	)
+	cache = import_cache.current()
+	if cache is not None and not include_value and not return_value:
+		cache.remember_link(_cache_key(fieldname, value, True), created.get("name"))
+		cache.remember_link(_cache_key(fieldname, value, False), created.get("name"))
+	return created
 
 
 @frappe.whitelist(methods=["POST"])
@@ -335,6 +362,68 @@ def lookup_import_link(doctype: str, value: str) -> str | None:
 	if not row and fieldname != "password":
 		row = _find_by_name(fieldname, value, include_value=False)
 	return row.get("name") if row else None
+
+
+def prefetch_import_links(pairs: dict[str, list[str]]) -> int:
+	"""Resolve a whole batch's values with one query per field, before its rows are written.
+
+	A batch of five hundred rows repeats a few hundred distinct values, and each one used to be
+	its own lookup: five hundred queries to answer what one ``IN (…)`` answers. This warms the
+	lane's cache with the same evidence the single-row lookup would have gathered — the record's
+	name and its stored value — and applies the same rules: only an exact match is remembered, a
+	value with several collation variants is left to the single-row path (which knows how to
+	call it a conflict), and nothing here decides a row's fate.
+
+	Returns the number of queries it cost, for the job's closing log line.
+	"""
+
+	cache = import_cache.current()
+	if cache is None or not pairs:
+		return 0
+	asked = 0
+	for fieldname, values in pairs.items():
+		if fieldname not in VALUE_FIELDS or fieldname in CASE_INSENSITIVE_VALUES:
+			# A case-insensitive field needs the per-value exact-match check, and a bulk
+			# ``IN`` would also match its variants; those values stay uncached.
+			continue
+		doctype, value_field, _value_label, _entry_field = VALUE_FIELDS[fieldname]
+		require_permission(doctype, "read")
+		wanted: list[str] = []
+		for value in values:
+			if not isinstance(value, str) or not value:
+				continue
+			try:
+				normalized = normalize_value(fieldname, value)
+			except DatavaultValidationError:
+				# The row will report this itself; a prefetch never fails an import.
+				continue
+			if not normalized or cache.link(_cache_key(fieldname, normalized, False)):
+				continue
+			if normalized not in wanted:
+				wanted.append(normalized)
+		if not wanted:
+			continue
+		rows = frappe.get_list(
+			doctype,
+			fields=["name", value_field],
+			filters=[[value_field, "in", wanted]],
+			order_by="name asc",
+			limit_page_length=len(wanted) + 20,
+		)
+		asked += 1
+		found: dict[str, str] = {}
+		ambiguous: set[str] = set()
+		for row in rows:
+			key = lookup_value_key(fieldname, row.get(value_field))
+			if key in found:
+				ambiguous.add(key)
+			found[key] = row.get("name")
+		for normalized in wanted:
+			key = lookup_value_key(fieldname, normalized)
+			name = found.get(key)
+			if name and key not in ambiguous:
+				cache.remember_link(_cache_key(fieldname, normalized, False), name)
+	return asked
 
 
 @frappe.whitelist()

@@ -1,0 +1,46 @@
+{
+ "cards": [
+  {
+   "card": "Datavault Entries"
+  },
+  {
+   "card": "Draft Entries"
+  },
+  {
+   "card": "Submitted Entries"
+  },
+  {
+   "card": "URL Values"
+  },
+  {
+   "card": "Password Values"
+  },
+  {
+   "card": "Email Values"
+  }
+ ],
+ "charts": [
+  {
+   "chart": "Entries by Type",
+   "width": "Half"
+  },
+  {
+   "chart": "Entries by Naming Series",
+   "width": "Half"
+  },
+  {
+   "chart": "Entries Over Time",
+   "width": "Full"
+  },
+  {
+   "chart": "Entries by Domain",
+   "width": "Half"
+  }
+ ],
+ "dashboard_name": "Datavault Overview",
+ "doctype": "Dashboard",
+ "is_default": 0,
+ "is_standard": 1,
+ "module": "Datavault",
+ "name": "Datavault Overview"
+}

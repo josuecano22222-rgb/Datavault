@@ -16,6 +16,36 @@ Datavault runs on MariaDB and PostgreSQL. The choice is made when the site is cr
 cannot be changed in its configuration later. See
 [MariaDB and PostgreSQL](docs/DATABASES.md).
 
+**One step for the Studio app, once per bench.** `bench build` bundles `vault` with frappe's Studio
+builder, which runs vite from `apps/frappe/studio/frontend` — a standalone Node package that a
+fresh bench does not install. Run `cd apps/frappe/studio/frontend && yarn install` before the first
+`bench build`; without it the build stops with `StudioAppBuildError: build failed for app 'vault'`
+and `bench build` fails with it. Every Desk surface, the Vue pages and the API work without that
+bundle; `/vault` is the one surface that needs it.
+
+`bench install-app` migrates the site, and that migrate is what creates the app's **standard
+documents**: the Workspace, the Sidebar, the Dock, the print format, the six number cards, the
+four Dashboard Charts, the Vault Dashboard, and the Studio app at `/vault`. They are documents,
+not code, so they live in the site's database; the files in this repository are their source.
+After any update, run `bench --site <site> migrate` before `bench build` and `bench restart`.
+Skipping it is what produces "No dashboard named Datavault Overview" on the dashboard and a 404
+on `/vault`: the app is installed, its documents are not.
+
+### Verifying an installation
+
+One command answers whether a site has everything this app ships:
+
+```bash
+bench --site <site> execute datavault.checks.verify_install
+```
+
+It prints one line per surface — standard documents, the Studio app and its pages, the search
+indexes, and the Arabic catalogue — names anything missing, and returns the same report as a
+dictionary so a deploy script can fail on `ok`. It only reads: it creates no document and no
+index. If it reports missing documents, run `bench migrate` and ask again; if it reports missing
+indexes, the database user may not run DDL, and the message carries the statements to hand to a
+database administrator.
+
 ### Frappe Desk navigation
 
 The app ships a Datavault Apps-screen icon, a standard **Datavault Home**
@@ -23,10 +53,24 @@ Workspace, a module Sidebar, and an app Dock for current Frappe v16 Desk
 navigation. Open **Apps → Datavault** to reach the Workspace and the **Datavault
 Console**. The legacy Desktop Icon grid is not required for new installations.
 
+The Workspace is the app's index: a shortcut for every list people open (all
+entries, drafts, submitted entries, and one per value DocType), a shortcut for every
+Page, a shortcut to the **Vault Dashboard**, six number cards, four charts, three
+quick lists, and link cards. Filtered shortcuts use the framework's own
+`stats_filter`, so the number under the shortcut and the list it opens are the same
+filter, and both are permission-checked. A **Vault** app built in Frappe Studio
+ships in `studio/vault/` (at the app's source root, where the framework looks for it) and is served
+at `/vault`; `bench migrate` imports it and
+`bench build` bundles it, and it reads the same APIs as the Desk.
+
 The console and search page use Vue single-file components bundled by Frappe;
 run `bench build` after changing frontend source. Native Workspace number cards,
 charts, recent-entry quick lists, tool cards, and specification blocks use the
 same DocType permissions as the rest of Desk.
+
+[Desk surfaces and the Studio app](docs/DESK_SURFACES.md) lists every surface this
+app ships, why each one exists, which Frappe v16 feature it uses, and which
+features were deliberately left out.
 
 ### Excel import
 
@@ -83,6 +127,203 @@ without it.
 | Update Existing Records | The row is refused | |
 | Insert or Update Records | A new entry is created | A complete row only updates an entry with the same fields. Use Insert New Records to store several passwords for one login |
 
+### Direct database import
+
+A whole-database load skips the workbook parser. The Rust CLI `datavault organize`
+(in `record_parser`) turns organized files into a SQLite artifact, and Frappe reads
+that artifact directly.
+
+#### Point at a folder instead of a file
+
+`set-config datavault_import_artifacts_path /home/frappe/artifacts` and the **Datavault
+Import** page lists every database in that folder: what is waiting, what has been
+imported, what was deleted after its import, and what is not one of its artifacts. Each
+file is read — header, schema, row count — so a renamed artifact is still recognized and
+a `.sqlite` that is not yours is not offered.
+
+An import is recorded against the file's path *and* its content, so nothing is imported
+twice: a file that was already imported is not offered again, a copy elsewhere in the
+folder is matched to the original, a re-exported file comes back as **Changed**, and a
+file deleted after its import stays on record as **Deleted** instead of failing. Set
+`datavault_import_auto` to `1` (record and log) or `2` (also queue the imports) to run the
+same discovery hourly without opening the page. Path confinement, read-only opens, and
+the import permission are the same as for a hand-typed path. The runbook is in
+[docs/DB_IMPORT_OPERATIONS.md](docs/DB_IMPORT_OPERATIONS.md#part-3--the-import-folder-discovery-without-naming-files).
+
+#### The artifact contract
+
+The producer is [`record_parser`](https://github.com/RussellTCrivello/record_parser):
+`datavault organize` writes a staging SQLite file whose `frappe_import` table holds
+the provider fieldnames:
+
+`row_id`, `source_record_id`, `source_path`, `source_line`, `entry_id`,
+`naming_series`, `type`, `url_name`, `domain_name`, `email_address`, `username`,
+`phone`, `password`, `ipv4_or_ipv6`, `unknown`.
+
+That table is the contract, and it is pinned by a test that writes the artifact with
+the producer's own DDL and insert statement (`SCHEMA_SQL` and `INSERT_ROW_SQL` in its
+`src/organize.rs`): `row_id INTEGER PRIMARY KEY`, `source_record_id INTEGER NOT NULL`,
+every other column `TEXT NOT NULL DEFAULT ''`, plus an index on the provenance
+columns. The producer always writes `entry_id` and `naming_series` blank, and derives
+`type` from the populated values.
+
+Multi-value fields are exploded upstream, so every row holds one value per field.
+
+- `row_id` is the integer ordering key. Rows are read and committed in this order,
+  which is what makes `start_after` a resume point.
+- `entry_id` becomes the import's **Entry ID** column. Leave it empty on a load that
+  only inserts.
+- `type` is optional; without it the type is inferred from the row's populated
+  fields, exactly as for a spreadsheet row.
+- `source_record_id`, `source_path`, and `source_line` are provenance. They label a
+  failed row and are never imported; an artifact may omit them for privacy.
+- Empty cells are dropped, so an update keeps the value already stored.
+- The file is opened read-only (`mode=ro`). An import never modifies the artifact.
+
+Every non-provenance column must be present, and the reader refuses the file with a
+message naming the missing ones. Each row is still handed to
+`DatavaultEntryImportProvider.import_row`, so validation, type inference, value
+reuse, password handling, and permission checks are the same as in the Excel path.
+
+The producer also writes two audit tables, and both are read so a run can be checked
+before it starts:
+
+- `organize_summary` holds counts and names only (`format`, `records_read`,
+  `records_organized`, `records_skipped`, `rows_written`, `rows_capped`,
+  `max_expansions`, and the per-reason skip and reject counts). Its `format` marker is
+  `frappe_import/1`; a marker this app does not know is refused with a message naming
+  it, because a future format may change what a column means rather than its name. An
+  artifact without the table (trimmed or hand-made) is read as before.
+- `import_skipped` holds the records that could not become a row, with a value-free
+  reason (`missing_password` or `missing_identifier`).
+
+`inspect_database_api` returns that summary, the skipped breakdown, and the provider's
+preview warnings, and the import page shows them behind **Check artifact**. Nothing in
+either table holds a stored value.
+
+#### Running it
+
+```bash
+bench --site <site> execute datavault.db_import.import_database --kwargs "{'source_path': '/path/artifact.sqlite', 'import_type': 'insert'}"
+```
+
+`import_type` is `insert`, `update`, or `upsert`; the Frappe labels **Insert New
+Records**, **Update Existing Records**, and **Insert or Update Records** work too.
+An update row finds its entry by the rules above (an ID, or the values in the row),
+so re-running the same artifact with `import_type='upsert'` updates those entries
+instead of creating a second copy.
+
+Optional keyword arguments:
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `batch_size` | 500 | Rows per transaction, capped at 5000, with one commit per batch |
+| `limit` | 0 (all rows) | Import at most this many rows |
+| `start_after` | 0 | Resume after this `row_id` |
+| `dry_run` | `False` | Report what each row would do; nothing is inserted, updated, or committed |
+| `background` | `False` | Queue the load on Frappe's long queue instead of running in the console |
+| `rows_per_second` | 0 (no limit) | Pace the import from the start; `set_database_import_pacing` changes it while it runs |
+
+Resuming is safe because order and commits follow `row_id`: pass the `last_row_id`
+of one session as `start_after` of the next. A dry run performs the update-target
+lookup and the row analysis only, so it writes no records and no commits and still
+reports every row as created, updated, or failed.
+
+A failing row never stops its batch. The result counts every row and `state` is
+`completed` or `completed_with_errors`; each failure carries its `row_id`, its
+provenance, and a value-free message. Stored values are never logged or returned:
+a validation message is shown, and any other exception is reported by class name
+only. A batch that loses a race with another transaction is retried with a fresh
+transaction, and a savepoint per row keeps a PostgreSQL transaction usable after a
+bad row.
+
+#### Watching and controlling a run
+
+Every run has a job id and publishes its status to the site cache, whether it runs
+inline or on the long queue. A status carries the state, the counters, the clock, and
+what a person watches:
+
+```json
+{"job_id": "3f9c0d8a4b7e2c15", "state": "running", "processed": 12500, "total": 40000,
+ "remaining": 27500, "percent": 31.3, "elapsed_seconds": 214.5, "rows_per_second": 58.3,
+ "eta_seconds": 472.1, "created": 12480, "updated": 1, "failed": 19,
+ "retryable_failures": 19, "is_stale": false, "batch_size": 500, "dry_run": false,
+ "import_type": "upsert", "last_row_id": 12734, "pause_requested": false}
+```
+
+- `elapsed_seconds` counts only time spent working. A pause stops the clock, so the
+  reported speed and the time left stay honest instead of decaying while it waits.
+- `is_stale` turns true when a running job has not reported for three minutes, so a
+  worker that died is visible instead of looking merely slow. `list_database_import_jobs`
+  keeps the newest 20 jobs of the current user for the Desk page, and a job's status
+  expires after a day.
+- `state` is `queued`, `running`, `paused`, `cancelled`, `failed`, `completed`, or
+  `completed_with_errors`.
+
+**Pause is graceful.** The worker stops at the next checkpoint (every 500 rows, or
+every 100 while a pace is set), commits the rows in flight, records `last_row_id`, and
+reports `paused`. `resume` continues from that row, so no row is imported twice and
+none is lost. **Cancel** commits the same way but reports `cancelled` and cannot be
+resumed. **Retry** imports only the rows a job reported as failed, as a new job linked
+by `retry_of`; the last 900 failed row ids are kept for it. **Pacing** sets a
+rows-per-second ceiling: while a pace is set, every checkpoint commits, which keeps
+transactions short and the observed rate smooth, and the pace can be lowered, raised,
+or cleared while the import runs.
+
+From the bench console:
+
+```bash
+# Start a paced background load, then read and steer it by its job id.
+bench --site <site> execute datavault.db_import.import_database --kwargs "{'source_path': '/path/artifact.sqlite', 'import_type': 'upsert', 'rows_per_second': 200, 'background': True}"
+bench --site <site> execute datavault.db_import.get_database_import_status --kwargs "{'job_id': '<job id>'}"
+bench --site <site> execute datavault.db_import.pause_database_import --kwargs "{'job_id': '<job id>'}"
+bench --site <site> execute datavault.db_import.resume_database_import --kwargs "{'job_id': '<job id>'}"
+```
+
+The same controls are reachable from the API for an operator who has put the artifact
+on the server:
+
+| Method | Kind | Meaning |
+| --- | --- | --- |
+| `import_database_api` | `POST` | Start a load, in the background by default, and return its first status |
+| `get_database_import_status` | `GET` | Counters, clock, and controls of one job of the current user |
+| `list_database_import_jobs` | `GET` | The current user's newest 20 jobs |
+| `pause_database_import` | `POST` | Stop after the rows in flight, keep the position |
+| `resume_database_import` | `POST` | Continue a paused or failed job from its last committed row |
+| `cancel_database_import` | `POST` | Stop for good after the rows in flight |
+| `retry_failed_database_import` | `POST` | Import only the rows that job reported as failed |
+| `set_database_import_pacing` | `POST` | Set or clear a running job's rows per second |
+| `inspect_database_api` | `GET` | Row count, columns, and the provider's preview warnings for the first rows |
+
+Every method requires the `import` right on **Datavault Entry** plus `create` or
+`write`, the same combination Frappe's Data Import checks. A job's cache key includes
+the user who started it, so one user cannot read or steer another user's import: an
+unknown and another user's job both answer "status was not found".
+
+The Excel/CSV path above is unchanged: Data Import, the provider, and the
+whitespace-preserving reader still handle `.xlsx`, `.xls`, and `.csv` exactly as
+before.
+
+#### The import page
+
+`docs/DB_IMPORT_OPERATIONS.md` is the runbook: install, test, run, watch, pause, resume,
+retry, verify, and troubleshoot, with the exact commands and their expected output.
+
+**Datavault Import** (System Manager) is a Vue page in Frappe's native Page shell, so
+it needs no separate application. It polls the status about once a second and shows
+the progress bar, the ticking elapsed clock, the time left, the average speed, the
+created, updated, failed, and remaining counters, and the failed-row table. A running
+import can be paused, resumed, cancelled, retried, and paced from the page, and the
+recent imports of the current user are listed below with their state. **Check artifact**
+describes the file before a run: its row count, the format marker, and what the
+organizer skipped (for example `2 missing_password`). After changing the frontend
+source, run:
+
+```bash
+bench build
+```
+
+
 ### Native list, export, and print
 
 The Entry list keeps Frappe's native filters, Data Import, export, and print
@@ -130,16 +371,76 @@ Datavault document name. Incomplete draft conditions are reported instead of
 being silently discarded. Browser preferences contain only non-secret display
 and scope settings.
 
+### Operator surface
+
+Everything below runs on the bench host. None of it is reachable over HTTP beyond the one Desk
+page, and none of it prints a stored value.
+
+```bash
+bench --site <site> datavault status            # what this site is missing; exits 1 if incomplete
+bench --site <site> datavault status --json     # the same report, for a deploy script
+bench --site <site> datavault cleanup           # dry run: value records no Entry refers to
+bench --site <site> datavault cleanup --apply   # … delete them (older than 7 days by default)
+bench --site <site> datavault purge             # dry run: old Deleted Document copies
+bench --site <site> datavault purge --apply     # … delete them (older than 30 days by default)
+```
+
+`status` is `datavault.checks.verify_install` behind a command name: standard documents, the Studio
+app and its pages, the search indexes, and the Arabic catalogue. The same report is on the Desk at
+**Datavault → Vault Health**, with the engine and a row count per surface.
+
+Two opt-in switches live in the site configuration, and both are off until a site sets them:
+
+| Key | Effect |
+| --- | --- |
+| `datavault_hide_values_from_global_search` | `1` sets `in_global_search = 0` on the Entry and every value DocType on the next migrate, so saved text stops appearing in the awesome bar. Removing the key restores the default. |
+| `datavault_maintenance` | `1` runs the two cleanups nightly and logs the report; `2` also deletes. Unset means the scheduler does nothing. |
+
+```bash
+bench --site <site> set-config datavault_hide_values_from_global_search 1
+bench --site <site> set-config datavault_maintenance 1
+bench --site <site> migrate
+```
+
 ### Translation
 
 Datavault uses Frappe's gettext workflow rather than a separate translation
 runtime. Python validation and API messages use `_()`, Desk JavaScript and Vue
-strings use `__()`, and DocType, workspace, sidebar, and print-template text is
-provided through Frappe's standard extractors. Translation values and secret
-Datavault data are kept separate; saved values are never treated as UI messages.
+strings use `__()`, and DocType, workspace, sidebar, print-format, and Studio
+text is provided through Frappe's standard extractors. Translation values and
+secret Datavault data are kept separate; saved values are never treated as UI
+messages.
 
-The complete Arabic catalog is maintained at `datavault/locale/ar.po`. To
-compile it on a Frappe bench:
+Two catalogs carry the Arabic interface, and `datavault/tests/test_translation.py`
+keeps them honest:
+
+- **`datavault/translations/ar.csv`** is what Frappe v16 loads at runtime
+  (`get_translations_from_csv`). It is generated from the `.po`, so Arabic works
+  on a site without a compile step.
+- **`datavault/locale/ar.po`** is the source catalog and the input for
+  `bench compile-po-to-mo`. Frappe loads a compiled `.mo` on top of the CSV; both
+  come from the same 629 messages, so they agree whichever one a site uses.
+
+Every string the Desk and the Vue interfaces show has an entry: the workspace
+(shortcut, link, card, chart and quick-list labels, and the header and paragraph
+text blocks, which the Desk translates through `__()`), number cards, charts,
+dashboards, the sidebar, DocType names, field labels, descriptions, Select
+options, role names, print formats, and the Vue console, search, and import
+pages. One exception is documented rather than hidden: **Frappe Studio page
+text is not translatable in v16** — `studio/frontend/src/runtime/utils/globalUtils.ts`
+puts only `toast` and `call` in a page's scope, and there is no Studio extractor
+in `frappe/gettext/extractors/`, so a `{{ t('…') }}` binding there resolves to
+nothing. The Studio pages therefore carry their text verbatim, and the Desk
+workspace and dashboard that show the same information are the translated
+route. The same test fails the build if a new UI string has
+no entry, if an entry is no longer used, or if a translation changes the
+placeholders (`{0}`) or the HTML tags of its source.
+
+Arabic is right-to-left, so the app's own styles use logical properties
+(`text-align: start`, `margin-inline-start`, `border-inline-start`) rather than
+`left`/`right`; the test refuses the physical ones.
+
+To regenerate after adding or changing translatable source text, on a bench:
 
 ```bash
 bench generate-pot-file --app datavault
@@ -148,10 +449,11 @@ bench compile-po-to-mo --app datavault --locale ar
 bench build --app datavault
 ```
 
-Set the site user's language to Arabic (`ar`) to preview it. The same workflow
-applies to other locales; create a new catalog with `bench create-po-file <locale>
---app datavault`. After adding or changing translatable source text, regenerate
-the POT and sync PO files before compiling.
+Then regenerate `datavault/translations/ar.csv` from the PO — the test shows
+every message it must contain. Set the site user's language to Arabic (`ar`) to
+preview it. The same workflow applies to other locales; create a new catalog with
+`bench create-po-file <locale> --app datavault`, and add its CSV beside the
+Arabic one. A locale without a catalog falls back to the English source.
 
 To update an existing bench checkout, run these commands from its app directory (with no uncommitted local changes):
 
@@ -173,6 +475,19 @@ specialized values are not returned. Every export is recorded in Frappe's Access
 Log with its format, columns, and row count, but never its search text. XLSX
 export requires `openpyxl` in the
 Frappe environment.
+
+| Format | 10,000 rows, one request | Payload | Transport |
+| --- | --- | --- | --- |
+| CSV | ~55 ms of encoding | 1.7 MB | text |
+| JSON | ~20 ms of encoding | 2.7 MB | text |
+| XLSX | ~1.0 s of encoding | 361 KB, 482 KB as base64 | base64 inside the JSON response |
+
+The 10,000-row bound is the ceiling, not a target: a request above it is refused
+rather than truncated, and the numbers above are encoding cost only — measured on
+the 8-column table `scripts/export_benchmark.py` generates, with no database,
+HTTP, or permission layer. Reproduce them with
+`python3 scripts/export_benchmark.py`; `docs/PERFORMANCE.md` has the method and
+the rest of the measurements.
 
 The structured filter API accepts the same tree as `filter_groups`, for example:
 
@@ -242,10 +557,14 @@ administrator, in the site's database, and migrate again:
 CREATE EXTENSION pg_trgm;
 ```
 
-The indexes can be checked or completed at any time:
+A database user that may not run DDL does not fail the migration: each index is created in its
+own transaction, a failure is written to the Error Log with the database's own message, and the
+migration prints the statements to hand to an administrator. The indexes can be checked or
+completed at any time:
 
 ```bash
 bench --site <site> execute datavault.search.indexes.ensure_search_indexes
+bench --site <site> execute datavault.checks.verify_install
 ```
 
 - The text index on passwords holds fragments of them in plain text, in the same
@@ -329,18 +648,26 @@ bench --site <site> execute datavault.maintenance.repair_duplicated_entries --kw
 
 ### Upgrading
 
-This version changes no DocType or column. `bench migrate` adds the search indexes
-described below, so run it in a quiet moment: PostgreSQL blocks writes to a table while
-its index is built. The previous version can be reinstalled without converting data back
-and ignores the indexes.
+This version changes no DocType or column. The migrate below creates the standard documents
+and the search indexes, so run it in a quiet moment: PostgreSQL blocks writes to a table while
+its index is built. The previous version can be reinstalled without converting data back and
+ignores the indexes.
 
 1. Back up the site: `bench --site <site> backup --with-files`.
 2. Let queued bulk jobs finish, or keep them: older queued jobs still run.
 3. Change scripts that call the API with GET to POST; see the API notes.
 4. Update the app with the commands under
-   [Translation](#translation) for an existing checkout, then run `bench restart`. The
-   workers must restart too, because they run the bulk jobs.
-5. Run the repair command above without `dry_run` to see whether entries are affected.
+   [Translation](#translation) for an existing checkout.
+5. **Run `bench --site <site> migrate`.** This is the step that creates the documents listed
+   under [Installation](#installation): the number cards, the charts, the Vault Dashboard and
+   the Studio app at `/vault`. Without it they do not exist, and the dashboard answers "No
+   dashboard named Datavault Overview". Index creation inside this migrate is reported, not
+   fatal: a user without DDL rights gets the statements instead of a failed upgrade.
+6. Run `bench build --app datavault`, then `bench restart`. The workers must restart too,
+   because they run the bulk jobs and they hold the built pages.
+7. Run `bench --site <site> execute datavault.checks.verify_install` and expect `ok` in the
+   report.
+8. Run the repair command above without `dry_run` to see whether entries are affected.
 
 To go back, check out the previous version, run `bench build --app datavault` and
 `bench restart`. Data written in the meantime stays readable. CSV files exported by
@@ -368,10 +695,15 @@ Pre-commit is configured to use the following tools for checking and formatting 
 The tests that use stubs need no bench:
 
 ```bash
-pip install pytest openpyxl xlrd jinja2
-python -m pytest datavault/tests
+pip install pytest pytest-cov openpyxl xlrd jinja2
+python -m pytest datavault/tests --cov=datavault --cov-fail-under=74
 node --test datavault/tests/js/*.test.mjs
+python3 scripts/build_arabic_catalog.py --check   # the runtime catalogue matches the PO
+python3 scripts/export_benchmark.py              # what an export costs at the 10,000-row ceiling
 ```
+
+The 74% floor is what these stub tests reach today; CI fails below it, so a module that stops
+being covered at all cannot arrive unnoticed.
 
 The integration tests need a Frappe v16 site:
 

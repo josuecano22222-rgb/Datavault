@@ -53,3 +53,10 @@ jspm_packages/
 
 # Aider AI Chat
 .aider*
+
+# Written by `bench build` for the Studio app; the source is studio/vault/.
+datavault/public/app_builds/
+
+# Release archives built locally by `git archive`.
+Datavault-*.zip
+Datavault-*.tar.gz

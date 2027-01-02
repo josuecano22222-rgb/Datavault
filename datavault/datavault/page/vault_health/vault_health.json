@@ -1,0 +1,14 @@
+{
+ "doctype": "Page",
+ "name": "vault-health",
+ "page_name": "vault-health",
+ "title": "Vault Health",
+ "module": "Datavault",
+ "standard": "Yes",
+ "icon": "fa fa-heartbeat",
+ "roles": [
+  {
+   "role": "System Manager"
+  }
+ ]
+}

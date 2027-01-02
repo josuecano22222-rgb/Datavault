@@ -42,9 +42,21 @@ class _DatabaseTestCase(IntegrationTestCase):
 		return create_entry(data={"type": kind}, values=values)
 
 	def names(self, *args, **kwargs):
-		result = global_search(*args, page_size=200, **kwargs)
-		self.assertEqual(result["total"], len(result["results"]))
-		return {row["name"] for row in result["results"]}
+		"""Every name the search returns, paged the way a caller pages it.
+
+		`total` counts the whole site, not this test's rows, and another test class may have left
+		more than one page of matches behind, so a single page cannot stand for the result set.
+		"""
+		names, total = set(), None
+		for page in range(1, 21):
+			result = global_search(*args, page=page, page_size=200, **kwargs)
+			total = result["total"]
+			names.update(row["name"] for row in result["results"])
+			if page * 200 >= total or not result["results"]:
+				# The count the API reports is the number of rows a caller can actually reach.
+				self.assertEqual(len(names), total)
+				return names
+		self.fail(f"the search reports {total} rows, more than this helper walks")
 
 
 @unittest.skipIf(frappe is None, "Frappe bench is not available")
@@ -300,6 +312,7 @@ class TestSearchEquivalence(_DatabaseTestCase):
 			with self.subTest(chart=chart):
 				data = get_chart(chart_name=chart, refresh=1)
 				self.assertEqual(sum(data["datasets"][0]["values"]), total)
+				# `get` reads the column's fieldtype, so a group-by chart can only use a docfield.
 				fieldname = frappe.db.get_value("Dashboard Chart", chart, "group_by_based_on")
 				counted = dict(zip(data["labels"], data["datasets"][0]["values"], strict=True))
 				if fieldname == "type":
@@ -308,12 +321,13 @@ class TestSearchEquivalence(_DatabaseTestCase):
 						frappe.db.count(PRIMARY_DOCTYPE, {"type": "EMAIL_PASSWORD"}),
 					)
 		cards = frappe.get_all("Number Card", {"module": "Datavault"}, pluck="name")
-		self.assertEqual(len(cards), 2)
+		# Every card counts its own DocType, so a new card is checked the day it is added.
+		self.assertTrue({"Datavault Entries", "Draft Entries"} <= set(cards))
 		for card in cards:
 			with self.subTest(card=card):
 				doc = frappe.get_doc("Number Card", card)
 				filters = json.loads(doc.filters_json or "[]")
-				self.assertEqual(get_result(doc, filters), frappe.db.count(PRIMARY_DOCTYPE, filters))
+				self.assertEqual(get_result(doc, filters), frappe.db.count(doc.document_type, filters))
 
 	def test_user_permissions_limit_the_search(self):
 		user = frappe.get_doc(

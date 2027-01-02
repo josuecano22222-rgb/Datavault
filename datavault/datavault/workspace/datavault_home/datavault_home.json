@@ -7,9 +7,18 @@
   {
    "chart_name": "Entries by Naming Series",
    "label": "Entries by Naming Series"
+  },
+  {
+   "chart_name": "Entries Over Time",
+   "label": "Entries Over Time"
+  },
+  {
+   "chart_name": "Entries by Domain",
+   "label": "Entries by Domain"
   }
  ],
- "content": "[{\"id\": \"dv-header\", \"type\": \"header\", \"data\": {\"text\": \"Datavault Control Center\", \"level\": 3, \"col\": 12}}, {\"id\": \"dv-intro\", \"type\": \"text\", \"data\": {\"text\": \"\\u003cp\\u003eManage plaintext Datavault values with native Desk tools, permission-aware search, Excel transfer, and clear raw-versus-Link behavior.\\u003c/p\\u003e\", \"col\": 12}}, {\"id\": \"dv-shortcut-new-entry\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"New Entry\", \"col\": 4}}, {\"id\": \"dv-shortcut-all-entries\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"All Entries\", \"col\": 4}}, {\"id\": \"dv-shortcut-open-console\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Open Console\", \"col\": 4}}, {\"id\": \"dv-shortcut-advanced-search\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Advanced Search\", \"col\": 4}}, {\"id\": \"dv-shortcut-import-excel\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Import Excel\", \"col\": 4}}, {\"id\": \"dv-number_card-datavault-entries\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Datavault Entries\", \"col\": 6}}, {\"id\": \"dv-number_card-draft-entries\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Draft Entries\", \"col\": 6}}, {\"id\": \"dv-chart-entries-by-type\", \"type\": \"chart\", \"data\": {\"chart_name\": \"Entries by Type\", \"col\": 6}}, {\"id\": \"dv-chart-entries-by-naming-series\", \"type\": \"chart\", \"data\": {\"chart_name\": \"Entries by Naming Series\", \"col\": 6}}, {\"id\": \"dv-quick_list-recent-entries\", \"type\": \"quick_list\", \"data\": {\"quick_list_name\": \"Recent Entries\", \"col\": 12}}, {\"id\": \"dv-card-datavault-tools\", \"type\": \"card\", \"data\": {\"card_name\": \"Datavault Tools\", \"col\": 6}}, {\"id\": \"dv-card-value-records\", \"type\": \"card\", \"data\": {\"card_name\": \"Value Records\", \"col\": 6}}, {\"id\": \"dv-specifications\", \"type\": \"text\", \"data\": {\"text\": \"\\u003ch4\\u003eImport & value specifications\\u003c/h4\\u003e\\u003cul\\u003e\\u003cli\\u003eRecognized columns: Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown.\\u003c/li\\u003e\\u003cli\\u003eType inference is optional; Entry ID is optional; updates also find entries by their other values.\\u003c/li\\u003e\\u003cli\\u003ePopulated unmapped or unsupported columns must be mapped or explicitly excluded.\\u003c/li\\u003e\\u003cli\\u003eRaw APIs and model saves use authoritative values; explicit Links select records. Spreadsheet imports accept renamed non-password names, while password names remain opaque.\\u003c/li\\u003e\\u003c/ul\\u003e\", \"col\": 12}}, {\"id\": \"dv-permissions\", \"type\": \"text\", \"data\": {\"text\": \"\\u003ch4\\u003ePermissions & plaintext\\u003c/h4\\u003e\\u003cp\\u003ePlaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. Specialized values are omitted when their own DocType read permission is unavailable. The Vue console provides live permission badges, recent entries, SVG graphs, and detailed operating specifications.\\u003c/p\\u003e\", \"col\": 12}}]",
+ "content": "[{\"id\":\"dv-header\",\"type\":\"header\",\"data\":{\"text\":\"Datavault Control Center\",\"level\":3,\"col\":12}},{\"id\":\"dv-intro\",\"type\":\"paragraph\",\"data\":{\"text\":\"<p>Manage plaintext Datavault values with native Desk tools, permission-aware search, Excel transfer, and clear raw-versus-Link behavior.</p>\",\"col\":12}},{\"id\":\"dv-shortcut-new-entry\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"New Entry\",\"col\":3}},{\"id\":\"dv-shortcut-all-entries\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"All Entries\",\"col\":3}},{\"id\":\"dv-shortcut-draft-entries\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Draft Entries\",\"col\":3}},{\"id\":\"dv-shortcut-submitted-entries\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Submitted Entries\",\"col\":3}},{\"id\":\"dv-shortcut-import-excel\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Import Excel\",\"col\":3}},{\"id\":\"dv-shortcut-database-import\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Database Import\",\"col\":3}},{\"id\":\"dv-shortcut-advanced-search\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Advanced Search\",\"col\":3}},{\"id\":\"dv-shortcut-vue-console\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Vue Console\",\"col\":3}},{\"id\":\"dv-shortcut-vault-dashboard\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Vault Dashboard\",\"col\":3}},{\"id\":\"dv-shortcut-url-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"URL Values\",\"col\":3}},{\"id\":\"dv-shortcut-domain-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Domain Values\",\"col\":3}},{\"id\":\"dv-shortcut-email-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Email Values\",\"col\":3}},{\"id\":\"dv-shortcut-username-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Username Values\",\"col\":3}},{\"id\":\"dv-shortcut-phone-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Phone Values\",\"col\":3}},{\"id\":\"dv-shortcut-password-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Password Values\",\"col\":3}},{\"id\":\"dv-shortcut-ip-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"IP Values\",\"col\":3}},{\"id\":\"dv-shortcut-unknown-values\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Unknown Values\",\"col\":3}},{\"id\":\"dv-number_card-datavault-entries\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Datavault Entries\",\"col\":4}},{\"id\":\"dv-number_card-draft-entries\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Draft Entries\",\"col\":4}},{\"id\":\"dv-number_card-submitted-entries\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Submitted Entries\",\"col\":4}},{\"id\":\"dv-number_card-url-values\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"URL Values\",\"col\":4}},{\"id\":\"dv-number_card-password-values\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Password Values\",\"col\":4}},{\"id\":\"dv-number_card-email-values\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"Email Values\",\"col\":4}},{\"id\":\"dv-chart-entries-by-type\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Entries by Type\",\"col\":6}},{\"id\":\"dv-chart-entries-by-naming-series\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Entries by Naming Series\",\"col\":6}},{\"id\":\"dv-chart-entries-over-time\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Entries Over Time\",\"col\":6}},{\"id\":\"dv-chart-entries-by-domain\",\"type\":\"chart\",\"data\":{\"chart_name\":\"Entries by Domain\",\"col\":6}},{\"id\":\"dv-quick_list-recent-entries\",\"type\":\"quick_list\",\"data\":{\"quick_list_name\":\"Recent Entries\",\"col\":6}},{\"id\":\"dv-quick_list-recent-drafts\",\"type\":\"quick_list\",\"data\":{\"quick_list_name\":\"Recent Drafts\",\"col\":6}},{\"id\":\"dv-quick_list-recent-url-values\",\"type\":\"quick_list\",\"data\":{\"quick_list_name\":\"Recent URL Values\",\"col\":12}},{\"id\":\"dv-card-datavault-tools\",\"type\":\"card\",\"data\":{\"card_name\":\"Datavault Tools\",\"col\":6}},{\"id\":\"dv-card-value-records\",\"type\":\"card\",\"data\":{\"card_name\":\"Value Records\",\"col\":6}},{\"id\":\"dv-surfaces\",\"type\":\"paragraph\",\"data\":{\"text\":\"<h4>Which surface to use</h4><ul><li><b>Shortcuts and cards</b> open native list views, filters included: drafts, submitted entries, and one list per value DocType. Their numbers are permission-checked counts.</li><li><b>Datavault Import</b> is the whole-database importer: artifact, lanes, pacing, pause, resume, cancel, failed rows and their reasons.</li><li><b>Data Import</b> is the framework's Excel importer with the Datavault Entry template; <b>Vue Console</b> is the live read-only view of entries, permissions and graphs.</li><li><b>Advanced Search</b> runs the same search API the console and the REST endpoints use.</li><li><b>Frappe Studio</b> carries the same surfaces as a standalone app at <code>/vault</code> when you prefer a page builder over the Desk; it reads the same APIs and does not replace the importer, which owns the job engine.</li></ul>\",\"col\":12}},{\"id\":\"dv-specifications\",\"type\":\"paragraph\",\"data\":{\"text\":\"<h4>Import & value specifications</h4><ul><li>Recognized columns: Url Name, Domain Name, Email Address, Username, Phone, Password, Ipv4 OR Ipv6, and Unknown.</li><li>Type inference is optional; Entry ID is optional; updates also find entries by their other values.</li><li>Populated unmapped or unsupported columns must be mapped or explicitly excluded.</li><li>Raw APIs and model saves use authoritative values; explicit Links select records. Spreadsheet imports accept renamed non-password names, while password names remain opaque.</li></ul>\",\"col\":12}},{\"id\":\"dv-permissions\",\"type\":\"paragraph\",\"data\":{\"text\":\"<h4>Permissions & plaintext</h4><p>Plaintext values, including password whitespace, are exported and printed with ordinary Datavault Entry read permission. Specialized values are omitted when their own DocType read permission is unavailable. The Vue console provides live permission badges, recent entries, SVG graphs, and detailed operating specifications.</p>\",\"col\":12}}]",
+ "custom_blocks": [],
  "doctype": "Workspace",
  "for_user": "",
  "hide_custom": 0,
@@ -19,12 +28,12 @@
  "label": "Datavault Home",
  "links": [
   {
-   "description": "<p>Native list actions, Excel import, the Vue console, and advanced search.</p>",
+   "description": "<p>Native list actions, Excel import, the Vue console, advanced search, and the Vault dashboard.</p>",
    "hidden": 0,
    "icon": "wrench",
    "is_query_report": 0,
    "label": "Datavault Tools",
-   "link_count": 4,
+   "link_count": 16,
    "onboard": 0,
    "type": "Card Break"
   },
@@ -51,6 +60,26 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Database Import",
+   "link_count": 0,
+   "link_to": "datavault-import",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Imported Artifacts",
+   "link_count": 0,
+   "link_to": "Datavault Import Artifact",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Vue Console",
    "link_count": 0,
    "link_to": "datavault-console",
@@ -65,6 +94,26 @@
    "link_count": 0,
    "link_to": "datavault-search",
    "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Vault Health",
+   "link_count": 0,
+   "link_to": "vault-health",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Vault Dashboard",
+   "link_count": 0,
+   "link_to": "Datavault Overview",
+   "link_type": "Dashboard",
    "onboard": 0,
    "type": "Link"
   },
@@ -169,6 +218,22 @@
   {
    "label": "Draft Entries",
    "number_card_name": "Draft Entries"
+  },
+  {
+   "label": "Submitted Entries",
+   "number_card_name": "Submitted Entries"
+  },
+  {
+   "label": "URL Values",
+   "number_card_name": "URL Values"
+  },
+  {
+   "label": "Password Values",
+   "number_card_name": "Password Values"
+  },
+  {
+   "label": "Email Values",
+   "number_card_name": "Email Values"
   }
  ],
  "parent_page": "",
@@ -177,6 +242,16 @@
   {
    "document_type": "Datavault Entry",
    "label": "Recent Entries",
+   "quick_list_filter": "{}"
+  },
+  {
+   "document_type": "Datavault Entry",
+   "label": "Recent Drafts",
+   "quick_list_filter": "{\"docstatus\": 0}"
+  },
+  {
+   "document_type": "URL Datavault",
+   "label": "Recent URL Values",
    "quick_list_filter": "{}"
   }
  ],
@@ -190,25 +265,52 @@
  "shortcuts": [
   {
    "color": "Blue",
+   "doc_view": "New",
    "icon": "plus",
    "label": "New Entry",
    "link_to": "Datavault Entry",
-   "type": "DocType",
-   "doc_view": "New"
+   "type": "DocType"
   },
   {
    "color": "Blue",
+   "doc_view": "List",
    "icon": "list",
    "label": "All Entries",
    "link_to": "Datavault Entry",
-   "type": "DocType",
-   "doc_view": "List"
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Gray",
+   "doc_view": "List",
+   "icon": "edit",
+   "label": "Draft Entries",
+   "link_to": "Datavault Entry",
+   "stats_filter": "[[\"Datavault Entry\",\"docstatus\",\"=\",0]]",
+   "type": "DocType"
+  },
+  {
+   "color": "Green",
+   "doc_view": "List",
+   "icon": "check-circle",
+   "label": "Submitted Entries",
+   "link_to": "Datavault Entry",
+   "stats_filter": "[[\"Datavault Entry\",\"docstatus\",\"=\",1]]",
+   "type": "DocType"
   },
   {
    "color": "Blue",
-   "icon": "layout-dashboard",
-   "label": "Open Console",
-   "link_to": "datavault-console",
+   "doc_view": "List",
+   "icon": "file-up",
+   "label": "Import Excel",
+   "link_to": "Data Import",
+   "type": "DocType"
+  },
+  {
+   "color": "Cyan",
+   "icon": "upload",
+   "label": "Database Import",
+   "link_to": "datavault-import",
    "type": "Page"
   },
   {
@@ -219,15 +321,93 @@
    "type": "Page"
   },
   {
+   "color": "Violet",
+   "icon": "layout-dashboard",
+   "label": "Vue Console",
+   "link_to": "datavault-console",
+   "type": "Page"
+  },
+  {
    "color": "Blue",
-   "icon": "file-up",
-   "label": "Import Excel",
-   "link_to": "Data Import",
+   "icon": "bar-chart-2",
+   "label": "Vault Dashboard",
+   "link_to": "Datavault Overview",
+   "type": "Dashboard"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "icon": "link",
+   "label": "URL Values",
+   "link_to": "URL Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "icon": "globe",
+   "label": "Domain Values",
+   "link_to": "Domain Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "icon": "mail",
+   "label": "Email Values",
+   "link_to": "Email Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "icon": "user",
+   "label": "Username Values",
+   "link_to": "Username Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "icon": "phone",
+   "label": "Phone Values",
+   "link_to": "Phone Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Red",
+   "doc_view": "List",
+   "icon": "key",
+   "label": "Password Values",
+   "link_to": "Password Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "icon": "network",
+   "label": "IP Values",
+   "link_to": "IP Datavault",
+   "stats_filter": "[]",
+   "type": "DocType"
+  },
+  {
+   "color": "Gray",
+   "doc_view": "List",
+   "icon": "help-circle",
+   "label": "Unknown Values",
+   "link_to": "Unknown Datavault",
+   "stats_filter": "[]",
    "type": "DocType"
   }
  ],
  "standard": 1,
  "title": "Datavault Home",
- "type": "Workspace",
- "custom_blocks": []
+ "type": "Workspace"
 }
